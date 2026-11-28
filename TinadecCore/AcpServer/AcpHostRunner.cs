@@ -89,8 +89,8 @@ public static class AcpHostRunner
                 // migrations run, so the runner waits for the scope itself — one file open — and
                 // reports a startup failure right away instead of leaving the host on stdin with
                 // nothing to say and no way out.
-                var scopeFailure = await embeddedBackend.ScopeOwned
-                    .WaitAsync(TimeSpan.FromSeconds(60), shutdownCts.Token)
+                var scopeFailure = await embeddedBackend
+                    .WaitForScopeOwnedAsync(shutdownCts.Token)
                     .ConfigureAwait(false);
                 if (scopeFailure is not null)
                 {
@@ -185,9 +185,34 @@ public static class AcpHostRunner
         /// <summary>
         /// Completes once the embedded host owns its user scope, or with the failure that stopped it
         /// from doing so. The scope is taken before the SQLite migrations, so this settles while
-        /// those are still running.
+        /// those are still running. A startup that fails before it ever reaches the lease reports
+        /// that failure instead of leaving the caller waiting for a scope that will never arrive.
         /// </summary>
-        public Task<Exception?> ScopeOwned => _scopeOwned.Task;
+        public async Task<Exception?> WaitForScopeOwnedAsync(CancellationToken cancellationToken)
+        {
+            var scopeOwned = _scopeOwned.Task;
+            var startup = _startupTask;
+            await Task.WhenAny(scopeOwned, startup)
+                .WaitAsync(TimeSpan.FromSeconds(60), cancellationToken)
+                .ConfigureAwait(false);
+
+            if (scopeOwned.IsCompleted)
+            {
+                return await scopeOwned.ConfigureAwait(false);
+            }
+
+            // The startup ended before the scope was reported, so it failed on the way there.
+            try
+            {
+                await startup.ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                return ex;
+            }
+
+            return null;
+        }
 
         private Task<EmbeddedAcpCoreBackend> GetReadyAsync(CancellationToken ct) =>
             _startupTask.WaitAsync(ct);
