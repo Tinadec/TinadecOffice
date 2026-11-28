@@ -128,6 +128,62 @@ test("findNativePtyBinary resolves both local desktop and hoisted repo-root pty.
 	});
 });
 
+test("findNativePtyBinary resolves prebuilt node-pty addons from prebuilds/<platform>-<arch>", () => {
+	withTempDir("tinadec-pty-prebuilds-", (repoRoot) => {
+		const desktopDir = join(repoRoot, "apps", "desktop");
+		mkdirSync(desktopDir, { recursive: true });
+
+		// Windows and macOS never compile node-pty: the addon ships under prebuilds/.
+		const prebuildDir = join(
+			repoRoot,
+			"node_modules",
+			"node-pty",
+			"prebuilds",
+			`${process.platform}-${process.arch}`,
+		);
+		mkdirSync(prebuildDir, { recursive: true });
+		const prebuiltPty = join(prebuildDir, "pty.node");
+
+		writeFileSync(prebuiltPty, "");
+		assert.equal(findNativePtyBinary(desktopDir, repoRoot), null);
+
+		writeFileSync(prebuiltPty, "prebuilt-node-pty-binary");
+		assert.equal(findNativePtyBinary(desktopDir, repoRoot), prebuiltPty);
+		assert.equal(verifyNativePtyBinary(desktopDir, repoRoot), prebuiltPty);
+	});
+});
+
+test("findNativePtyBinary mirrors the node-pty addon lookup order", () => {
+	withTempDir("tinadec-pty-order-", (repoRoot) => {
+		const desktopDir = join(repoRoot, "apps", "desktop");
+		mkdirSync(desktopDir, { recursive: true });
+
+		const packageRoot = join(repoRoot, "node_modules", "node-pty");
+		const debugPty = join(packageRoot, "build", "Debug", "pty.node");
+		const prebuiltPty = join(
+			packageRoot,
+			"prebuilds",
+			`${process.platform}-${process.arch}`,
+			"pty.node",
+		);
+		mkdirSync(join(packageRoot, "build", "Debug"), { recursive: true });
+		mkdirSync(join(packageRoot, "prebuilds", `${process.platform}-${process.arch}`), {
+			recursive: true,
+		});
+
+		writeFileSync(prebuiltPty, "prebuilt");
+		assert.equal(findNativePtyBinary(desktopDir, repoRoot), prebuiltPty);
+
+		writeFileSync(debugPty, "debug");
+		assert.equal(findNativePtyBinary(desktopDir, repoRoot), debugPty);
+
+		const releasePty = join(packageRoot, "build", "Release", "pty.node");
+		mkdirSync(join(packageRoot, "build", "Release"), { recursive: true });
+		writeFileSync(releasePty, "release");
+		assert.equal(findNativePtyBinary(desktopDir, repoRoot), releasePty);
+	});
+});
+
 test("verifyPrebuiltFrontend requires a non-empty dist/index.html", () => {
 	withTempDir("tinadec-frontend-", (desktopDir) => {
 		assert.throws(() => verifyPrebuiltFrontend(desktopDir), /OFFICE_SKIP_FRONTEND_BUILD=1/);

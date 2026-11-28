@@ -6,6 +6,30 @@ import { fileURLToPath } from "node:url";
 const defaultDesktopDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const defaultRepoRoot = resolve(defaultDesktopDir, "..", "..");
 
+const PTY_ADDON_FILE = "pty.node";
+
+// node-pty resolves its native addon in this order (see node_modules/node-pty/lib/utils.js):
+// build/Release -> build/Debug -> prebuilds/<platform>-<arch>.
+// Windows and macOS ship prebuilt addons, so build/Release/pty.node only exists when the
+// module was compiled from source (Linux). Checking build/Release alone makes every Windows
+// packaging run fail once the native rebuild is skipped.
+function nodePtyAddonDirs() {
+	return [
+		join("build", "Release"),
+		join("build", "Debug"),
+		join("prebuilds", `${process.platform}-${process.arch}`),
+	];
+}
+
+// Bun hoists workspace dependencies to the repo root, so node-pty usually lives there and
+// not under apps/desktop/node_modules.
+function nodePtyPackageRoots(desktopDir, repoRoot) {
+	return [
+		join(desktopDir, "node_modules", "node-pty"),
+		join(repoRoot, "node_modules", "node-pty"),
+	];
+}
+
 function isNonEmptyFile(path) {
 	try {
 		const stats = statSync(path);
@@ -19,12 +43,11 @@ export function findNativePtyBinary(
 	desktopDir = defaultDesktopDir,
 	repoRoot = resolve(desktopDir, "..", ".."),
 ) {
-	const candidates = [
-		join(desktopDir, "node_modules", "node-pty", "build", "Release", "pty.node"),
-		join(repoRoot, "node_modules", "node-pty", "build", "Release", "pty.node"),
-	];
-	for (const candidate of candidates) {
-		if (isNonEmptyFile(candidate)) return candidate;
+	for (const packageRoot of nodePtyPackageRoots(desktopDir, repoRoot)) {
+		for (const dir of nodePtyAddonDirs()) {
+			const candidate = join(packageRoot, dir, PTY_ADDON_FILE);
+			if (isNonEmptyFile(candidate)) return candidate;
+		}
 	}
 	return null;
 }
@@ -35,11 +58,12 @@ export function verifyNativePtyBinary(
 ) {
 	const found = findNativePtyBinary(desktopDir, repoRoot);
 	if (!found) {
-		const localPath = join(desktopDir, "node_modules", "node-pty", "build", "Release", "pty.node");
-		const hoistedPath = join(repoRoot, "node_modules", "node-pty", "build", "Release", "pty.node");
+		const checked = nodePtyPackageRoots(desktopDir, repoRoot).flatMap((packageRoot) =>
+			nodePtyAddonDirs().map((dir) => join(packageRoot, dir, PTY_ADDON_FILE)),
+		);
 		throw new Error(
 			`OFFICE_SKIP_NATIVE_REBUILD=1 was set, but prebuilt node-pty addon (pty.node) is missing or empty. ` +
-				`Checked: ${localPath} and ${hoistedPath}.`,
+				`Checked: ${checked.join(", ")}.`,
 		);
 	}
 	return found;

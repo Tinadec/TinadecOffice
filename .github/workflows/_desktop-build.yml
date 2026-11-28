@@ -270,11 +270,18 @@ jobs:
       - name: Cache prebuilt node-pty native addon
         id: node-pty-cache
         uses: actions/cache@v6
+        # node-pty ships its addon under prebuilds/<platform>-<arch>/ on Windows and macOS,
+        # and only compiles it into build/Release on Linux. Cache both layouts, otherwise a
+        # cache hit leaves the platform addon missing and packaging aborts.
         with:
           path: |
             node_modules/node-pty/build/Release
+            node_modules/node-pty/prebuilds
             apps/desktop/node_modules/node-pty/build/Release
-          key: node-pty-${{ runner.os }}-${{ runner.arch }}-electron-${{ steps.cache-keys.outputs.electron_version }}-pty-${{ steps.cache-keys.outputs.node_pty_version }}
+            apps/desktop/node_modules/node-pty/prebuilds
+          # Key on the lockfile instead of the declared range: a node-pty range such as
+          # ^1.1.0 stays identical across upgrades and would restore a stale addon.
+          key: node-pty-${{ runner.os }}-${{ runner.arch }}-electron-${{ steps.cache-keys.outputs.electron_version }}-lock-${{ hashFiles('bun.lock') }}
 
       - name: Download prebuilt Desktop frontend dist
         uses: actions/download-artifact@v8
