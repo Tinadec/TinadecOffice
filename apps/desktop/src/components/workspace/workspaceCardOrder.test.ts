@@ -171,15 +171,23 @@ describe('workspaceCardOrder', () => {
     })
 
     it('swallows localStorage exceptions gracefully', () => {
-      vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      // This suite runs under vitest's node environment, where the DOM `Storage` class
+      // does not exist: src/testSetup.ts installs a plain in-memory localStorage object
+      // instead. Spy on the instance the code actually reads, otherwise the throwing
+      // paths are never exercised and the assertions pass vacuously.
+      const storage = globalThis.localStorage
+      vi.spyOn(storage, 'getItem').mockImplementation(() => {
         throw new Error('SecurityError')
       })
-      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      vi.spyOn(storage, 'setItem').mockImplementation(() => {
         throw new Error('QuotaExceededError')
       })
 
       expect(loadWorkspaceItemOrder('proj-err')).toEqual([])
       expect(() => saveWorkspaceItemOrder('proj-err', ['root:r1'])).not.toThrow()
+      // Guard against a vacuous pass: the storage really has to be hit.
+      expect(vi.mocked(storage.getItem)).toHaveBeenCalled()
+      expect(vi.mocked(storage.setItem)).toHaveBeenCalled()
     })
   })
 })
