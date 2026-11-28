@@ -86,11 +86,14 @@ public sealed class AcpProtocolTests
 
         await connection.NotifyAsync("session/cancel", AcpWire.ToParams(new AcpSessionCancelParams(agent.SessionId)));
 
+        // The peer records the frame before its handler runs, so the counter settles a moment later.
+        // The raw bytes have to be read after that point: reading them straight after the write races
+        // the peer's read loop, and a loaded runner can observe an empty frame list.
+        await AcpTestHarness.WaitForAsync(() => agent.Cancels == 1);
+
         var frame = AcpTestHarness.Raw(agent);
         Assert.Contains("\"method\":\"session/cancel\"", frame, StringComparison.Ordinal);
         Assert.DoesNotContain("\"id\"", frame, StringComparison.Ordinal);
-        // The peer records the frame before its handler runs, so the counter settles a moment later.
-        await AcpTestHarness.WaitForAsync(() => agent.Cancels == 1);
 
         transport.Kill();
     }

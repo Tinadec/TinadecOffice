@@ -80,7 +80,23 @@ public static class AcpHostRunner
                 // Fail fast (< 5ms) if another standalone TinadecCore / --acp host holds host.lock,
                 // while allowing `initialize` to respond immediately in parallel with SQLite migrations.
                 EmbeddedAcpCoreBackend.VerifyUserStorageLockAvailable(options);
-                backend = new LazyEmbeddedAcpCoreBackend(options, configureEmbeddedBuilder, shutdownCts.Token);
+                var embeddedBackend = new LazyEmbeddedAcpCoreBackend(options, configureEmbeddedBuilder, shutdownCts.Token);
+                backend = embeddedBackend;
+
+                // A standalone --acp host owns its user scope before it serves the first byte: a second
+                // host on the same storage root has to fail fast instead of silently taking the scope.
+                // The embedded host starts in the background so `initialize` answers while the SQLite
+                // migrations run, so the runner waits for the scope itself — one file open — and
+                // reports a startup failure right away instead of leaving the host on stdin with
+                // nothing to say and no way out.
+                var scopeFailure = await embeddedBackend.ScopeOwned
+                    .WaitAsync(TimeSpan.FromSeconds(60), shutdownCts.Token)
+                    .ConfigureAwait(false);
+                if (scopeFailure is not null)
+                {
+                    await Console.Error.WriteLineAsync($"[tinadec-acp] Fatal error: {scopeFailure.Message}").ConfigureAwait(false);
+                    return 1;
+                }
             }
 
             await using var transport = new StdioServerAcpTransport(rawStdin, rawStdout, leaveOpen: true);
@@ -154,6 +170,7 @@ public static class AcpHostRunner
     {
         private readonly CancellationTokenSource _initCts;
         private readonly Task<EmbeddedAcpCoreBackend> _startupTask;
+        private readonly TaskCompletionSource<Exception?> _scopeOwned = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _disposed;
 
         public LazyEmbeddedAcpCoreBackend(
@@ -162,8 +179,15 @@ public static class AcpHostRunner
             CancellationToken shutdownToken)
         {
             _initCts = CancellationTokenSource.CreateLinkedTokenSource(shutdownToken);
-            _startupTask = Task.Run(() => EmbeddedAcpCoreBackend.StartAsync(options, configureBuilder, _initCts.Token));
+            _startupTask = Task.Run(() => EmbeddedAcpCoreBackend.StartAsync(options, configureBuilder, _initCts.Token, _scopeOwned));
         }
+
+        /// <summary>
+        /// Completes once the embedded host owns its user scope, or with the failure that stopped it
+        /// from doing so. The scope is taken before the SQLite migrations, so this settles while
+        /// those are still running.
+        /// </summary>
+        public Task<Exception?> ScopeOwned => _scopeOwned.Task;
 
         private Task<EmbeddedAcpCoreBackend> GetReadyAsync(CancellationToken ct) =>
             _startupTask.WaitAsync(ct);
