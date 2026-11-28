@@ -394,6 +394,14 @@ internal sealed class EmbeddedAcpCoreBackend : IAcpCoreBackend
 
         var scopesEnabled = builder.Configuration.GetValue<bool?>("TinadecStorage:Enabled")
             ?? !builder.Environment.IsEnvironment("Testing");
+        if (!scopesEnabled)
+        {
+            // There is no user scope to own, so there is no lease to wait for. Settle the waiter
+            // here: making it wait for the host to be built would tax every scoped-off host for a
+            // scope it will never take.
+            scopeOwned?.TrySetResult(null);
+        }
+
         var initialConfiguration = scopesEnabled
             && !File.Exists(Path.Combine(
                 StorageScopePaths.UserRoot(builder.Configuration["TinadecStorage:UserRoot"]),
