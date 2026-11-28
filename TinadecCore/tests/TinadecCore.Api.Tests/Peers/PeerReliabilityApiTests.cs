@@ -698,6 +698,33 @@ public sealed class PeerReliabilityApiTests : IAsyncLifetime
 
     private sealed class PeerReliabilityTestFactory(string root, RecordingAdmissionGate? admissionGate) : IsolatedApiFactory
     {
+        /// <summary>
+        /// The suite fires several submissions at one session at once, and every one of them has to
+        /// be admitted. The shipped baseline allows two active runs per session, so admitting the
+        /// third submission only worked because the earlier runs happened to finish in time: on a
+        /// slower machine they are still running when the next one arrives, and the admission is
+        /// refused with ACTIVE_RUN_LIMIT. Give the test session the room it asks for, so the
+        /// assertions below are about FIFO ordering and origin attribution rather than about how
+        /// fast this machine happens to be.
+        /// </summary>
+        private static string WriteRuntimePolicyWithActiveRunRoom(string root)
+        {
+            const string baselineLimit = "max_active_runs_per_session = 2";
+            const string raisedLimit = "max_active_runs_per_session = 8";
+
+            var baselinePath = Path.Combine(AppContext.BaseDirectory, "Configuration", "default-agent-runtime.toml");
+            var baseline = File.ReadAllText(baselinePath);
+            if (!baseline.Contains(baselineLimit, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(
+                    $"The bundled agent runtime baseline at '{baselinePath}' no longer carries '{baselineLimit}'.");
+            }
+
+            var runtimePath = Path.Combine(root, "runtime.toml");
+            File.WriteAllText(runtimePath, baseline.Replace(baselineLimit, raisedLimit, StringComparison.Ordinal));
+            return runtimePath;
+        }
+
         protected override void ConfigureIsolatedWebHost(IWebHostBuilder builder)
         {
             var wsRoot = Path.Combine(root, "default-ws");
@@ -709,6 +736,7 @@ public sealed class PeerReliabilityApiTests : IAsyncLifetime
                 ["TinadecPersistence:DataRoot"] = Path.Combine(root, "data"),
                 ["TinadecPersistence:SecretStore"] = SecretStoreFactory.EncryptedFile,
                 ["TinadecTools:DefaultWorkspaceRoot"] = wsRoot,
+                ["TinadecAgent:ProfileConfigPath"] = WriteRuntimePolicyWithActiveRunRoom(root),
                 ["Logging:LogLevel:Default"] = "Warning"
             }));
 
