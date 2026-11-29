@@ -9,15 +9,17 @@ param(
 $ErrorActionPreference = "Stop"
 
 $root = Split-Path -Parent $PSScriptRoot
-$launcher = Join-Path $PSScriptRoot "dotnet.mjs"
 if (-not $PackageSource) {
     $PackageSource = Join-Path $root "artifacts/packages"
 }
 
 Push-Location $root
 try {
+    # The Android SDK exports Version / Ice-Version into the environment on some machines.
+    Remove-Item Env:Version, Env:Ice-Version -ErrorAction SilentlyContinue
+
     if (-not $SkipPack) {
-        bun $launcher pack TinadecCore.slnx -c $Configuration -p:Version=$PackageVersion
+        dotnet pack TinadecCore.slnx -c $Configuration -p:Version=$PackageVersion
         if ($LASTEXITCODE -ne 0) {
             throw "dotnet pack failed with exit code $LASTEXITCODE."
         }
@@ -56,7 +58,7 @@ try {
     $previousPackages = $env:NUGET_PACKAGES
     $env:NUGET_PACKAGES = Join-Path $consumer "nuget-packages"
     try {
-        bun $launcher new web -f net11.0 -o $consumer --no-restore | Out-Null
+        dotnet new web -f net11.0 -o $consumer --no-restore | Out-Null
         if ($LASTEXITCODE -ne 0) {
             throw "dotnet new web failed with exit code $LASTEXITCODE."
         }
@@ -110,12 +112,12 @@ app.Run();
 
         Push-Location $consumer
         try {
-            bun $launcher restore
+            dotnet restore
             if ($LASTEXITCODE -ne 0) {
                 throw "The consumer restore failed with exit code $LASTEXITCODE."
             }
 
-            bun $launcher build -c $Configuration --no-restore
+            dotnet build -c $Configuration --no-restore
             if ($LASTEXITCODE -ne 0) {
                 throw "The consumer build failed with exit code $LASTEXITCODE."
             }
