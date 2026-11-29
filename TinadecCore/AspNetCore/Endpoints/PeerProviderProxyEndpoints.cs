@@ -364,7 +364,8 @@ public static class PeerProviderProxyEndpoints
                 verifiedWorkerId,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 out _,
-                out var denyReason))
+                out var denyReason,
+                ctx.Request.Headers[PeerProxyModelProvider.ProxySessionHeader].FirstOrDefault()))
         {
             return PeerDeviceEndpoints.Problem(
                 ctx,

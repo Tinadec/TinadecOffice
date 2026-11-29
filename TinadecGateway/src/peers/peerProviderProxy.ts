@@ -20,7 +20,7 @@
  *      internal loopback worker tunnel context are unconditionally rejected with `403 policy_denied`.
  */
 
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { timingSafeEqual } from 'node:crypto';
 import { ensureRequestId, PRINCIPAL_VALUE } from '../headers.js';
 import { toProblemDetails } from '../mappers/errorMapper.js';
 import { wrapSseWithKeepalive } from '../streaming.js';
@@ -41,6 +41,7 @@ export const PROVIDER_PROXY_TOKENS_PATH = '/api/v1/peers/internal/provider-proxy
 export const PROVIDER_PROXY_SESSION_BINDING_PATH = '/api/v1/peers/internal/provider-proxy/session-binding';
 
 export const HEADER_PROXY_TOKEN = 'x-tinadec-peer-proxy-token';
+const HEADER_PROXY_SESSION = 'x-tinadec-peer-session-id';
 export const HEADER_CONTROLLER_TARGET = 'x-tinadec-peer-controller-target';
 export const HEADER_USE_PROVIDER_PROXY = 'x-tinadec-peer-use-provider-proxy';
 export const HEADER_VERIFIED_WORKER_ID = 'x-tinadec-peer-verified-worker-id';
@@ -88,18 +89,6 @@ export interface IssuedProxySessionTokenDto {
   max_requests: number;
 }
 
-interface FallbackGatewayTokenRecord {
-  token: string;
-  controllerDeviceId: string;
-  workerDeviceId: string;
-  delegationId: string | null;
-  sessionId: string | null;
-  expiresAtMs: number;
-  maxRequests: number;
-  usedRequests: number;
-  revoked: boolean;
-}
-
 interface ActiveWorkerReverseSession {
   sessionId: string;
   controller: PeerControllerContext;
@@ -135,16 +124,6 @@ export interface PeerProviderProxyRuntimeOptions {
   fetchImpl?: typeof fetch;
   hostControlToken?: () => string | undefined;
   gatewayLoopbackUrl?: () => string | undefined;
-  /** Optional custom upstream handler for standalone Gateway tests without a full C# Core. */
-  fallbackUpstreamCompletions?: (input: {
-    workerDeviceId: string;
-    pairedDeviceId: string;
-    tokenRecord: FallbackGatewayTokenRecord;
-    bodyJson: Record<string, unknown>;
-    rawBody: Buffer;
-    acceptHeader: string;
-    signal: AbortSignal;
-  }) => Promise<Response>;
 }
 
 /**
@@ -198,7 +177,6 @@ export class PeerProviderProxyRuntime {
     PeerFrameConnection,
     Map<string, InFlightControllerReverseRequest>
   >();
-  private readonly fallbackTokens = new Map<string, FallbackGatewayTokenRecord>();
   private readonly autoTokenCache = new Map<
     string,
     { token: string; expiresAtMs: number; remainingUses: number }
@@ -370,6 +348,7 @@ export class PeerProviderProxyRuntime {
   async sendWorkerReverseCompletionToController(params: {
     controllerDeviceId: string;
     proxySessionToken: string;
+    sessionId?: string | null;
     acceptHeader: string;
     bodyBytes: Uint8Array | Buffer;
     signal?: AbortSignal;
@@ -422,6 +401,7 @@ export class PeerProviderProxyRuntime {
             'content-type': 'application/json',
             accept: params.acceptHeader || 'text/event-stream',
             [HEADER_PROXY_TOKEN]: token,
+            ...(params.sessionId ? { [HEADER_PROXY_SESSION]: params.sessionId } : {}),
           },
           body: params.bodyBytes,
           signal: params.signal,
@@ -498,6 +478,7 @@ export class PeerProviderProxyRuntime {
             accept: params.acceptHeader || 'text/event-stream',
             [HEADER_PROXY_TOKEN]: token,
             'x-request-id': ensureRequestId(null),
+            ...(params.sessionId ? { [HEADER_PROXY_SESSION]: params.sessionId } : {}),
           },
           hasBody: params.bodyBytes.byteLength > 0,
         });
@@ -739,50 +720,9 @@ export class PeerProviderProxyRuntime {
       getHeaderCaseInsensitive(reqFrame.headers, 'accept') ?? 'text/event-stream';
 
     try {
-      let upstreamResponse: Response;
-      if (this.options.fallbackUpstreamCompletions) {
-        const verifiedFallback = this.consumeFallbackToken(token, peer.remoteDeviceId);
-        if (!verifiedFallback.ok) {
-          this.sendTunnelProblemResponse(
-            conn,
-            streamId,
-            403,
-            'policy_denied',
-            verifiedFallback.reason,
-            PROVIDER_PROXY_COMPLETIONS_PATH,
-          );
-          return;
-        }
-        let parsedJson: Record<string, unknown> = {};
-        try {
-          parsedJson = JSON.parse(rawBody.toString('utf8')) as Record<string, unknown>;
-        } catch {
-          this.sendTunnelProblemResponse(
-            conn,
-            streamId,
-            400,
-            'invalid_request',
-            'Malformed JSON in provider-proxy completion request.',
-            PROVIDER_PROXY_COMPLETIONS_PATH,
-          );
-          return;
-        }
-        upstreamResponse = await this.options.fallbackUpstreamCompletions({
-          workerDeviceId: peer.remoteDeviceId,
-          pairedDeviceId: peer.deviceId,
-          tokenRecord: verifiedFallback.record,
-          bodyJson: parsedJson,
-          rawBody,
-          acceptHeader,
-          signal: abort.signal,
-        });
-      } else {
-        const fetchImpl = this.options.fetchImpl ?? fetch;
-        const targetUrl = new URL(
-          PROVIDER_PROXY_COMPLETIONS_PATH,
-          this.options.coreUrl(),
-        ).toString();
-        upstreamResponse = await fetchImpl(targetUrl, {
+      const sessionId = getHeaderCaseInsensitive(reqFrame.headers, HEADER_PROXY_SESSION);
+      const fetchImpl = this.options.fetchImpl ?? fetch;
+      const upstreamResponse = await fetchImpl(new URL(PROVIDER_PROXY_COMPLETIONS_PATH, this.options.coreUrl()), {
           method: 'POST',
           headers: {
             ...this.buildInternalCoreHeaders(),
@@ -791,11 +731,12 @@ export class PeerProviderProxyRuntime {
             [HEADER_PROXY_TOKEN]: token,
             [HEADER_VERIFIED_WORKER_ID]: peer.remoteDeviceId,
             [HEADER_VERIFIED_DEVICE_ID]: peer.deviceId,
+            ...(sessionId ? { [HEADER_PROXY_SESSION]: sessionId } : {}),
           },
           body: new Uint8Array(rawBody),
           signal: abort.signal,
-        });
-      }
+          redirect: 'error',
+      });
 
       if (abort.signal.aborted || conn.isClosed) return;
 
@@ -906,89 +847,14 @@ export class PeerProviderProxyRuntime {
   async issueControllerProxyToken(
     input: IssueProxySessionTokenInput,
   ): Promise<IssuedProxySessionTokenDto> {
-    const now = Date.now();
-    const expiresAtMs =
-      typeof input.expires_at_ms === 'number' && input.expires_at_ms > now
-        ? input.expires_at_ms
-        : typeof input.ttl_seconds === 'number' && input.ttl_seconds > 0
-          ? now + input.ttl_seconds * 1000
-          : now + DEFAULT_TOKEN_TTL_MS;
-    const maxRequests =
-      typeof input.max_requests === 'number' && input.max_requests > 0
-        ? Math.min(Math.floor(input.max_requests), 4096)
-        : DEFAULT_MAX_REQUESTS;
-    const sessionId = (input.remote_session_id ?? input.session_id ?? null) || null;
-    const delegationId = input.delegation_id ?? null;
-
-    if (!this.options.fallbackUpstreamCompletions) {
-      const fetchImpl = this.options.fetchImpl ?? fetch;
-      try {
-        const url = new URL(PROVIDER_PROXY_TOKENS_PATH, this.options.coreUrl()).toString();
-        const res = await fetchImpl(url, {
-          method: 'POST',
-          headers: {
-            ...this.buildInternalCoreHeaders(),
-            'content-type': 'application/json',
-          },
-          body: JSON.stringify({
-            controller_device_id: input.controller_device_id ?? '',
-            worker_device_id: input.worker_device_id ?? '',
-            delegation_id: delegationId,
-            session_id: sessionId,
-            expires_at_ms: expiresAtMs,
-            max_requests: maxRequests,
-          }),
-        });
-        if (res.ok) {
-          const data = (await res.json()) as Record<string, unknown>;
-          const minted = String(data.proxy_session_token ?? data.token ?? '').trim();
-          if (minted) {
-            return {
-              proxy_session_token: minted,
-              token: minted,
-              controller_device_id: String(
-                data.controller_device_id ?? input.controller_device_id ?? '',
-              ),
-              worker_device_id: String(data.worker_device_id ?? input.worker_device_id ?? ''),
-              delegation_id:
-                typeof data.delegation_id === 'string' ? data.delegation_id : delegationId,
-              session_id: typeof data.session_id === 'string' ? data.session_id : sessionId,
-              expires_at_ms:
-                typeof data.expires_at_ms === 'number' ? data.expires_at_ms : expiresAtMs,
-              max_requests:
-                typeof data.max_requests === 'number' ? data.max_requests : maxRequests,
-            };
-          }
-        }
-      } catch {
-        // Fallback to local Gateway token store when Core token endpoint is not mounted.
-      }
-    }
-
-    const token = `ppt_v1_${randomBytes(24).toString('hex')}`;
-    const record: FallbackGatewayTokenRecord = {
-      token,
-      controllerDeviceId: (input.controller_device_id ?? '').trim(),
-      workerDeviceId: (input.worker_device_id ?? '').trim(),
-      delegationId,
-      sessionId,
-      expiresAtMs,
-      maxRequests,
-      usedRequests: 0,
-      revoked: false,
-    };
-    this.fallbackTokens.set(token, record);
-    return {
-      proxy_session_token: token,
-      token,
-      controller_device_id: record.controllerDeviceId,
-      worker_device_id: record.workerDeviceId,
-      delegation_id: delegationId,
-      sessionId: sessionId,
-      session_id: sessionId,
-      expires_at_ms: expiresAtMs,
-      max_requests: maxRequests,
-    } as IssuedProxySessionTokenDto;
+    const response = await (this.options.fetchImpl ?? fetch)(new URL(PROVIDER_PROXY_TOKENS_PATH, this.options.coreUrl()), {
+      method: 'POST', headers: { ...this.buildInternalCoreHeaders(), 'content-type': 'application/json' },
+      body: JSON.stringify(input), redirect: 'error',
+    });
+    if (!response.ok) throw new PeerProtocolError('policy_denied', 'Core refused to issue a provider proxy token.', response.status);
+    const issued = await response.json() as IssuedProxySessionTokenDto;
+    if (!issued?.proxy_session_token?.trim()) throw new PeerProtocolError('unreachable', 'Core returned no provider proxy token.', 502);
+    return issued;
   }
 
   /**
@@ -1056,12 +922,6 @@ export class PeerProviderProxyRuntime {
   revokeDeviceTokens(workerOrPairedDeviceId: string): void {
     const trimmed = workerOrPairedDeviceId.trim();
     if (!trimmed) return;
-    for (const [k, v] of this.fallbackTokens) {
-      if (v.workerDeviceId === trimmed) {
-        v.revoked = true;
-        this.fallbackTokens.delete(k);
-      }
-    }
     for (const k of this.autoTokenCache.keys()) {
       if (k.startsWith(`${trimmed}:`)) {
         this.autoTokenCache.delete(k);
@@ -1070,34 +930,6 @@ export class PeerProviderProxyRuntime {
   }
 
   // ── Private Helpers ──────────────────────────────────────────────────────────
-
-  private consumeFallbackToken(
-    token: string,
-    verifiedWorkerDeviceId: string,
-  ): { ok: true; record: FallbackGatewayTokenRecord } | { ok: false; reason: string } {
-    const rec = this.fallbackTokens.get(token);
-    if (!rec || rec.revoked) {
-      return { ok: false, reason: 'Invalid or revoked proxy_session_token.' };
-    }
-    if (Date.now() > rec.expiresAtMs) {
-      this.fallbackTokens.delete(token);
-      return { ok: false, reason: 'proxy_session_token has expired.' };
-    }
-    if (rec.workerDeviceId && rec.workerDeviceId !== verifiedWorkerDeviceId) {
-      return {
-        ok: false,
-        reason: `proxy_session_token is not bound to worker '${verifiedWorkerDeviceId}'.`,
-      };
-    }
-    rec.usedRequests += 1;
-    if (rec.usedRequests > rec.maxRequests) {
-      return {
-        ok: false,
-        reason: `proxy_session_token exceeded max_requests (${rec.maxRequests}).`,
-      };
-    }
-    return { ok: true, record: rec };
-  }
 
   private async verifyWorkerGrantAllowsProviderProxy(controllerDeviceId: string): Promise<boolean> {
     const fetchImpl = this.options.fetchImpl ?? fetch;
@@ -1261,7 +1093,13 @@ export function registerProviderProxyRoutes(
       }) => {
         const denyReason = verifyInternalLoopbackCaller(request, server);
         if (denyReason) return denyPolicy(request, set, denyReason);
-        return await runtime.issueControllerProxyToken((body ?? {}) as IssueProxySessionTokenInput);
+        try { return await runtime.issueControllerProxyToken(body ?? {}); }
+        catch (error) {
+          const status = error instanceof PeerProtocolError ? error.status : 502;
+          set.status = status;
+          set.headers['content-type'] = 'application/problem+json';
+          return toProblemDetails(status, status === 403 ? 'policy_denied' : 'provider_proxy_error', 'Core did not issue a provider proxy token.', PROVIDER_PROXY_TOKENS_PATH);
+        }
       },
       HIDDEN_DETAIL,
     )
@@ -1333,6 +1171,7 @@ export function registerProviderProxyRoutes(
           const upstreamRes = await runtime.sendWorkerReverseCompletionToController({
             controllerDeviceId: controllerTarget,
             proxySessionToken: proxyToken,
+            sessionId: request.headers.get(HEADER_PROXY_SESSION),
             acceptHeader: request.headers.get('accept') ?? 'text/event-stream',
             bodyBytes,
             signal: request.signal,

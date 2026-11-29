@@ -43,7 +43,8 @@ public sealed record FullDuplexInvocation(
     string RunKind = "root",
     SpaceRunOptions? SpaceOptions = null,
     bool SessionSettingsCaptured = false,
-    string? InterfaceLocale = null);
+    string? InterfaceLocale = null,
+    IReadOnlyList<string>? PeerWriteScope = null);
 
 public sealed record RunSubmission(
     Guid RunId,
@@ -220,6 +221,8 @@ internal sealed class FullDuplexRunCoordinator : IFullDuplexRunCoordinator, IDis
         }
 
         var configuration = await ResolveConfigurationAsync(invocation, cancellationToken).ConfigureAwait(false);
+        if (invocation.PeerWriteScope is { Count: > 0 } writeScope)
+            configuration = configuration with { PeerWriteScope = writeScope };
         if (chatInput is not null)
             configuration = configuration with { TinaChatInput = new TinaChatInputBinding(
                 chatInput.Execution.Id, chatInput.Execution.ParticipantId, chatInput.Execution.IntentId) };
@@ -616,37 +619,23 @@ internal sealed class FullDuplexRunCoordinator : IFullDuplexRunCoordinator, IDis
         var cursor = afterSequence;
         var lastEmitAt = DateTimeOffset.UtcNow;
         var lastStateCheckAt = DateTimeOffset.MinValue;
-        // True while the reader is fed from the live projection. It starts live when the run has
-        // a buffer covering the cursor, and the durable replay below is the only way back: replay
-        // is always correct, only slower, so any doubt resolves to replay.
         var live = false;
+        _projection?.Track(runId);
 
         while (!cancellationToken.IsCancellationRequested)
         {
-            // Ask to be fed live. Tracking is idempotent and registers this run even before the
-            // engine has published anything, so a follower that attaches at admission is already
-            // subscribed when the first token is produced instead of discovering it one poll
-            // later. Covers then decides whether the buffer actually has the frame we need.
-            if (_projection is not null)
-            {
-                _projection.Track(runId);
-                live = _projection.Covers(runId, cursor);
-            }
-
-            // One batch from whichever source can answer, so both paths share the emit rules.
-            var batch = live ? _projection!.Since(runId, cursor) : await ReplayAsync();
-
-            // Replay caught up and the run is now producing live frames: switch sources at once
-            // rather than spending another poll interval on storage before noticing.
-            if (!live && _projection?.HasFramesPast(runId, cursor) == true)
-            {
-                live = true;
-                batch = _projection.Since(runId, cursor);
-            }
+            var batch = live ? _projection!.Since(runId, cursor) : [];
+            if (!live || batch.Count == 0 || batch.Where((frame, index) => frame.Seq != cursor + index + 1).Any())
+                batch = await ReplayAsync();
 
             var deferredTerminal = false;
             foreach (var chunk in batch)
             {
+                if (turnId.HasValue && chunk.TurnId != turnId)
+                {
+                    cursor = chunk.Seq;
+                    continue;
+                }
                 // The durable tail is written before CompleteRunAsync so a crashed owner can
                 // finish its claim. Do not publish success while the run still says reviewing;
                 // keeping the cursor before this frame lets the committed status be seen first.
@@ -684,6 +673,7 @@ internal sealed class FullDuplexRunCoordinator : IFullDuplexRunCoordinator, IDis
                     foreach (var tail in await ReplayAsync())
                     {
                         cursor = Math.Max(cursor, tail.Seq);
+                        if (turnId.HasValue && tail.TurnId != turnId) continue;
                         yield return tail;
                         if (tail.Kind is "done" or "error") yield break;
                     }
@@ -721,6 +711,7 @@ internal sealed class FullDuplexRunCoordinator : IFullDuplexRunCoordinator, IDis
                     OccurredAt: DateTimeOffset.UtcNow);
             }
 
+            live = _projection?.Covers(runId, cursor) == true;
             if (deferredTerminal)
                 await Task.Delay(FollowDeferredTerminalInterval, cancellationToken).ConfigureAwait(false);
             else if (live)
@@ -730,7 +721,7 @@ internal sealed class FullDuplexRunCoordinator : IFullDuplexRunCoordinator, IDis
         }
 
         async Task<IReadOnlyList<RunStreamChunk>> ReplayAsync() =>
-            (await _lifecycle.ReplayRunStreamAsync(runId.ToString(), turnId, cursor, cancellationToken).ConfigureAwait(false))
+            (await _lifecycle.ReplayRunStreamAsync(runId.ToString(), null, cursor, cancellationToken).ConfigureAwait(false))
                 .Select(ToStreamChunk).ToArray();
     }
 

@@ -979,6 +979,7 @@ internal sealed class AgentModelResolver : IAgentModelResolver
                 Protocol = ChatProtocols.PeerProxy,
                 ProxyControllerDeviceId = binding.ControllerDeviceId.Trim(),
                 ProxySessionToken = binding.ProxySessionToken.Trim(),
+                ProxySessionId = binding.SessionId,
                 ProviderInstanceId = candidate.ProviderInstanceId,
                 ProviderVersionId = Guid.Empty,
                 RouteId = candidate.RouteId,

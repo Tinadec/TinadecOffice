@@ -150,7 +150,7 @@ public sealed class PeerDbContext : DbContext
             entity.Property(x => x.Title).HasMaxLength(512).IsRequired();
             entity.Property(x => x.RunStatus).HasMaxLength(64).IsRequired();
             entity.Property(x => x.InitiatorDeviceId).HasMaxLength(128);
-            entity.Property(x => x.LastEventSeq).HasDefaultValue(0L).IsRequired();
+            entity.Property(x => x.LastEventSeq).HasDefaultValue(0L).IsRequired().IsConcurrencyToken();
             entity.Property(x => x.LastSyncedAt).IsRequired();
 
             entity.HasOne<PeerDeviceRecord>()

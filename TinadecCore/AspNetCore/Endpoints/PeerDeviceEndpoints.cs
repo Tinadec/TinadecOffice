@@ -379,6 +379,7 @@ public static class PeerDeviceEndpoints
             var created = await delegation.DelegateTaskAsync(new PeerDelegateTaskCommand
             {
                 ParentRunId = parentRunGuid,
+                RequestKey = ctx.Request.Headers["Idempotency-Key"].FirstOrDefault(),
                 ParentSessionId = parentSessionGuid,
                 RemoteDeviceId = input.RemoteDeviceId ?? string.Empty,
                 RemoteProjectId = input.RemoteProjectId ?? string.Empty,
@@ -653,7 +654,7 @@ public static class PeerDeviceEndpoints
         var globalConfig = sp.GetRequiredService<GlobalAgentConfiguration>();
         var tenant = sp.GetRequiredService<ITenantContextAccessor>();
         var coordinator = sp.GetRequiredService<IFullDuplexRunCoordinator>();
-        var ingressQueue = sp.GetService<IPeerIngressQueueService>();
+        var ingressQueue = sp.GetRequiredService<IPeerIngressQueueService>();
 
         var modeVersionId = await ResolveWorkerDelegationModeVersionIdAsync(
             cfgFactory, globalConfig, tenant.Current.TenantId, tenant.Current.WorkspaceId, ct).ConfigureAwait(false);
@@ -682,7 +683,12 @@ public static class PeerDeviceEndpoints
                 return Problem(ctx, StatusCodes.Status409Conflict, "agent_mode_not_configured", "Default Agent Mode does not declare a conversation node.");
         }
 
-        var delegationId = string.IsNullOrWhiteSpace(input.DelegationId) ? Guid.NewGuid().ToString("N") : input.DelegationId.Trim();
+        var delegationId = input.DelegationId?.Trim();
+        if (string.IsNullOrEmpty(delegationId) || delegationId.Length > 110)
+            return Problem(ctx, 400, "invalid_request", "A stable delegation_id of at most 110 characters is required.");
+        var writeScope = input.WriteScope?.Select(path => path?.Trim().Replace('\\', '/') ?? "").Distinct(StringComparer.Ordinal).ToArray();
+        if (writeScope?.Any(path => path.Contains(':') || path.Split('/').Any(part => part is "" or "." or "..")) == true)
+            return Problem(ctx, 400, "invalid_request", "write_scope requires workspace-relative path prefixes.");
         var permissionMode = string.IsNullOrWhiteSpace(input.PermissionMode) ? "default" : input.PermissionMode.Trim().ToLowerInvariant();
         var titleGoal = goal.Length <= 80 ? goal : goal[..80] + "…";
         var session = await store.CreateSessionAsync(
@@ -693,6 +699,7 @@ public static class PeerDeviceEndpoints
             identity.NodeKey,
             identity.TemplateSlug,
             ct,
+            stableSessionId: PeerDelegationConstants.StableId(controllerId, delegationId),
             viewMode: "flat",
             permissionMode: permissionMode,
             origin: PeerDelegationConstants.FormatSessionOrigin(input.HopDepth)).ConfigureAwait(false);
@@ -741,27 +748,18 @@ public static class PeerDeviceEndpoints
         {
             promptBuilder.AppendLine().AppendLine($"[Target branch/commit: {input.BranchOrCommit.Trim()}]");
         }
-        if (input.WriteScope is { Count: > 0 })
-        {
-            var cleanScopes = input.WriteScope.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()).ToArray();
-            if (cleanScopes.Length > 0)
-            {
-                promptBuilder.AppendLine().AppendLine($"[Authorized write_scope: {string.Join(", ", cleanScopes)}]");
-            }
-        }
+        if (writeScope is { Length: > 0 })
+            promptBuilder.AppendLine().AppendLine($"[Authorized write_scope: {string.Join(", ", writeScope)}]");
         var effectivePrompt = promptBuilder.ToString();
         var clientReqId = $"delegate-{delegationId}";
 
-        string? remoteRunId = null;
-        if (ingressQueue is not null)
-        {
-            var ingressOutcome = await ingressQueue.ExecuteSerializedAsync(
+        var ingressOutcome = await ingressQueue.ExecuteSerializedAsync(
                 new PeerIngressSubmitCommand(
                     SessionId: session.Id.ToString(),
                     ClientRequestId: clientReqId,
                     OriginDeviceId: controllerId,
                     OriginDisplayName: controllerName,
-                    Method: "session.send",
+                    Method: "peer.delegate",
                     PayloadJson: JsonSerializer.Serialize(new { content = effectivePrompt, client_request_id = clientReqId })),
                 async (_, innerCt) =>
                 {
@@ -773,7 +771,7 @@ public static class PeerDeviceEndpoints
                         TargetRunId: null,
                         ExpectedContextRevision: null,
                         ModeVersionId: modeVersionId.Value,
-                        QueueBehindActiveRun: false), innerCt).ConfigureAwait(false);
+                        QueueBehindActiveRun: false, PeerWriteScope: writeScope), innerCt).ConfigureAwait(false);
                     return new PeerIngressWorkResult(
                         Accepted: true,
                         HttpStatusCode: StatusCodes.Status201Created,
@@ -784,21 +782,8 @@ public static class PeerDeviceEndpoints
                         ResponseJson: JsonSerializer.Serialize(new { run_id = submitted.RunId, session_id = session.Id }));
                 },
                 ct).ConfigureAwait(false);
-            remoteRunId = ingressOutcome.RunId;
-        }
-        else
-        {
-            var submitted = await coordinator.SubmitAsync(new FullDuplexInvocation(
-                SessionId: session.Id,
-                Content: effectivePrompt,
-                ClientMessageId: clientReqId,
-                PermissionMode: permissionMode,
-                TargetRunId: null,
-                ExpectedContextRevision: null,
-                ModeVersionId: modeVersionId.Value,
-                QueueBehindActiveRun: false), ct).ConfigureAwait(false);
-            remoteRunId = submitted.RunId.ToString();
-        }
+        var remoteRunId = ingressOutcome.RunId;
+        if (string.IsNullOrWhiteSpace(remoteRunId)) return Problem(ctx, 409, "delegation_pending", "The delegation has not been admitted yet.");
 
         if (!string.IsNullOrWhiteSpace(remoteRunId))
         {
@@ -844,49 +829,19 @@ public static class PeerDeviceEndpoints
 
             await using var userScope = await AcquireUserPeerScopeAsync(ctx, ct).ConfigureAwait(false);
             var delegationService = userScope.Services.GetRequiredService<PeerDelegationService>();
-            var (_, policy) = await delegationService
-                .AuthorizeInboundDelegationAsync(controllerId, targetProjectId: null, cancellationToken: ct)
-                .ConfigureAwait(false);
-
             await using var sessionScope = await AcquireScopeForSessionAsync(ctx, sessionGuid, ct).ConfigureAwait(false);
             if (sessionScope is null)
                 return Problem(ctx, StatusCodes.Status404NotFound, "not_found", $"Delegated session '{sessionGuid}' was not found.");
 
             var sp = sessionScope.Value.Services;
-            var sessions = sp.GetRequiredService<ProjectSessionStore>();
-            var sessionRecord = await sessions.FindAsync(sessionGuid, ct).ConfigureAwait(false);
-            if (sessionRecord is null)
-                return Problem(ctx, StatusCodes.Status404NotFound, "not_found", $"Delegated session '{sessionGuid}' was not found.");
-
-            if (sessionRecord.ProjectId is { } projId
-                && string.Equals(policy.WorkspaceMode, "selected", StringComparison.OrdinalIgnoreCase)
-                && !policy.WorkspaceIds.Contains(projId.ToString(), StringComparer.OrdinalIgnoreCase))
-            {
-                return Problem(ctx, StatusCodes.Status403Forbidden, PeerErrorCodes.PolicyDenied, $"Workspace '{projId}' is not authorized by selected workspace whitelist.");
-            }
-
             var storageLifecycle = sp.GetRequiredService<StorageLifecycleService>();
             var lifecycleManager = sp.GetRequiredService<ILifecycleManager>();
             var conversations = sp.GetRequiredService<IConversationStore>();
             var authorization = sp.GetService<IAuthorizationService>();
 
-            Guid? resolvedRunId = Guid.TryParse(run_id, out var explicitRun) ? explicitRun : null;
-            if (resolvedRunId is null)
-            {
-                var runs = await storageLifecycle.ListRunsAsync(sessionGuid, ct).ConfigureAwait(false);
-                resolvedRunId = runs.FirstOrDefault()?.Id;
-            }
-
-            if (resolvedRunId is not { } runGuid)
-            {
-                return Results.Ok(new PeerWorkerSessionStatusDto
-                {
-                    RemoteSessionId = sessionGuid.ToString(),
-                    Status = "queued",
-                    RawRunStatus = "queued",
-                    AwaitingApproval = false
-                });
-            }
+            var runGuid = await RequireOwnedRunAsync(sp, delegationService, controllerId, sessionGuid, ct).ConfigureAwait(false);
+            if (run_id is not null && (!Guid.TryParse(run_id, out var requestedRun) || requestedRun != runGuid))
+                return Problem(ctx, 403, PeerErrorCodes.PolicyDenied, "Run does not belong to this delegation.");
 
             RunState runState;
             try
@@ -1069,45 +1024,26 @@ public static class PeerDeviceEndpoints
 
             await using var userScope = await AcquireUserPeerScopeAsync(ctx, ct).ConfigureAwait(false);
             var delegationService = userScope.Services.GetRequiredService<PeerDelegationService>();
-            await delegationService
-                .AuthorizeInboundDelegationAsync(controllerId, targetProjectId: null, cancellationToken: ct)
-                .ConfigureAwait(false);
-
             await using var sessionScope = await AcquireScopeForSessionAsync(ctx, sessionGuid, ct).ConfigureAwait(false);
             if (sessionScope is null)
                 return Problem(ctx, StatusCodes.Status404NotFound, "not_found", $"Delegated session '{sessionGuid}' was not found.");
 
             var sp = sessionScope.Value.Services;
-            var storageLifecycle = sp.GetRequiredService<StorageLifecycleService>();
             var coordinator = sp.GetRequiredService<IFullDuplexRunCoordinator>();
             var terminalControl = sp.GetService<ITerminalSessionControl>();
-
-            Guid? targetRunGuid = !string.IsNullOrWhiteSpace(body?.RunId) && Guid.TryParse(body.RunId, out var parsedRun)
-                ? parsedRun
-                : (await storageLifecycle.ListRunsAsync(sessionGuid, ct).ConfigureAwait(false)).FirstOrDefault()?.Id;
-
-            if (targetRunGuid is { } runGuid)
-            {
-                try
-                {
-                    var ctrl = await coordinator.ControlAsync(runGuid, new RunControlCommand("cancel"), ct).ConfigureAwait(false);
-                    if (ctrl.Accepted && terminalControl is not null)
-                    {
-                        await terminalControl.KillForRunAsync(runGuid, ct).ConfigureAwait(false);
-                    }
-                }
-                catch (RunAdmissionException)
-                {
-                    // Run already terminal.
-                }
-            }
+            var targetRunGuid = await RequireOwnedRunAsync(sp, delegationService, controllerId, sessionGuid, ct).ConfigureAwait(false);
+            if (body?.RunId is { } run && (!Guid.TryParse(run, out var requestedRun) || requestedRun != targetRunGuid))
+                return Problem(ctx, 403, PeerErrorCodes.PolicyDenied, "Run does not belong to this delegation.");
+            var ctrl = await coordinator.ControlAsync(targetRunGuid, new RunControlCommand("cancel"), ct).ConfigureAwait(false);
+            if (!ctrl.Accepted || ctrl.Status != "cancelled") return Problem(ctx, 409, "cancellation_unconfirmed", "The run was not cancelled.");
+            if (terminalControl is not null) await terminalControl.KillForRunAsync(targetRunGuid, ct).ConfigureAwait(false);
 
             PeerProviderProxyRuntimeRegistry.RemoveBySession(sessionGuid.ToString());
             return Results.Ok(new
             {
                 cancelled = true,
                 remote_session_id = sessionGuid.ToString(),
-                remote_run_id = targetRunGuid?.ToString(),
+                remote_run_id = targetRunGuid.ToString(),
                 status = "cancelled"
             });
         }
@@ -1140,16 +1076,18 @@ public static class PeerDeviceEndpoints
 
             await using var userScope = await AcquireUserPeerScopeAsync(ctx, ct).ConfigureAwait(false);
             var delegationService = userScope.Services.GetRequiredService<PeerDelegationService>();
-            await delegationService
-                .AuthorizeInboundDelegationAsync(controllerId, targetProjectId: null, cancellationToken: ct)
-                .ConfigureAwait(false);
-
             await using var sessionScope = await AcquireScopeForSessionAsync(ctx, sessionGuid, ct).ConfigureAwait(false);
             if (sessionScope is null)
                 return Problem(ctx, StatusCodes.Status404NotFound, "not_found", $"Delegated session '{sessionGuid}' was not found.");
 
             var sp = sessionScope.Value.Services;
             var (deciderDeviceId, deciderDeviceName) = ResolveApprovalDeciderOrigin(ctx);
+
+            var ownedRun = await RequireOwnedRunAsync(sp, delegationService, controllerId, sessionGuid, ct).ConfigureAwait(false);
+            await using var lifecycleDb = await sp.GetRequiredService<IDbContextFactory<LifecycleDbContext>>().CreateDbContextAsync(ct).ConfigureAwait(false);
+            var approvalRun = await lifecycleDb.ApprovalRequests.Where(row => row.Id == approvalId).Select(row => (Guid?)row.RunId).SingleOrDefaultAsync(ct)
+                ?? (await sp.GetRequiredService<IAuthorizationService>().GetPermissionRequestAsync(approvalId, ct).ConfigureAwait(false))?.Request.RunId;
+            if (approvalRun != ownedRun) return Problem(ctx, 403, PeerErrorCodes.PolicyDenied, "Approval does not belong to this delegation.");
 
             await using var reqScope = sp.CreateAsyncScope();
             var controlPlane = reqScope.ServiceProvider.GetService<ControlPlaneService>();
@@ -1268,6 +1206,14 @@ public static class PeerDeviceEndpoints
         }
 
         return Results.Ok(result);
+    }
+
+    private static async Task<Guid> RequireOwnedRunAsync(IServiceProvider services, PeerDelegationService delegation, string controllerId, Guid sessionId, CancellationToken ct)
+    {
+        var session = await services.GetRequiredService<ProjectSessionStore>().FindAsync(sessionId, ct).ConfigureAwait(false);
+        if (session?.ProjectId is not { } projectId) throw new PeerException(403, PeerErrorCodes.PolicyDenied, "Delegated workspace not found.");
+        await delegation.AuthorizeInboundDelegationAsync(controllerId, projectId.ToString(), cancellationToken: ct).ConfigureAwait(false);
+        return await services.GetRequiredService<PeerIngressQueueService>().RequireDelegatedRunAsync(sessionId, controllerId, ct).ConfigureAwait(false);
     }
 
     private static async Task<IReadOnlyList<PeerNodeWorkspaceDto>> ListWorkerAuthorizedWorkspacesAsync(

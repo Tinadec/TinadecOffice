@@ -285,6 +285,16 @@ public sealed class PeerIngressQueueService : IPeerIngressQueueService
         }, cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task<Guid> RequireDelegatedRunAsync(Guid sessionId, string controllerId, CancellationToken ct)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var runId = await db.IngressQueue.AsNoTracking().Where(row => row.SessionId == sessionId.ToString()
+            && row.Method == "peer.delegate" && row.OriginDeviceId == controllerId && row.Stage == "processed")
+            .Select(row => row.RunId).SingleOrDefaultAsync(ct).ConfigureAwait(false);
+        return Guid.TryParse(runId, out var run) ? run
+            : throw new PeerException(403, PeerErrorCodes.PolicyDenied, "No acknowledged delegation belongs to this controller and session.");
+    }
+
     private async Task UpdateStageToProcessingAsync(string sessionId, string clientRequestId, long nowMs)
     {
         await SqliteTransientRetry.WriteInTransactionAsync(async ct =>

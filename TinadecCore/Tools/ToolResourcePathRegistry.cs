@@ -60,6 +60,9 @@ internal static class ToolResourcePathRegistry
     /// <summary>Whether the tool declares a single target path enforced this phase.</summary>
     public static bool IsRegistered(string? toolId) => PathParameter(toolId) is not null;
 
+    public static bool IsSingleFileWrite(string resource) => resource.StartsWith("tool://", StringComparison.Ordinal)
+        && PathParameter(resource[7..]) == "filepath";
+
     /// <summary>
     /// Extract the workspace-relative target path of a tool call.
     ///

@@ -1227,7 +1227,7 @@ public sealed class GovernanceService : IAuthorizationService, IPolicyDecisionPo
                 catch (DbUpdateException ex) when (!SqliteTransientRetry.IsTransientWrite(ex))
                 {
                     await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
-                    return await ReadLeaseConsumptionAsync(scope, command.CapabilityLeaseId, idempotencyKey, cancellationToken).ConfigureAwait(false);
+                    return await ReadLeaseConsumptionAsync(scope, command.CapabilityLeaseId, idempotencyKey, inputHash, cancellationToken).ConfigureAwait(false);
                 }
                 await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
                 return new LeaseConsumptionResult(false, denied.ReasonCode, lease is null ? null : ToSnapshot(lease), ToSnapshot(denied));
@@ -1280,7 +1280,7 @@ public sealed class GovernanceService : IAuthorizationService, IPolicyDecisionPo
             catch (DbUpdateException ex) when (!SqliteTransientRetry.IsTransientWrite(ex))
             {
                 await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
-                return await ReadLeaseConsumptionAsync(scope, command.CapabilityLeaseId, idempotencyKey, cancellationToken).ConfigureAwait(false);
+                return await ReadLeaseConsumptionAsync(scope, command.CapabilityLeaseId, idempotencyKey, inputHash, cancellationToken).ConfigureAwait(false);
             }
             await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
             return new LeaseConsumptionResult(true, allowed.ReasonCode, ToSnapshot(consumedLease), ToSnapshot(allowed));
@@ -1291,6 +1291,7 @@ public sealed class GovernanceService : IAuthorizationService, IPolicyDecisionPo
         TenantContext scope,
         Guid leaseId,
         string idempotencyKey,
+        string inputHash,
         CancellationToken cancellationToken)
     {
         await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
@@ -1299,6 +1300,8 @@ public sealed class GovernanceService : IAuthorizationService, IPolicyDecisionPo
             && x.CapabilityLeaseId == leaseId && x.IdempotencyKey == idempotencyKey,
             cancellationToken).ConfigureAwait(false)
             ?? throw new DbUpdateException("A concurrent lease consumption did not leave a durable receipt.");
+        if (!FixedTimeEquals(receipt.InputHash, inputHash))
+            throw new InvalidOperationException("Lease-consumption idempotency key was reused with different input.");
         if (receipt.AuthorizationDecisionId is not { } decisionId)
             throw new InvalidOperationException("A prior lease consumption is incomplete and cannot be replayed.");
         var decision = await db.AuthorizationDecisions.AsNoTracking().SingleAsync(x =>

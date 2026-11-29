@@ -94,6 +94,23 @@ internal sealed class CoreAuthorizationContextResolver : IAuthorizationContextRe
         // a body without the workspace section (projectless) simply omits it.
         var workspaceRoot = ReadFrozenWorkspaceRoot(frozen.Content);
         var toolContext = ToolInvocationScopeResolver.ReadFrozenToolContext(frozen.Content, instance.AgentDefinitionId);
+        if (claim.Action == "mutate")
+        {
+            using var document = JsonDocument.Parse(frozen.Content);
+            if (document.RootElement.TryGetProperty("peerWriteScope", out var prefixes))
+            {
+                var target = ToolResourcePathRegistry.TryReadResourceClaimPath(request.ResourceClaim);
+                if (target is not null && toolContext is not null && (toolContext.WorkspaceRoots.Count > 1 || toolContext.WorkspaceFiles.Count > 0))
+                {
+                    var primary = toolContext.PrimaryRootId + "/";
+                    target = target.StartsWith(primary, StringComparison.Ordinal) ? target[primary.Length..] : null;
+                }
+                var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+                if (!ToolResourcePathRegistry.IsSingleFileWrite(claim.Resource) || target is null || !prefixes.EnumerateArray().Any(entry =>
+                    entry.GetString() is { } prefix && (target.Equals(prefix, comparison) || target.StartsWith(prefix + "/", comparison))))
+                    return [DenyBoundary("peer_write_scope", claim)];
+            }
+        }
         var (resourceRules, resourceDenyReason, resourceUpgradeReason) = await ResourceRulesAsync(
             instance, claim, request.ResourceClaim, workspaceRoot, toolContext, cancellationToken).ConfigureAwait(false);
 

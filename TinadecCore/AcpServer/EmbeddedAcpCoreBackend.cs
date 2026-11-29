@@ -357,25 +357,11 @@ internal sealed class EmbeddedAcpCoreBackend : IAcpCoreBackend
 
     /// <summary>
     /// Starts the embedded Core host.
-    /// <para>
-    /// <paramref name="scopeOwned"/> settles as soon as the host owns its user scope — which happens
-    /// before the SQLite migrations — or with the failure that stopped it from taking the scope. A
-    /// caller that has to own the scope before it serves can wait for exactly that instead of for
-    /// the whole startup, and a startup failure then surfaces at once instead of on the first
-    /// session request.
-    /// </para>
     /// </summary>
-    public static Task<EmbeddedAcpCoreBackend> StartAsync(
-        AcpCliOptions options,
-        Action<HostApplicationBuilder>? configureBuilder,
-        CancellationToken cancellationToken)
-        => StartAsync(options, configureBuilder, cancellationToken, scopeOwned: null);
-
     public static async Task<EmbeddedAcpCoreBackend> StartAsync(
         AcpCliOptions options,
         Action<HostApplicationBuilder>? configureBuilder,
-        CancellationToken cancellationToken,
-        TaskCompletionSource<Exception?>? scopeOwned)
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(options);
 
@@ -394,13 +380,6 @@ internal sealed class EmbeddedAcpCoreBackend : IAcpCoreBackend
 
         var scopesEnabled = builder.Configuration.GetValue<bool?>("TinadecStorage:Enabled")
             ?? !builder.Environment.IsEnvironment("Testing");
-        if (!scopesEnabled)
-        {
-            // There is no user scope to own, so there is no lease to wait for. Settle the waiter
-            // here: making it wait for the host to be built would tax every scoped-off host for a
-            // scope it will never take.
-            scopeOwned?.TrySetResult(null);
-        }
 
         var initialConfiguration = scopesEnabled
             && !File.Exists(Path.Combine(
@@ -461,10 +440,6 @@ internal sealed class EmbeddedAcpCoreBackend : IAcpCoreBackend
                 }
             }
 
-            // The scope is ours now — or there is none to own, because scopes are disabled. The
-            // caller may start serving; the migrations below keep running in the background.
-            scopeOwned?.TrySetResult(null);
-
             using (var scope = host.Services.CreateScope())
             {
                 var storageOptions = scope.ServiceProvider.GetRequiredService<IOptions<TinadecPersistenceOptions>>().Value;
@@ -498,11 +473,8 @@ internal sealed class EmbeddedAcpCoreBackend : IAcpCoreBackend
             await host.StartAsync(cancellationToken).ConfigureAwait(false);
             return new EmbeddedAcpCoreBackend(host, scopesEnabled);
         }
-        catch (Exception ex)
+        catch
         {
-            // The caller waiting for the scope has to learn that it was never taken, instead of
-            // waiting for a failure that only the first session request would surface.
-            scopeOwned?.TrySetResult(ex);
             try { host.Dispose(); } catch { }
             throw;
         }

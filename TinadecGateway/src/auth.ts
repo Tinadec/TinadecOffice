@@ -30,13 +30,14 @@ export interface AuthResult {
 const PUBLIC_PATHS = new Set([
   '/api/v1/health',
   '/api/v1/host-challenge',
+  '/auth/callback',
   '/docs',
   '/docs/',
   '/docs/json',
 ]);
 
 export function isPublicPath(path: string): boolean {
-  return PUBLIC_PATHS.has(path) || path.startsWith('/docs/') || path.startsWith('/auth/');
+  return PUBLIC_PATHS.has(path) || path.startsWith('/docs/');
 }
 
 /**
@@ -63,7 +64,6 @@ export async function authenticate(
         ok: true,
         context: {
           authenticated: true,
-          tenantId: headers.get('x-tenant-id') ?? undefined,
         },
       };
     }
@@ -83,7 +83,7 @@ export async function authenticate(
         context: {
           authenticated: true,
           userId: decoded.sub ?? decoded.user_id,
-          tenantId: decoded.tenant_id ?? headers.get('x-tenant-id') ?? undefined,
+          tenantId: decoded.tenant_id,
           roles: decoded.roles,
         },
       };
@@ -107,7 +107,6 @@ export async function authenticate(
     ok: true,
     context: {
       authenticated: false,
-      tenantId: headers.get('x-tenant-id') ?? undefined,
     },
   };
 }

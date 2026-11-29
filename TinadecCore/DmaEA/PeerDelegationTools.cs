@@ -122,7 +122,8 @@ public static class PeerDelegationTools
         Guid parentRunId,
         Guid parentSessionId,
         int currentHopDepth,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? requestKey = null)
     {
         var normalizedTool = toolId.Trim().ToLowerInvariant();
         try
@@ -156,6 +157,7 @@ public static class PeerDelegationTools
                     var link = await coordinator.DelegateTaskAsync(new PeerDelegateTaskCommand
                     {
                         ParentRunId = parentRunId,
+                        RequestKey = requestKey,
                         ParentSessionId = parentSessionId,
                         CurrentHopDepth = currentHopDepth,
                         RemoteDeviceId = remoteDeviceId,
@@ -184,6 +186,7 @@ public static class PeerDelegationTools
                         return Failure("invalid_arguments", "peer_read_task requires non-empty 'delegation_id'.");
                     }
 
+                    if (!await OwnsAsync(delegationId)) return Failure("not_found", "Delegation does not belong to this run.", 404);
                     var taskStatus = await coordinator.ReadTaskAsync(delegationId, cancellationToken).ConfigureAwait(false);
                     var json = JsonSerializer.Serialize(new
                     {
@@ -224,6 +227,7 @@ public static class PeerDelegationTools
                         return Failure("invalid_arguments", "peer_cancel_task requires non-empty 'delegation_id'.");
                     }
 
+                    if (!await OwnsAsync(delegationId)) return Failure("not_found", "Delegation does not belong to this run.", 404);
                     var cancelled = await coordinator.CancelTaskAsync(
                         delegationId,
                         ReadString(args, "reason"),
@@ -248,6 +252,9 @@ public static class PeerDelegationTools
         {
             return Failure("not_found", ex.Message, 404);
         }
+
+        async Task<bool> OwnsAsync(string id) => (await coordinator.ListRunDelegationsAsync(parentRunId, false, cancellationToken)
+            .ConfigureAwait(false)).Any(link => link.DelegationId == id && link.ParentSessionId == parentSessionId.ToString());
     }
 
     private static PeerToolExecutionOutcome Failure(string code, string message, int? statusCode = null)

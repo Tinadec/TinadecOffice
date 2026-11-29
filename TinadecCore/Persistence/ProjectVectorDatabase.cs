@@ -111,7 +111,7 @@ internal sealed class ProjectVectorDatabase : IProjectVectorDatabase
         if (_connection.Provider != DatabaseProvider.Sqlite) throw new NotSupportedException("PostgreSQL vector persistence is not implemented yet.");
         var path = _paths.ProjectVectorDatabase(scope.TenantId, scope.WorkspaceId, scope.ProjectId);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, DefaultTimeout = 15, Pooling = true }.ToString());
+        var connection = new SqliteConnection(SqliteConnectionPragmaInterceptor.VectorConnectionString(path));
         try
         {
             await connection.OpenAsync(cancellationToken).ConfigureAwait(false);

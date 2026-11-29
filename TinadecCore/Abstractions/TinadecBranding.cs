@@ -14,6 +14,7 @@ public static class TinadecBranding
 
     private static readonly SocketsHttpHandler SharedExternalHandler = new()
     {
+        UseCookies = false,
         PooledConnectionLifetime = TimeSpan.FromMinutes(2),
         PooledConnectionIdleTimeout = TimeSpan.FromMinutes(1),
         ConnectTimeout = TimeSpan.FromSeconds(15),
@@ -23,6 +24,7 @@ public static class TinadecBranding
 
     private static readonly SocketsHttpHandler SharedLoopbackHandler = new()
     {
+        UseCookies = false,
         UseProxy = false,
         PooledConnectionLifetime = TimeSpan.FromMinutes(2),
         PooledConnectionIdleTimeout = TimeSpan.FromMinutes(1),

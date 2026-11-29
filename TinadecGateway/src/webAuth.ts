@@ -17,7 +17,10 @@ export const SESSION_COOKIE_NAME = 'tinadec_session';
 export const PROXY_HEADER_NAMES = [
   'cf-connecting-ip',
   'cf-ray',
+  'cf-visitor',
   'x-forwarded-for',
+  'x-forwarded-host',
+  'x-forwarded-proto',
   'x-real-ip',
   'forwarded',
 ] as const;
@@ -507,6 +510,13 @@ export async function evaluateWebAdmission(options: {
   const { request, server, runtime, mode, authConfig } = options;
   const trustProxy = options.trustProxy ?? resolveTrustProxyMode();
   const hostHeader = request.headers.get('host');
+  if (request.headers.get('upgrade')?.toLowerCase() === 'websocket') {
+    const origin = request.headers.get('origin');
+    const localOrigin = origin === 'app://bundle' || /^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\]):(?:5173|5174)$/.test(origin ?? '');
+    if (origin !== null && origin !== resolvePublicOrigin(request, trustProxy) && !(localOrigin && isStrictLoopbackRequest(request, server))) {
+      return { admitted: false, tier: 'remote', status: 403, code: 'csrf_origin_mismatch', message: 'WebSocket origin is not permitted.' };
+    }
+  }
   const isSyntheticTestHarness =
     !server?.requestIP &&
     hostHeader === null &&
@@ -601,7 +611,7 @@ export async function evaluateWebAdmission(options: {
         principal: {
           userId: legacy.context.userId || 'api-user',
           tenantId: legacy.context.tenantId || 'default',
-          roles: legacy.context.roles?.length ? legacy.context.roles : ['owner'],
+          roles: Array.isArray(legacy.context.roles) ? legacy.context.roles : [],
           authMethod: request.headers.has('x-api-key') ? 'api_key' : 'bearer_jwt',
         },
       };
@@ -672,7 +682,7 @@ export function buildCorePrincipalForwardHeaders(
 ): Record<string, string> {
   const out: Record<string, string> = { ...baseHeaders };
 
-  if (principal?.authMethod === 'anonymous_passthrough') {
+  if (!principal || principal.authMethod === 'anonymous_passthrough') {
     return out;
   }
 

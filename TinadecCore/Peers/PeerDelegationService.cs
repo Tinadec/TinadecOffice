@@ -351,10 +351,36 @@ public sealed class PeerDelegationService : IPeerDelegationCoordinator
         }
 
         var nowMs = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
-        var delegationId = Guid.NewGuid().ToString("N");
+        var delegationId = (string.IsNullOrWhiteSpace(command.RequestKey) ? Guid.NewGuid()
+            : PeerDelegationConstants.StableId(command.ParentRunId.ToString(), command.RequestKey)).ToString("N");
         var writeScope = NormalizeWriteScope(command.WriteScope);
         var writeScopeJson = writeScope.Count > 0 ? JsonSerializer.Serialize(writeScope, JsonOptions) : null;
         var teammateHandle = NormalizeTeammateHandle(command.TeammateHandle, device.DisplayName, delegationId);
+
+        await using var links = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var record = await links.DelegationLinks.FindAsync([delegationId], cancellationToken).ConfigureAwait(false);
+        if (record is null)
+        {
+            record = new PeerDelegationLinkRecord
+            {
+                DelegationId = delegationId, ParentRunId = command.ParentRunId.ToString(), ParentSessionId = command.ParentSessionId.ToString(),
+                RemoteDeviceId = device.DeviceId, RemoteSessionId = "", TeammateHandle = teammateHandle, Goal = goal,
+                WriteScopeJson = writeScopeJson, HopDepth = nextHop, ProviderProxyEnabled = command.UseProviderProxy ? 1 : 0,
+                Status = "queued", CreatedAt = nowMs, UpdatedAt = nowMs
+            };
+            links.DelegationLinks.Add(record);
+            try { await links.SaveChangesAsync(cancellationToken).ConfigureAwait(false); }
+            catch (DbUpdateException)
+            {
+                links.ChangeTracker.Clear();
+                var winner = await links.DelegationLinks.FindAsync([delegationId], cancellationToken).ConfigureAwait(false);
+                if (winner is null) throw;
+                record = winner;
+            }
+        }
+        if (record.ParentSessionId != command.ParentSessionId.ToString() || record.RemoteDeviceId != device.DeviceId || record.Goal != goal || record.WriteScopeJson != writeScopeJson)
+            throw new PeerException(409, "idempotency_conflict", "Delegation key was reused with different inputs.");
+        if (record.RemoteSessionId.Length != 0) return ToLinkDto(record, device.DisplayName);
 
         // 3. Optional short-lived single-session provider proxy token (ZERO API keys ever leave controller!)
         string? proxySessionToken = null;
@@ -414,33 +440,12 @@ public sealed class PeerDelegationService : IPeerDelegationCoordinator
             throw new PeerException(502, PeerErrorCodes.Unreachable, "Worker delegation response did not include remote_session_id.");
         }
 
-        var initialStatus = NormalizeDelegationStatus(accepted.Status);
-        var record = new PeerDelegationLinkRecord
-        {
-            DelegationId = delegationId,
-            ParentRunId = command.ParentRunId.ToString(),
-            ParentSessionId = command.ParentSessionId.ToString(),
-            RemoteDeviceId = device.DeviceId,
-            RemoteSessionId = accepted.RemoteSessionId.Trim(),
-            RemoteRunId = string.IsNullOrWhiteSpace(accepted.RemoteRunId) ? null : accepted.RemoteRunId.Trim(),
-            TeammateHandle = teammateHandle,
-            Goal = goal,
-            WriteScopeJson = writeScopeJson,
-            HopDepth = nextHop,
-            ProviderProxyEnabled = command.UseProviderProxy ? 1 : 0,
-            Status = initialStatus,
-            SummaryText = $"Delegated to peer:{device.DisplayName} (hop {nextHop}).",
-            CreatedAt = nowMs,
-            UpdatedAt = nowMs
-        };
-
-        await SqliteTransientRetry.WriteInTransactionAsync(async ct =>
-        {
-            await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-            db.DelegationLinks.Add(record);
-            await db.SaveChangesAsync(ct).ConfigureAwait(false);
-            return true;
-        }, cancellationToken).ConfigureAwait(false);
+        var status = NormalizeDelegationStatus(accepted.Status);
+        await links.DelegationLinks.Where(row => row.DelegationId == delegationId && row.RemoteSessionId == "")
+            .ExecuteUpdateAsync(update => update.SetProperty(row => row.RemoteSessionId, accepted.RemoteSessionId.Trim())
+                .SetProperty(row => row.RemoteRunId, accepted.RemoteRunId)
+                .SetProperty(row => row.Status, status).SetProperty(row => row.UpdatedAt, _timeProvider.GetUtcNow().ToUnixTimeMilliseconds()), cancellationToken).ConfigureAwait(false);
+        await links.Entry(record).ReloadAsync(cancellationToken).ConfigureAwait(false);
 
         return ToLinkDto(record, device.DisplayName);
     }
@@ -455,7 +460,7 @@ public sealed class PeerDelegationService : IPeerDelegationCoordinator
         var normalizedId = delegationId.Trim();
         var (record, deviceName) = await LoadLinkWithDeviceNameAsync(normalizedId, cancellationToken).ConfigureAwait(false);
 
-        if (IsTerminalDelegationStatus(record.Status))
+        if (record.RemoteSessionId.Length == 0 || IsTerminalDelegationStatus(record.Status))
         {
             return ToTaskStatusDto(record, deviceName, [], []);
         }
@@ -528,9 +533,9 @@ public sealed class PeerDelegationService : IPeerDelegationCoordinator
             .Distinct(StringComparer.Ordinal)
             .ToArray();
 
-        if (requestedIds.Length == 0 && command.ParentRunId is { } parentRunId && parentRunId != Guid.Empty)
+        if (command.ParentRunId is { } parentRunId && parentRunId != Guid.Empty)
         {
-            requestedIds = await SqliteTransientRetry.ReadAsync(async ct =>
+            var ownedIds = await SqliteTransientRetry.ReadAsync(async ct =>
             {
                 await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
                 return await db.DelegationLinks.AsNoTracking()
@@ -540,6 +545,9 @@ public sealed class PeerDelegationService : IPeerDelegationCoordinator
                     .ToArrayAsync(ct)
                     .ConfigureAwait(false);
             }, cancellationToken).ConfigureAwait(false);
+            if (requestedIds.Except(ownedIds, StringComparer.Ordinal).Any())
+                throw new PeerException(404, "not_found", "Delegation does not belong to this run.");
+            if (requestedIds.Length == 0) requestedIds = ownedIds;
         }
 
         if (requestedIds.Length == 0)
@@ -624,33 +632,17 @@ public sealed class PeerDelegationService : IPeerDelegationCoordinator
         var normalizedId = delegationId.Trim();
         var (record, deviceName) = await LoadLinkWithDeviceNameAsync(normalizedId, cancellationToken).ConfigureAwait(false);
 
-        if (!IsTerminalDelegationStatus(record.Status))
-        {
-            var cancelBody = JsonSerializer.Serialize(new
-            {
-                run_id = record.RemoteRunId,
-                reason = string.IsNullOrWhiteSpace(reason) ? "Cancelled by controller via peer_cancel_task." : reason.Trim()
-            }, JsonOptions);
+        if (IsTerminalDelegationStatus(record.Status)) return ToTaskStatusDto(record, deviceName, [], []);
+        if (record.RemoteSessionId.Length == 0) throw new PeerException(409, "delegation_pending", "Worker has not acknowledged this delegation.");
+        var cancelBody = JsonSerializer.Serialize(new { run_id = record.RemoteRunId, reason }, JsonOptions);
+        var cancelResp = await _transportClient.SendProxyAsync(record.RemoteDeviceId, HttpMethod.Post,
+            $"/api/v1/peers/delegations/{Uri.EscapeDataString(record.RemoteSessionId)}/cancel", cancelBody,
+            cancellationToken: cancellationToken).ConfigureAwait(false);
 
-            try
-            {
-                var cancelResp = await _transportClient.SendProxyAsync(
-                    record.RemoteDeviceId,
-                    HttpMethod.Post,
-                    $"/api/v1/peers/delegations/{Uri.EscapeDataString(record.RemoteSessionId)}/cancel",
-                    cancelBody,
-                    cancellationToken: cancellationToken).ConfigureAwait(false);
-
-                if (cancelResp.StatusCode == 403)
-                {
-                    ThrowFromProxyFailure(cancelResp, "Remote peer denied cancellation.");
-                }
-            }
-            catch (PeerException ex) when (ex.StatusCode is 502 or 503 or 504)
-            {
-                // Local link still transitions to cancelled even if worker already disconnected.
-            }
-        }
+        if (!cancelResp.IsSuccessStatusCode) ThrowFromProxyFailure(cancelResp, "Remote cancellation failed.");
+        using var confirmation = JsonDocument.Parse(cancelResp.Body);
+        if (!confirmation.RootElement.TryGetProperty("cancelled", out var cancelled) || cancelled.ValueKind != JsonValueKind.True)
+            throw new PeerException(409, "cancellation_unconfirmed", "Worker did not confirm cancellation.");
 
         var nowMs = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
         var summary = string.IsNullOrWhiteSpace(reason)
@@ -926,6 +918,7 @@ public sealed class PeerDelegationService : IPeerDelegationCoordinator
                 ControllerDeviceId = controllerDeviceId,
                 WorkerDeviceId = workerDeviceId,
                 DelegationId = delegationId,
+                RemoteSessionId = PeerDelegationConstants.StableId(controllerDeviceId, delegationId).ToString(),
                 ExpiresAtMs = expiresAtMs,
                 MaxRequests = maxRequests,
                 ModelHint = modelHint
@@ -943,6 +936,7 @@ public sealed class PeerDelegationService : IPeerDelegationCoordinator
                 controller_device_id = controllerDeviceId,
                 worker_device_id = workerDeviceId,
                 delegation_id = delegationId,
+                session_id = PeerDelegationConstants.StableId(controllerDeviceId, delegationId).ToString(),
                 expires_at_ms = expiresAtMs,
                 max_requests = maxRequests,
                 model_hint = modelHint
@@ -968,13 +962,10 @@ public sealed class PeerDelegationService : IPeerDelegationCoordinator
                     return altEl.GetString()!;
                 }
             }
+            if (!gwResp.IsSuccessStatusCode) ThrowFromProxyFailure(gwResp, "Provider proxy token issuance failed.");
         }
-        catch (PeerException)
-        {
-            // Fall through to ephemeral opaque token when Gateway token endpoint is absent in isolated Core tests.
-        }
-
-        return $"ptk_{delegationId}_{Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant()}";
+        catch (JsonException ex) { throw new PeerException(502, PeerErrorCodes.Unreachable, "Invalid provider proxy token response.", ex); }
+        throw new PeerException(502, PeerErrorCodes.Unreachable, "No provider proxy token was issued.");
     }
 
     private async Task<PeerDeviceDto?> ResolvePairedDeviceAsync(string idOrRemoteId, CancellationToken ct)

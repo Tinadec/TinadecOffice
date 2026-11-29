@@ -74,6 +74,7 @@ public sealed class PeerProxyModelProvider : IChatClient, IModelProvider, IDispo
 {
     public const string CompletionsPath = "/api/v1/peers/internal/provider-proxy/completions";
     public const string ProxyTokenHeader = "x-tinadec-peer-proxy-token";
+    public const string ProxySessionHeader = "x-tinadec-peer-session-id";
     public const string TargetControllerHeader = "x-tinadec-peer-controller-target";
     public const string PrincipalHeader = "x-tinadec-principal";
     public const string HostControlHeader = "x-tinadec-host-control";
@@ -104,6 +105,7 @@ public sealed class PeerProxyModelProvider : IChatClient, IModelProvider, IDispo
     private readonly string _gatewayBaseUrl;
     private readonly string _controllerDeviceId;
     private readonly string _proxySessionToken;
+    private readonly string? _sessionId;
     private readonly string _model;
     private readonly string? _hostControlToken;
     private int _disposed;
@@ -114,7 +116,8 @@ public sealed class PeerProxyModelProvider : IChatClient, IModelProvider, IDispo
         string proxySessionToken,
         string? model = null,
         HttpClient? httpClient = null,
-        string? hostControlToken = null)
+        string? hostControlToken = null,
+        string? sessionId = null)
     {
         var resolvedBaseUrl = ResolveValidatedLoopbackUrl(gatewayBaseUrl);
         if (string.IsNullOrWhiteSpace(controllerDeviceId))
@@ -125,6 +128,7 @@ public sealed class PeerProxyModelProvider : IChatClient, IModelProvider, IDispo
         _gatewayBaseUrl = resolvedBaseUrl;
         _controllerDeviceId = controllerDeviceId.Trim();
         _proxySessionToken = proxySessionToken.Trim();
+        _sessionId = sessionId;
         _model = string.IsNullOrWhiteSpace(model) ? ChatProtocols.PeerProxy : model.Trim();
         _http = httpClient ?? DefaultHttpClient;
         _ownsHttp = false;
@@ -146,7 +150,7 @@ public sealed class PeerProxyModelProvider : IChatClient, IModelProvider, IDispo
             controllerId,
             proxyToken,
             resolution.Model,
-            httpClient);
+            httpClient, sessionId: resolution.ProxySessionId);
     }
 
     public static string ResolveEnvironmentGatewayUrl(string? fallbackLoopbackUrl = null)
@@ -234,6 +238,7 @@ public sealed class PeerProxyModelProvider : IChatClient, IModelProvider, IDispo
         request.Headers.TryAddWithoutValidation(PrincipalHeader, GatewayInternalPrincipal);
         request.Headers.TryAddWithoutValidation(TargetControllerHeader, _controllerDeviceId);
         request.Headers.TryAddWithoutValidation(ProxyTokenHeader, _proxySessionToken);
+        if (_sessionId is not null) request.Headers.TryAddWithoutValidation(ProxySessionHeader, _sessionId);
         request.Headers.TryAddWithoutValidation("x-request-id", Guid.NewGuid().ToString("N"));
         if (!string.IsNullOrWhiteSpace(_hostControlToken))
         {

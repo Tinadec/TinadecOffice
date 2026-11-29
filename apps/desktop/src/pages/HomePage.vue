@@ -4,11 +4,12 @@ import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { UieShell } from '@tinadec/ui'
 import { homeController } from '@/controllers/HomeController'
-import { consumeRequest, pendingConversationId, pendingProjectId } from '@/lib/pageRequests'
+import { consumeRequest, pendingConversationId, pendingConversationRun, pendingProjectId } from '@/lib/pageRequests'
 import { ensureProductionUie } from '@/lib/uiEngine'
 import { useHomeEntrance } from '@/composables/useHomeEntrance'
 import { usePageTransition } from '@/composables/usePageTransition'
 import { useNotifications } from '@/composables/useNotifications'
+import { useHostAccess } from '@/lib/hostAccess'
 import { selectionKey } from '@/lib/storageScope'
 import {
   activeDockFocus,
@@ -94,6 +95,7 @@ const pageTransitionClasses = computed(() => {
   }
 })
 const controllerStarted = ref(false)
+const { canAccessBackend } = useHostAccess()
 const { t } = useI18n()
 const { notify } = useNotifications()
 
@@ -197,18 +199,22 @@ watch([requestedProjectId, homeController.projects], () => {
   homeController.setSelectedProject(projectId)
 }, { immediate: true })
 watch([requestedConversationId, homeController.sessions], () => {
-  const session = homeController.sessions.value.find((item) => selectionKey(item) === requestedConversationId.value)
+  const session = homeController.sessions.value.find((item) => selectionKey(item) === requestedConversationId.value || item.id === requestedConversationId.value)
   if (!session) return
   requestedConversationId.value = null
   homeController.setViewMode(session.view_mode ?? 'flat')
   homeController.setSelectedProject(session.project_id ? selectionKey({ id: session.project_id, storage_id: session.storage_id }) : null)
   homeController.setSelectedSession(selectionKey(session))
+  if (pendingConversationRun.value) {
+    focusDockCard({ card: 'trajectory', runId: pendingConversationRun.value }, { uie })
+    pendingConversationRun.value = null
+  }
   if (session.view_mode === 'space') void router.push('/space')
 }, { immediate: true })
-watch([controllerStarted, homeController.busy, requestedProjectId, requestedConversationId, refreshingNavigation], () => {
-  if (!controllerStarted.value || homeController.busy.value || refreshingNavigation.value) return
+watch([controllerStarted, canAccessBackend, homeController.busy, requestedProjectId, requestedConversationId, refreshingNavigation], () => {
+  if (!controllerStarted.value || !canAccessBackend.value || homeController.busy.value || refreshingNavigation.value) return
   const missingProject = requestedProjectId.value && !homeController.projects.value.some((item) => selectionKey(item) === requestedProjectId.value)
-  const missingSession = requestedConversationId.value && !homeController.sessions.value.some((item) => selectionKey(item) === requestedConversationId.value)
+  const missingSession = requestedConversationId.value && !homeController.sessions.value.some((item) => selectionKey(item) === requestedConversationId.value || item.id === requestedConversationId.value)
   if (!missingProject && !missingSession) return
   if (refreshedGeneration !== navigationGeneration) {
     refreshedGeneration = navigationGeneration
@@ -220,6 +226,7 @@ watch([controllerStarted, homeController.busy, requestedProjectId, requestedConv
   }
   requestedProjectId.value = null
   requestedConversationId.value = null
+  pendingConversationRun.value = null
   notify.error(t('app.loadFailedMessage'), { title: t('app.loadFailed'), key: 'search-navigation' })
 })
 

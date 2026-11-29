@@ -262,6 +262,8 @@ internal sealed class AcpAgentServer
             throw new AcpInvalidParamsException($"Session '{sessionId:D}' already has a prompt turn in flight.");
         }
 
+        using var eventReaderCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        Task eventPumpTask = Task.CompletedTask;
         try
         {
             // Open the live session event subscription BEFORE submitting the interaction so zero early
@@ -271,8 +273,7 @@ internal sealed class AcpAgentServer
                 SingleReader = true,
                 SingleWriter = true
             });
-            using var eventReaderCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            var eventPumpTask = PumpBackendEventsToChannelAsync(sessionId, eventChannel.Writer, eventReaderCts.Token);
+            eventPumpTask = PumpBackendEventsToChannelAsync(sessionId, eventChannel.Writer, eventReaderCts.Token);
 
             AcpPromptSubmission submission;
             try
@@ -281,17 +282,14 @@ internal sealed class AcpAgentServer
             }
             catch (OperationCanceledException) when (activeTurn.CancelRequested)
             {
-                eventReaderCts.Cancel();
                 return AcpWire.ToParams(new AcpPromptResult("cancelled"));
             }
             catch (KeyNotFoundException ex)
             {
-                eventReaderCts.Cancel();
                 throw new AcpInvalidParamsException(ex.Message);
             }
             catch (ArgumentException ex)
             {
-                eventReaderCts.Cancel();
                 throw new AcpInvalidParamsException(ex.Message);
             }
 
@@ -405,6 +403,8 @@ internal sealed class AcpAgentServer
         }
         finally
         {
+            eventReaderCts.Cancel();
+            await eventPumpTask.ConfigureAwait(false);
             _activeTurns.TryRemove(sessionId, out _);
             activeTurn.Dispose();
         }

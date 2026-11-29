@@ -85,11 +85,8 @@ const WEB_PUBLIC_PREFIXES = [
 ];
 
 export function isWebPublicApiPath(pathname: string): boolean {
-  if (pathname.startsWith('/auth/')) return true;
-  for (const prefix of WEB_PUBLIC_PREFIXES) {
-    if (pathname === prefix || pathname.startsWith(`${prefix}/`)) return true;
-  }
-  return !pathname.startsWith('/api/') && !pathname.startsWith('/ws/');
+  if (pathname === '/auth' || pathname.startsWith('/auth/')) return pathname === '/auth/callback';
+  return WEB_PUBLIC_PREFIXES.includes(pathname) || (!pathname.startsWith('/api/') && !pathname.startsWith('/ws/'));
 }
 
 export function defaultWebDistDir(): string {
@@ -607,14 +604,20 @@ export function registerWebServerPlugin(app: AnyElysia, options: WebServerPlugin
           set.headers['content-type'] = 'application/problem+json';
           return toProblemDetails(admission.status, admission.code, admission.message, '/ws/terminal');
         }
+        if (!admission.principal.roles.includes('owner') && !new URL(request.url).searchParams.get('terminal_session_id')?.trim()) {
+          set.status = 403;
+          set.headers['content-type'] = 'application/problem+json';
+          return toProblemDetails(403, 'forbidden', 'Only an owner may open a host shell.', '/ws/terminal');
+        }
       },
       open(ws: {
-        data?: { request?: Request };
+        raw: object;
+        data: { request: Request };
         send(data: string): void;
         close(code?: number, reason?: string): void;
       }) {
-        const request = ws.data?.request;
-        const url = request ? new URL(request.url) : new URL('http://127.0.0.1/ws/terminal');
+        const request = ws.data.request;
+        const url = new URL(request.url);
         const terminalSessionId = url.searchParams.get('terminal_session_id')?.trim();
         const client: WsTerminalClient = {
           send: (data) => ws.send(data),
@@ -625,24 +628,22 @@ export function registerWebServerPlugin(app: AnyElysia, options: WebServerPlugin
               ws: client,
               terminalSessionId,
               runId: url.searchParams.get('run_id'),
-              forwardHeaders: request ? forwardHeaders(request) : {},
+              forwardHeaders: forwardHeaders(request),
             })
           : createInteractiveShellSession({
               ws: client,
               shellId: url.searchParams.get('shell'),
               cwd: url.searchParams.get('cwd'),
             });
-        activeWsTerminals.set(ws, session);
+        activeWsTerminals.set(ws.raw, session);
       },
-      message(ws: unknown, message: string | Buffer | Uint8Array) {
-        activeWsTerminals.get(ws)?.onMessage(message);
+      message(ws: { raw: object }, message: unknown) {
+        activeWsTerminals.get(ws.raw)?.onMessage(typeof message === 'string' || message instanceof Uint8Array ? message : JSON.stringify(message));
       },
-      close(ws: unknown) {
-        const session = activeWsTerminals.get(ws);
-        if (session) {
-          session.close();
-          activeWsTerminals.delete(ws);
-        }
+      close(ws: { raw: object }) {
+        const session = activeWsTerminals.get(ws.raw);
+        activeWsTerminals.delete(ws.raw);
+        session?.close();
       },
     })
     .get(

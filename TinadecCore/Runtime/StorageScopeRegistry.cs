@@ -660,8 +660,7 @@ public sealed partial class StorageScopeRegistry : IStorageScopeRegistry, IWorks
                 var vectors = Path.Combine(runtime.Scope.Data, "vectors");
                 foreach (var file in StorageMaintenanceService.OwnedFiles(runtime.Scope.Root, vectors, CancellationToken.None).Where(file => file.Extension == ".db"))
                 {
-                    using var vector = new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = file.FullName }.ToString());
-                    Microsoft.Data.Sqlite.SqliteConnection.ClearPool(vector);
+                    SqliteConnectionPragmaInterceptor.ClearPoolForPath(file.FullName);
                 }
             }
         }

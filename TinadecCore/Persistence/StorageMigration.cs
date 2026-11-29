@@ -6,6 +6,7 @@ namespace TinadecCore.Persistence;
 public interface IStorageMigrationParticipant
 {
     Task MigrateAsync(CancellationToken cancellationToken = default);
+    Task RecoverAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }
 
 public interface IStorageMigrationRunner
@@ -35,8 +36,10 @@ internal sealed class StorageMigrationRunner : IStorageMigrationRunner
     public async Task RunAsync(CancellationToken cancellationToken = default)
     {
         var options = _options.Value;
-        if (!options.Enabled || (options.Provider == DatabaseProvider.PostgreSql && !options.ApplyMigrationsOnStartup))
+        if (!options.Enabled) return;
+        if (options.Provider == DatabaseProvider.PostgreSql && !options.ApplyMigrationsOnStartup)
         {
+            foreach (var participant in _participants) await participant.RecoverAsync(cancellationToken).ConfigureAwait(false);
             return;
         }
 
@@ -67,6 +70,7 @@ internal sealed class StorageMigrationRunner : IStorageMigrationRunner
             foreach (var participant in participants)
             {
                 await participant.MigrateAsync(cancellationToken).ConfigureAwait(false);
+                await participant.RecoverAsync(cancellationToken).ConfigureAwait(false);
                 if (participant is not IDbContextSchemaMigrationParticipant)
                 {
                     DbContextSchemaBootstrapper.InvalidateCurrentSqliteBatchSession();

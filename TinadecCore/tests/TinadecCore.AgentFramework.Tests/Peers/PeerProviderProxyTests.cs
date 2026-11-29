@@ -75,12 +75,13 @@ public sealed class PeerProviderProxyTests
 
         var controllerAnchor = new object();
         var controllerHostKey = PeerProviderProxyHostRegistry.ResolveHostPartitionKey(controllerAnchor);
+        var workerSessionId = Guid.NewGuid();
         var issuedToken = PeerProviderProxyHostRegistry.IssueToken(
             controllerHostKey,
             controllerDeviceId: "controller-dev-A",
             workerDeviceId: "worker-dev-B",
             delegationId: "del_live_01",
-            sessionId: Guid.NewGuid().ToString(),
+            sessionId: workerSessionId.ToString(),
             maxRequests: 10);
 
         var upstreamAuthHeadersObserved = new ConcurrentQueue<string>();
@@ -108,7 +109,8 @@ public sealed class PeerProviderProxyTests
                     verifiedWorkerDeviceId: "worker-dev-B",
                     nowMs: null,
                     out _,
-                    out var denyReason))
+                    out _,
+                    ctx.GetHeader(PeerProxyModelProvider.ProxySessionHeader)))
             {
                 await ctx.WriteProblemAsync(403, PeerErrorCodes.PolicyDenied, "Token or policy denied.");
                 return;
@@ -160,7 +162,6 @@ public sealed class PeerProviderProxyTests
 
         try
         {
-            var workerSessionId = Guid.NewGuid();
             await using var harness = await WorkerResolverTestHarness.CreateAsync(tempWorkerRoot);
 
             PeerProviderProxyRuntimeRegistry.Register(new PeerProviderProxySessionBinding(

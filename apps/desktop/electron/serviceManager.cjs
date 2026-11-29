@@ -31,6 +31,11 @@ function bundledRuntimePaths(resourcesPath, platform = process.platform) {
   };
 }
 
+function discoveryCoreExecutable(app, resourcesPath) {
+  if (app.isPackaged) return bundledRuntimePaths(resourcesPath).core;
+  return join(app.getAppPath(), '..', '..', 'TinadecCore', 'Api', 'bin', 'Debug', 'net11.0', process.platform === 'win32' ? 'TinadecCore.Api.exe' : 'TinadecCore.Api');
+}
+
 /**
  * The same explicit user storage root used by Electron and Core on every platform.
  * @returns {string}
@@ -449,6 +454,7 @@ module.exports = {
   SERVICE_VERSION,
   buildServiceEnvironment,
   bundledRuntimePaths,
+  discoveryCoreExecutable,
   canonicalLocalGatewayUrl,
   createServiceManager,
   ensureLocalServices: serviceManager.ensureLocalServices,

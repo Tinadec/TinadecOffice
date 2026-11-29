@@ -19,7 +19,7 @@ if (typeof electron !== 'object' || !electron.app) {
 
 const { app, BrowserWindow, Menu, Tray, WebContentsView, clipboard, dialog, ipcMain, nativeImage, protocol, screen, shell } = electron;
 const path = require('node:path');
-const { configureElectronStorage } = require('./storagePaths.cjs');
+const { configureElectronStorage, writeOfficeDiscovery } = require('./storagePaths.cjs');
 const { createLogSink } = require('./logSink.cjs');
 const { createAgentBrowserManager } = require('./agentBrowser.cjs');
 const { createBrowserBridge } = require('./browserBridge.cjs');
@@ -43,7 +43,7 @@ for (const level of ['log', 'info', 'warn', 'error']) {
 }
 const { loadAppConfig, resetGatewayUrl, saveGatewayUrl, saveUserStorageRoot, saveDebugStudioEnabled, saveCompanionMode, saveCompanionCapsuleStyle, saveCompanionCapsuleReveal, saveCloseToTray, saveLaunchAtLogin, saveCompanionSpeakReplies } = require('./appConfig.cjs');
 const { discoverServices } = require('./serviceDiscovery.cjs');
-const { ensureLocalServices, stopLocalServices, canonicalLocalGatewayUrl } = require('./serviceManager.cjs');
+const { ensureLocalServices, stopLocalServices, canonicalLocalGatewayUrl, discoveryCoreExecutable, CORE_URL } = require('./serviceManager.cjs');
 const { createHostControl } = require('./hostControl.cjs');
 const { verifyManagedHost } = require('./hostIdentity.cjs');
 const { createHostConnection } = require('./hostConnection.cjs');
@@ -188,11 +188,36 @@ if (process.platform === 'win32') {
 // shows a window that can never connect. Packaged builds only: a dev run must stay able to coexist
 // with an installed build. `second-instance` re-opens the window that is already running.
 const hasSingleInstanceLock = !app.isPackaged || app.requestSingleInstanceLock();
+let pendingOfficeLink = null;
+let navigationFrame = null;
+function handleOfficeLaunch(args) {
+  for (const value of args) {
+    if (!value.startsWith('tinadec-office://') || !URL.canParse(value)) continue;
+    const url = new URL(value);
+    const sessionId = url.searchParams.get('sessionId')?.trim();
+    if (url.host !== 'open' || (url.pathname && url.pathname !== '/') || !sessionId) continue;
+    pendingOfficeLink = { target: 'session', sessionId, runId: url.searchParams.get('runId')?.trim() || undefined };
+  }
+  if (mainWindow || navigationFrame) { void showMainWindow(); deliverOfficeLink(); }
+}
+function deliverOfficeLink() {
+  const sender = mainWindow?.webContents;
+  if (!pendingOfficeLink || !navigationFrame || !isTrustedHostDocumentSender({ sender, senderFrame: navigationFrame })) return;
+  navigationFrame.send('tinadec:navigate-surface', pendingOfficeLink);
+  pendingOfficeLink = null;
+}
 if (!hasSingleInstanceLock) {
   app.exit(0);
 } else {
-  // Before the first window exists, startup is already about to show one.
-  app.on('second-instance', () => { if (mainWindow) void showMainWindow(); });
+  handleOfficeLaunch(process.argv);
+  app.on('open-url', (event, url) => { event.preventDefault(); handleOfficeLaunch([url]); });
+  app.on('second-instance', (_event, argv) => handleOfficeLaunch(argv));
+  if (app.isPackaged) app.setAsDefaultProtocolClient('tinadec-office');
+  ipcMain.on('tinadec:navigation-ready', event => {
+    if (event.sender !== mainWindow?.webContents || !isTrustedHostDocumentSender(event)) return;
+    navigationFrame = event.senderFrame;
+    deliverOfficeLink();
+  });
 }
 
 function appConfigFile() {
@@ -1044,6 +1069,7 @@ app.whenReady().then(async () => {
   process.env.TINADEC_RESOLVED_GATEWAY_URL = gatewayUrl;
   const managed = Boolean(canonicalLocalGatewayUrl(gatewayUrl));
   let localServicesInitialized = false;
+  let discoveryWritten = false;
   hostConnection = createHostConnection({
     managed,
     // Packaged service startup can take up to two bounded 90-second waits; keep retries finite
@@ -1068,7 +1094,15 @@ app.whenReady().then(async () => {
         localServicesInitialized = true;
       }
       signal.throwIfAborted();
-      return verifyManagedHost(hostControl.serviceToken, { signal });
+      const verified = await verifyManagedHost(hostControl.serviceToken, { signal });
+      if (!discoveryWritten) {
+        try {
+          writeOfficeDiscovery({ version: app.getVersion(), installDir: app.isPackaged ? path.dirname(process.execPath) : app.getAppPath(),
+            coreExecutable: discoveryCoreExecutable(app, process.resourcesPath), coreUrl: process.env.TINADEC_CORE_URL || CORE_URL, userRoot: hostPaths.root });
+          discoveryWritten = true;
+        } catch (error) { console.warn('[tinadec] Cannot publish Office discovery:', error.message); }
+      }
+      return verified;
     },
   });
   // Start host verification now but never block the first paint on it. Packaged startup may

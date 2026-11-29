@@ -290,7 +290,7 @@ declare global {
       /** The companion window's own geometry gestures; other windows are rejected by the main process. */
       companion: CompanionApi;
       /** Listen for main-window surface navigation requests originating from satellite windows (e.g. companion). */
-      onNavigateSurface?: (callback: (payload: { target?: string; companionId?: string; sessionId?: string }) => void) => () => void;
+      onNavigateSurface?: (callback: (payload: { target?: string; companionId?: string; sessionId?: string; runId?: string }) => void) => () => void;
       saveGatewayUrl: (gatewayUrl: string) => Promise<{ gateway_url: string; source: 'user'; managed: false }>;
       resetGatewayUrl: () => Promise<{ gateway_url: string; source: 'default' | 'environment'; managed: boolean }>;
       discoverServices: () => Promise<DiscoveredService[]>;

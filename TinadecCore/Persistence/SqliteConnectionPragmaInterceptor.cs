@@ -153,19 +153,16 @@ public sealed class SqliteConnectionPragmaInterceptor : DbConnectionInterceptor
         }
     }
 
+    public static string VectorConnectionString(string path) =>
+        new SqliteConnectionStringBuilder { DataSource = Path.GetFullPath(path), DefaultTimeout = 15, Pooling = true }.ToString();
+
     public static void ClearPoolForPath(string? path)
     {
         if (string.IsNullOrWhiteSpace(path)) return;
         try
         {
-            var fullPath = Path.GetFullPath(path);
-            foreach (var defaultTimeout in new int?[] { null, 15 })
-            {
-                var builder = new SqliteConnectionStringBuilder { DataSource = fullPath, Pooling = true };
-                if (defaultTimeout is { } timeout) builder.DefaultTimeout = timeout;
-                using var connection = new SqliteConnection(builder.ToString());
-                SqliteConnection.ClearPool(connection);
-            }
+            using var connection = new SqliteConnection(VectorConnectionString(path));
+            SqliteConnection.ClearPool(connection);
         }
         catch
         {

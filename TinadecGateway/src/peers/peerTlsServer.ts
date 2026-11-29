@@ -26,6 +26,7 @@ import {
   evaluatePeerPolicy,
   extractTargetSessionId,
   filterPeerCollectionResponse,
+  isPeerSitePath,
   type PeerAccessPolicy,
   type PeerControllerContext,
   type PeerPolicyEvent,
@@ -820,7 +821,7 @@ export class PeerTlsServer {
         return;
       }
       case 'ws.open':
-        this.handleWsOpen(session, h);
+        void this.handleWsOpen(session, h);
         return;
       case 'ws.frame': {
         const term = session.activeTerminals.get(h.streamId);
@@ -1002,6 +1003,14 @@ export class PeerTlsServer {
   ): Promise<void> {
     const { reqFrame, abort, streamId } = entry;
     try {
+      const coreBase = new URL(this.options.coreUrl());
+      const corePath = PeerTlsServer.rewriteGatewayBffPathToCore(reqFrame.path);
+      const target = isPeerSitePath(reqFrame.path) && isPeerSitePath(corePath) ? new URL(corePath, coreBase) : null;
+      if (!target || target.origin !== coreBase.origin) {
+        this.sendHttpProblemResponse(session.connection, streamId, 403, 'policy_denied', 'Peer target must be a Core site path.', reqFrame.path);
+        return;
+      }
+      target.search = reqFrame.query || '';
       const needSessionLookup =
         session.controller.policy.workspace_mode === 'selected' ||
         !toBoolFlag(session.controller.policy.sync_all_sessions, false);
@@ -1010,7 +1019,11 @@ export class PeerTlsServer {
       if (needSessionLookup) {
         const targetSessionId = extractTargetSessionId(reqFrame.path, reqFrame.query);
         if (targetSessionId) {
-          sessionMeta = await this.resolveSessionScopeMetadata(targetSessionId, abort.signal);
+          sessionMeta = await this.resolveSessionScopeMetadata(targetSessionId, abort.signal, this.getHeader(reqFrame.headers, 'x-tinadec-storage-id'));
+          if (!sessionMeta) {
+            this.sendHttpProblemResponse(session.connection, streamId, 403, 'policy_denied', 'Session scope could not be verified.', reqFrame.path);
+            return;
+          }
         }
         if (
           session.controller.policy.workspace_mode === 'selected' &&
@@ -1123,15 +1136,7 @@ export class PeerTlsServer {
         }
       }
 
-      const querySuffix = reqFrame.query
-        ? reqFrame.query.startsWith('?')
-          ? reqFrame.query
-          : `?${reqFrame.query}`
-        : '';
-      const corePath = PeerTlsServer.rewriteGatewayBffPathToCore(reqFrame.path);
-      const targetUrl = new URL(`${corePath}${querySuffix}`, this.options.coreUrl()).toString();
-
-      const response = await fetchImpl(targetUrl, {
+      const response = await fetchImpl(target.toString(), {
         method: reqFrame.method,
         headers: forwardHeaders,
         body:
@@ -1286,7 +1291,29 @@ export class PeerTlsServer {
     }
   }
 
-  private handleWsOpen(session: ActivePeerSession, openFrame: PeerWsOpenFrame): void {
+  private async handleWsOpen(session: ActivePeerSession, openFrame: PeerWsOpenFrame): Promise<void> {
+    const search = new URLSearchParams(openFrame.query);
+    const terminalSessionId = search.get('terminal_session_id')?.trim();
+    const runId = search.get('run_id')?.trim();
+    let sessionMeta: SessionScopeMetadata | null = null;
+    if (openFrame.path === '/ws/terminal' && session.controller.policy.role === 'operator' && terminalSessionId && runId) {
+      const signal = AbortSignal.timeout(5000);
+      const storageId = this.getHeader(openFrame.headers, 'x-tinadec-storage-id');
+      const headers = { ...this.buildInternalCoreHeaders(), ...(storageId ? { 'x-tinadec-storage-id': storageId } : {}) };
+      const read = async (path: string) => {
+        const res = await (this.options.fetchImpl ?? fetch)(new URL(path, this.options.coreUrl()), { headers, signal, redirect: 'error' });
+        return res.ok ? await res.json() : null;
+      };
+      try {
+        const terminals = await read(`/api/v1/terminals?run_id=${encodeURIComponent(runId)}`);
+        if (Array.isArray(terminals) && terminals.some(term => term.terminal_session_id === terminalSessionId && term.live)) {
+          const graph = await read(`/api/v1/runs/${encodeURIComponent(runId)}/orchestration`);
+          const sessionId = graph?.run?.session_id;
+          if (sessionId) sessionMeta = await this.resolveSessionScopeMetadata(sessionId, signal, storageId);
+        }
+      } catch { /* No verified terminal binding. */ }
+      if (session.connection.isClosed) return;
+    }
     const decision = evaluatePeerPolicy({
       kind: 'ws',
       method: 'GET',
@@ -1294,6 +1321,7 @@ export class PeerTlsServer {
       query: openFrame.query,
       headers: openFrame.headers,
       controller: session.controller,
+      sessionMeta,
       resolveStorageProjectId: (sid) => this.storageProjectCache.get(sid),
     });
 
@@ -1320,9 +1348,6 @@ export class PeerTlsServer {
     } catch {
       return;
     }
-
-    const search = new URLSearchParams(openFrame.query ? openFrame.query.replace(/^\?/, '') : '');
-    const terminalSessionId = search.get('terminal_session_id')?.trim();
 
     const virtualClient: WsTerminalClient = {
       send: (data: string) => {
@@ -1360,7 +1385,7 @@ export class PeerTlsServer {
       ? createAgentTerm({
           ws: virtualClient,
           terminalSessionId,
-          runId: search.get('run_id'),
+          runId,
           forwardHeaders: buildSanitizedPeerCoreHeaders(
             openFrame.headers,
             session.controller,
@@ -1527,6 +1552,7 @@ export class PeerTlsServer {
   private async resolveSessionScopeMetadata(
     sessionId: string,
     signal: AbortSignal,
+    storageId?: string,
   ): Promise<SessionScopeMetadata | null> {
     const fetchImpl = this.options.fetchImpl ?? fetch;
     try {
@@ -1535,8 +1561,10 @@ export class PeerTlsServer {
         headers: {
           ...this.buildInternalCoreHeaders(),
           'x-tinadec-principal': 'dev@local',
+          ...(storageId ? { 'x-tinadec-storage-id': storageId } : {}),
         },
         signal,
+        redirect: 'error',
       });
       if (!res.ok) return null;
       const list = (await res.json()) as unknown;

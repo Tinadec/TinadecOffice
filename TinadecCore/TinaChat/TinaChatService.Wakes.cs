@@ -221,7 +221,6 @@ public sealed partial class TinaChatService
         if (rows.Length > 0) await db.SaveChangesAsync(ct);
     }
 
-    /// <summary>Claims a row first, then moves its source snapshot into the claim column.</summary>
     private async Task<IReadOnlyList<WakeClaim>> ClaimDueWakesAsync(int max, CancellationToken ct)
     {
         var now = DateTimeOffset.UtcNow;
@@ -237,15 +236,11 @@ public sealed partial class TinaChatService
                 .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, "running")
                     .SetProperty(x => x.ClaimToken, token)
                     .SetProperty(x => x.ClaimedAtUnixMs, nowMs)
+                    .SetProperty(x => x.ClaimedSourceMessageIdsJson, x => x.SourceMessageIdsJson)
+                    .SetProperty(x => x.SourceMessageIdsJson, "[]")
                     .SetProperty(x => x.Attempts, x => x.Attempts + 1)
                     .SetProperty(x => x.UpdatedAt, now), ct);
             if (won != 1) continue;
-            var row = await db.Wakes.SingleAsync(x => x.Id == id, ct);
-            // Anything arriving before this move is included in the claimed snapshot; anything after
-            // it stays in SourceMessageIdsJson for the next turn.
-            row.ClaimedSourceMessageIdsJson = row.SourceMessageIdsJson;
-            row.SourceMessageIdsJson = "[]";
-            await db.SaveChangesAsync(ct);
             claimed.Add(new WakeClaim(id, token));
         }
         return claimed;

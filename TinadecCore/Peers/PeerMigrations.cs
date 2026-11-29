@@ -54,8 +54,12 @@ public sealed class PeerMigrations : IStorageMigrationParticipant
                 cancellationToken).ConfigureAwait(false);
         }
 
-        // Recover any interrupted ingress rows left in received/processing without a run_id by a crashed host process.
-        var nowMs = timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
+    }
+
+    public async Task RecoverAsync(CancellationToken cancellationToken)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var nowMs = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
         await db.IngressQueue
             .Where(x => (x.Stage == "received" || x.Stage == "processing") && x.RunId == null)
             .ExecuteUpdateAsync(

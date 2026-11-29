@@ -513,7 +513,7 @@ test('tool provider execution is a transport-only facade', { concurrency: false 
   assert.equal(forwarded?.method, 'POST');
   assert.deepEqual(JSON.parse(forwarded?.body ?? ''), body);
   assert.equal(forwarded?.headers.get('x-request-id'), 'request-1');
-  assert.equal(forwarded?.headers.get('x-user-id'), 'user-1');
+  assert.equal(forwarded?.headers.get('x-user-id'), null);
 });
 
 test('code tools remain the current v1 direct user transport and preserve provider errors', { concurrency: false }, async () => {
@@ -551,7 +551,7 @@ test('code tools remain the current v1 direct user transport and preserve provid
   assert.equal(forwarded?.method, 'POST');
   assert.deepEqual(JSON.parse(forwarded?.body ?? ''), body);
   assert.equal(forwarded?.headers.get('x-request-id'), 'request-direct-1');
-  assert.equal(forwarded?.headers.get('x-tenant-id'), 'tenant-1');
+  assert.equal(forwarded?.headers.get('x-tenant-id'), null);
 });
 
 test('approval pre-authorization creation is a stateless Core proxy', { concurrency: false }, async () => {
@@ -866,7 +866,7 @@ test('approval policy, run_id list filter, atomic remember_rule decision, and ba
     ['POST', 'http://127.0.0.1:48731/api/v1/approvals/batch-decision'],
   ]);
   assert.equal(requests[0]!.headers.get('x-request-id'), 'req-approval-1');
-  assert.equal(requests[0]!.headers.get('x-user-id'), 'user-1');
+  assert.equal(requests[0]!.headers.get('x-user-id'), null);
   assert.deepEqual(JSON.parse(requests[2]!.body ?? ''), decisionBody);
   assert.deepEqual(JSON.parse(requests[3]!.body ?? ''), rejectBody);
   assert.deepEqual(JSON.parse(requests[4]!.body ?? ''), batchBody);

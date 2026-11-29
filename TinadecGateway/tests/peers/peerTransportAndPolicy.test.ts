@@ -59,6 +59,7 @@ function createWorkerCoreHarness(options?: {
   inboundEnabled?: boolean;
   listenPort?: number;
   pairingCode?: string;
+  role?: PeerAccessPolicy['role'];
   localHostControlToken?: string;
 }) {
   const workerTls = generateSelfSignedP256TlsMaterial('worker-node-b');
@@ -236,7 +237,7 @@ function createWorkerCoreHarness(options?: {
         activePairingCode = null;
         const policy: PeerAccessPolicy = {
           controller_device_id: ctrlId,
-          role: 'operator',
+          role: options?.role ?? 'operator',
           workspace_mode: 'all',
           workspace_ids: [],
           allow_non_workspace_sessions: true,
@@ -866,7 +867,7 @@ describe('Peer mTLS Transport, Handshake, PolicyGuard & Multi-Endpoint Proxy', (
     // 5C: `operator` vs `owner` capabilities
     expect(evaluatePeerPolicy({ kind: 'http', method: 'POST', path: '/api/v1/sessions/s1/messages', controller: operatorCtx }).allowed).toBe(true);
     expect(evaluatePeerPolicy({ kind: 'http', method: 'POST', path: '/api/v1/approvals/a1/decision', controller: operatorCtx }).allowed).toBe(true);
-    expect(evaluatePeerPolicy({ kind: 'ws', method: 'GET', path: '/ws/terminal', controller: operatorCtx }).allowed).toBe(true);
+    expect(evaluatePeerPolicy({ kind: 'ws', method: 'GET', path: '/ws/terminal', controller: operatorCtx }).allowed).toBe(false);
 
     const ownerOnlyChecks: Array<{ method: string; path: string }> = [
       { method: 'GET', path: '/api/v1/fs/browse' },
@@ -959,6 +960,7 @@ describe('Peer mTLS Transport, Handshake, PolicyGuard & Multi-Endpoint Proxy', (
     const workerCore = createWorkerCoreHarness({
       inboundEnabled: true,
       pairingCode: '776655',
+      role: 'owner',
     });
 
     // Deterministic fake interactive shell on Worker so WS terminal test is fast & OS-independent
@@ -1085,7 +1087,7 @@ describe('Peer mTLS Transport, Handshake, PolicyGuard & Multi-Endpoint Proxy', (
       expect(lastCoreReq.headers['x-tinadec-host-control']).toBe('worker-secret-host-token');
       expect(lastCoreReq.headers['x-tinadec-peer-controller-id']).toBe('dev-ctrl-a');
       expect(lastCoreReq.headers['x-tinadec-peer-controller-name']).toBe('Controller-A');
-      expect(lastCoreReq.headers['x-tinadec-peer-role']).toBe('operator');
+      expect(lastCoreReq.headers['x-tinadec-peer-role']).toBe('owner');
 
       // Step 5: Remote peer attempting to call Worker's `/api/v1/peers/inbound` over proxy -> 403 policy_denied
       const selfSecRes = await fetch(`${gwBase}/api/v1/peers/${deviceId}/proxy/api/v1/peers/inbound`);

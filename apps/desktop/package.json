@@ -32,6 +32,7 @@
   "build": {
     "appId": "com.tinadec.office",
     "productName": "TinadecOffice",
+    "protocols": [{ "name": "TinadecOffice", "schemes": ["tinadec-office"] }],
     "electronVersion": "43.3.0",
     "directories": {
       "output": "release"

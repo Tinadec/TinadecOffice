@@ -976,6 +976,9 @@ public sealed record PeerResolvedStagedAttachment(
 
 public static class PeerDelegationConstants
 {
+    public static Guid StableId(string owner, string key) => new(System.Security.Cryptography.SHA256.HashData(
+        System.Text.Encoding.UTF8.GetBytes($"{owner}\0{key}")).AsSpan(0, 16));
+
     public const int MaxDelegationHopDepth = 2;
     public const string DefaultGatewayBaseUrl = "http://127.0.0.1:48730";
     public const string ProxyTokenHeader = "x-tinadec-peer-proxy-token";
@@ -1370,6 +1373,7 @@ public sealed record PeerWorkerNodeInfoDto
 
 public sealed record PeerDelegateTaskCommand
 {
+    public string? RequestKey { get; init; }
     public Guid ParentRunId { get; init; }
     public Guid ParentSessionId { get; init; }
     public string RemoteDeviceId { get; init; } = string.Empty;

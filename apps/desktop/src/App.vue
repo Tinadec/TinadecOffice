@@ -33,6 +33,7 @@ import ServerDirectoryPickerModal from '@/components/web/ServerDirectoryPickerMo
 import { installPaletteKeybinding } from '@/composables/useCommandPalette'
 import { selectCompanion } from '@/lib/companionStore'
 import { homeController } from '@/controllers/HomeController'
+import { requestConversation } from '@/lib/pageRequests'
 
 // ---- Background layer (global, outside page transitions) ----
 // The background layer is ALWAYS rendered here — outside the <Transition> —
@@ -291,12 +292,7 @@ onMounted(() => {
         return
       }
       if (payload?.target === 'session' && payload.sessionId) {
-        try {
-          sessionStorage.setItem('tinadec.pendingConversationId', payload.sessionId)
-        } catch {
-          // Ignore storage quota errors in restricted webviews.
-        }
-        void homeController.setSelectedSession(payload.sessionId)
+        requestConversation(payload.sessionId, payload.runId)
         void router.push('/')
       }
     })

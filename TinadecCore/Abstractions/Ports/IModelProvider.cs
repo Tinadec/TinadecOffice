@@ -118,6 +118,7 @@ public sealed record ChatResolution
     public string? RuntimeBadge { get; init; }
     /// <summary>Target controller device ID when <see cref="Protocol"/> is <see cref="ChatProtocols.PeerProxy"/>.</summary>
     public string? ProxyControllerDeviceId { get; init; }
+    public string? ProxySessionId { get; init; }
     /// <summary>Short-lived single-session token for <see cref="ChatProtocols.PeerProxy"/> (never an upstream API key).</summary>
     public string? ProxySessionToken { get; init; }
 }
@@ -298,7 +299,7 @@ public static class PeerProviderProxyHostRegistry
         public int UsedRequests => Volatile.Read(ref _usedRequests);
         public bool IsRevoked => Volatile.Read(ref _revoked) != 0;
 
-        public bool TryConsume(long nowMs, string? verifiedWorkerDeviceId, out string denyReason)
+        public bool TryConsume(long nowMs, string? verifiedWorkerDeviceId, out string denyReason, string? sessionId = null)
         {
             if (IsRevoked)
             {
@@ -311,10 +312,14 @@ public static class PeerProviderProxyHostRegistry
                 return false;
             }
             if (!string.IsNullOrWhiteSpace(WorkerDeviceId)
-                && !string.IsNullOrWhiteSpace(verifiedWorkerDeviceId)
-                && !string.Equals(WorkerDeviceId, verifiedWorkerDeviceId.Trim(), StringComparison.Ordinal))
+                && !string.Equals(WorkerDeviceId, verifiedWorkerDeviceId?.Trim(), StringComparison.Ordinal))
             {
                 denyReason = $"Proxy session token is not bound to worker device '{verifiedWorkerDeviceId}'.";
+                return false;
+            }
+            if (!string.IsNullOrEmpty(SessionId) && !string.Equals(SessionId, sessionId, StringComparison.Ordinal))
+            {
+                denyReason = "Proxy session token is not bound to this session.";
                 return false;
             }
             var next = Interlocked.Increment(ref _usedRequests);
@@ -387,7 +392,8 @@ public static class PeerProviderProxyHostRegistry
         string? verifiedWorkerDeviceId,
         long? nowMs,
         out IssuedProxyTokenRecord? matched,
-        out string denyReason)
+        out string denyReason,
+        string? sessionId = null)
     {
         matched = null;
         if (string.IsNullOrWhiteSpace(rawToken))
@@ -402,7 +408,7 @@ public static class PeerProviderProxyHostRegistry
             return false;
         }
         matched = record;
-        return record.TryConsume(nowMs ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), verifiedWorkerDeviceId, out denyReason);
+        return record.TryConsume(nowMs ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), verifiedWorkerDeviceId, out denyReason, sessionId);
     }
 
     public static int RevokeWorkerTokens(int hostKey, string workerDeviceId)
@@ -453,7 +459,7 @@ public static class PeerProviderProxyHostRegistry
         {
             HostGatewayLoopbackUrls[hostKey] = normalizedGw;
         }
-        HostDefaultWorkerContext[hostKey] = entry;
+        if (entry.SessionId == Guid.Empty) HostDefaultWorkerContext[hostKey] = entry;
     }
 
     public static WorkerProxyContextEntry? TryGetWorkerSession(Guid sessionId, int? hostKey = null, long? nowMs = null)

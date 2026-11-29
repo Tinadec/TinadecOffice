@@ -214,8 +214,8 @@ public static class StubEndpoints
     // ──────────────────────────────────────────────────────────
     private static void MapProjectSessionStubs(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/api/v1/sessions/{sessionId}/context-packs", () => Results.Ok(Array.Empty<object>()));
-        app.MapGet("/api/v1/sessions/{sessionId}/supervision-findings", () => Results.Ok(Array.Empty<object>()));
+        app.MapGet("/api/v1/sessions/{sessionId}/context-packs", NotImplemented);
+        app.MapGet("/api/v1/sessions/{sessionId}/supervision-findings", NotImplemented);
 
     }
 
@@ -332,7 +332,7 @@ public static class StubEndpoints
         // would be a worse lie than a 501.
         app.MapPost("/api/v1/extensions/install-preview", () => Results.Json(new { code = "NOT_IMPLEMENTED" }, statusCode: 501));
         app.MapPost("/api/v1/extensions/install", () => Results.Json(new { code = "NOT_IMPLEMENTED" }, statusCode: 501));
-        app.MapGet("/api/v1/extensions/installed", () => Results.Ok(Array.Empty<object>()));
+        app.MapGet("/api/v1/extensions/installed", NotImplemented);
         app.MapPost("/api/v1/extensions/{extensionId}/enable", () => Results.Json(new { code = "NOT_IMPLEMENTED" }, statusCode: 501));
         app.MapPost("/api/v1/extensions/{extensionId}/disable", () => Results.Json(new { code = "NOT_IMPLEMENTED" }, statusCode: 501));
         app.MapPost("/api/v1/extensions/{extensionId}/update", () => Results.Json(new { code = "NOT_IMPLEMENTED" }, statusCode: 501));
@@ -344,7 +344,7 @@ public static class StubEndpoints
     // ──────────────────────────────────────────────────────────
     private static void MapMcpAcpStubs(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/api/v1/acp/adapters", () => Results.Ok(Array.Empty<object>()));
+        app.MapGet("/api/v1/acp/adapters", NotImplemented);
         app.MapPost("/api/v1/acp/adapters/{adapterId}/probe", () => Results.Json(new { code = "NOT_IMPLEMENTED" }, statusCode: 501));
     }
 
@@ -353,12 +353,12 @@ public static class StubEndpoints
     // ──────────────────────────────────────────────────────────
     private static void MapDebugStubs(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/api/v1/debug/traces", () => Results.Ok(new { items = Array.Empty<object>(), total = 0, limit = 50, offset = 0 }));
-        app.MapGet("/api/v1/debug/traces/{traceId}", () => Results.NotFound(new { code = "NOT_FOUND" }));
-        app.MapGet("/api/v1/debug/spans", () => Results.Ok(Array.Empty<object>()));
-        app.MapGet("/api/v1/debug/metrics", () => Results.Ok(new { buckets = Array.Empty<object>() }));
-        app.MapGet("/api/v1/debug/diagnostics", () => Results.Ok(new { diagnostics = Array.Empty<object>() }));
-        app.MapGet("/api/v1/debug/processes", () => Results.Ok(Array.Empty<object>()));
+        app.MapGet("/api/v1/debug/traces", NotImplemented);
+        app.MapGet("/api/v1/debug/traces/{traceId}", NotImplemented);
+        app.MapGet("/api/v1/debug/spans", NotImplemented);
+        app.MapGet("/api/v1/debug/metrics", NotImplemented);
+        app.MapGet("/api/v1/debug/diagnostics", NotImplemented);
+        app.MapGet("/api/v1/debug/processes", NotImplemented);
 
         // Simulation endpoints
         app.MapPost("/api/v1/debug/simulate/message", () => Results.Json(new { code = "NOT_IMPLEMENTED" }, statusCode: 501));
@@ -368,8 +368,10 @@ public static class StubEndpoints
         app.MapPost("/api/v1/debug/simulate/state-patch", () => Results.Json(new { code = "NOT_IMPLEMENTED" }, statusCode: 501));
 
         // Breakpoints
-        app.MapGet("/api/v1/debug/breakpoints", () => Results.Ok(Array.Empty<object>()));
+        app.MapGet("/api/v1/debug/breakpoints", NotImplemented);
         app.MapPost("/api/v1/debug/breakpoints", () => Results.Json(new { code = "NOT_IMPLEMENTED" }, statusCode: 501));
         app.MapDelete("/api/v1/debug/breakpoints/{id}", () => Results.Json(new { code = "NOT_IMPLEMENTED" }, statusCode: 501));
     }
+
+    private static IResult NotImplemented() => Results.Json(new { code = "NOT_IMPLEMENTED" }, statusCode: 501);
 }

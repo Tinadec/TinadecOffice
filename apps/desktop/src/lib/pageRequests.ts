@@ -30,6 +30,7 @@ export type SettingsSectionKey =
   | 'about'
 
 export const pendingConversationId = ref<string | null>(null)
+export const pendingConversationRun = ref<string | null>(null)
 export const pendingSettingsSection = ref<SettingsSectionKey | string | null>(null)
 export const pendingModelProviderId = ref<string | null>(null)
 export const pendingProjectId = ref<string | null>(null)
@@ -45,7 +46,8 @@ export type CompanionSettingsTab = 'identity' | 'memory' | 'skills' | 'connectio
 export interface CompanionRequest { id: string; tab?: CompanionSettingsTab }
 export const pendingCompanionId = ref<CompanionRequest | null>(null)
 
-export function requestConversation(sessionId: string): void {
+export function requestConversation(sessionId: string, runId?: string): void {
+  pendingConversationRun.value = runId ?? null
   pendingConversationId.value = sessionId
 }
 

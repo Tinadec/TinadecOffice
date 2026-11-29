@@ -158,6 +158,9 @@ public sealed record FrozenRunConfigurationV1(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public FrozenWorkspaceBinding? Workspace { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? PeerWriteScope { get; init; }
+
     /// <summary>Optional trusted communication binding. Absent on ordinary runs; never caller-supplied HTTP data.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public TinaChatInputBinding? TinaChatInput { get; init; }

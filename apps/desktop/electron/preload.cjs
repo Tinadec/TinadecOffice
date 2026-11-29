@@ -99,6 +99,7 @@ contextBridge.exposeInMainWorld('tinadec', {
     if (typeof callback !== 'function') return () => {};
     const handler = (_event, payload) => callback(payload ?? {});
     ipcRenderer.on('tinadec:navigate-surface', handler);
+    ipcRenderer.send('tinadec:navigation-ready');
     return () => ipcRenderer.removeListener('tinadec:navigate-surface', handler);
   },
 

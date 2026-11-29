@@ -139,14 +139,14 @@ public sealed class PeerShadowService : IPeerShadowService
                     }
                     else
                     {
+                        if (sess.LastEventSeq is not { } seq || seq <= sessionRow.LastEventSeq) continue;
                         sessionRow.Title = title;
                         sessionRow.RunStatus = runStatus;
                         if (sess.RemoteProjectId is not null)
                             sessionRow.RemoteProjectId = string.IsNullOrWhiteSpace(sess.RemoteProjectId) ? null : sess.RemoteProjectId.Trim();
                         if (sess.InitiatorDeviceId is not null)
                             sessionRow.InitiatorDeviceId = string.IsNullOrWhiteSpace(sess.InitiatorDeviceId) ? null : sess.InitiatorDeviceId.Trim();
-                        if (sess.LastEventSeq is { } seq)
-                            sessionRow.LastEventSeq = Math.Max(0L, seq);
+                        sessionRow.LastEventSeq = seq;
                         sessionRow.LastSyncedAt = nowMs;
                     }
                     syncedSessions++;

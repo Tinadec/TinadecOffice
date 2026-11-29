@@ -931,7 +931,7 @@ internal sealed partial class FullDuplexRunEngine
             runId,
             checkpoint.SessionId,
             currentHop,
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken, $"{callerTask.TaskId}:{turn.CallId}").ConfigureAwait(false);
 
         await using (await EnterCheckpointGateAsync(runId, cancellationToken).ConfigureAwait(false))
         {

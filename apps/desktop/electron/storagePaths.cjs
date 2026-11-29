@@ -35,4 +35,17 @@ function configureElectronStorage(app, environment = process.env) {
   return paths;
 }
 
-module.exports = { storagePaths, configureElectronStorage };
+function writeOfficeDiscovery({ version, installDir, coreExecutable, coreUrl, userRoot }) {
+  const base = process.platform === 'win32' ? path.join(process.env.LOCALAPPDATA || path.join(homedir(), 'AppData', 'Local'), 'Tinadec')
+    : process.platform === 'darwin' ? path.join(homedir(), 'Library', 'Application Support', 'Tinadec') : path.join(homedir(), '.config', 'tinadec');
+  const directory = path.join(base, 'discovery');
+  fs.mkdirSync(directory, { recursive: true });
+  const file = path.join(directory, 'office.json');
+  const temporary = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(temporary, JSON.stringify({ schema: 'tinadec.discovery/v1', product: 'TinadecOffice', version,
+    install_dir: installDir, core_executable: coreExecutable, core_default_url: coreUrl, user_root: userRoot,
+    deep_link_scheme: 'tinadec-office://', updated_at: new Date().toISOString() }, null, 2));
+  fs.renameSync(temporary, file);
+}
+
+module.exports = { storagePaths, configureElectronStorage, writeOfficeDiscovery };

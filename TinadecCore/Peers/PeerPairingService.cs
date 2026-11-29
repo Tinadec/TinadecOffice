@@ -325,6 +325,8 @@ public sealed class PeerPairingService : IPeerPairingService, IDisposable
             {
                 existing.DisplayName = displayName;
                 existing.Address = address;
+                if (!FixedTimeEqualsHex(existing.CertificateFingerprint, certFingerprint) && string.IsNullOrWhiteSpace(request.ExpectedFingerprint))
+                    throw new PeerException(403, PeerErrorCodes.FingerprintMismatch, "Confirm the new device fingerprint before pairing again.");
                 existing.CertificateFingerprint = certFingerprint;
                 existing.ProtocolMajor = protocolMajor;
                 existing.ProtocolMinor = protocolMinor;
@@ -677,8 +679,9 @@ public sealed class PeerPairingService : IPeerPairingService, IDisposable
             }
             else
             {
+                if (!FixedTimeEqualsHex(grant.CertificateFingerprint, remoteFingerprint))
+                    throw new PeerException(403, PeerErrorCodes.FingerprintMismatch, "Revoke the previous device grant before pairing a different fingerprint.");
                 grant.DisplayName = displayName;
-                grant.CertificateFingerprint = remoteFingerprint;
                 grant.LastControlledAt = nowMs;
             }
 
@@ -689,6 +692,13 @@ public sealed class PeerPairingService : IPeerPairingService, IDisposable
             {
                 policy = PeerPolicyService.CreateDefaultPolicyRecord(controllerDeviceId, nowMs, initialRevision);
                 db.AccessPolicies.Add(policy);
+            }
+            else if (await db.Grants.AnyAsync(x => x.ControllerDeviceId == controllerDeviceId && x.CertificateFingerprint != remoteFingerprint, ct))
+            {
+                if (await db.Grants.AnyAsync(x => x.ControllerDeviceId == controllerDeviceId && x.RevokedAt == null && x.CertificateFingerprint != remoteFingerprint, ct))
+                    throw new PeerException(403, PeerErrorCodes.FingerprintMismatch, "Revoke the previous device grant before pairing a different fingerprint.");
+                if (db.Entry(grant).State == EntityState.Added)
+                    db.Entry(policy).CurrentValues.SetValues(PeerPolicyService.CreateDefaultPolicyRecord(controllerDeviceId, nowMs, initialRevision));
             }
 
             await db.SaveChangesAsync(ct).ConfigureAwait(false);

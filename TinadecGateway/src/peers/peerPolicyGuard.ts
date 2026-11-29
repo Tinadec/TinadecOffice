@@ -111,13 +111,10 @@ function normalizePath(rawPath: string): string {
   return collapsed.length > 1 && collapsed.endsWith('/') ? collapsed.slice(0, -1) : collapsed;
 }
 
-function hasPathTraversal(rawPath: string): boolean {
-  const qIdx = rawPath.indexOf('?');
-  const pathname = qIdx >= 0 ? rawPath.slice(0, qIdx) : rawPath;
-  if (/(?:^|\/)\.\.(?:\/|$)/i.test(pathname) || /%2e%2e/i.test(pathname) || pathname.includes('\\')) {
-    return true;
-  }
-  return false;
+export function isPeerSitePath(path: string): boolean {
+  if (!path.startsWith('/') || path.startsWith('//') || /[?#\\\x00-\x20]|%2f|%5c/i.test(path)) return false;
+  try { return !decodeURIComponent(path).split('/').some(segment => segment === '.' || segment === '..'); }
+  catch { return false; }
 }
 
 const OBSERVER_READONLY_TOOL_IDS = new Set([
@@ -346,8 +343,8 @@ export function evaluatePeerPolicy(input: PolicyEvaluationInput): PolicyDecision
   const { controller } = input;
   const policy = controller.policy;
 
-  if (hasPathTraversal(input.path)) {
-    return deny('Path traversal segments are forbidden on peer proxy routes.');
+  if (!isPeerSitePath(input.path)) {
+    return deny('Peer proxy requests require an absolute site path without traversal.');
   }
 
   const path = normalizePath(input.path);
@@ -373,6 +370,14 @@ export function evaluatePeerPolicy(input: PolicyEvaluationInput): PolicyDecision
     input.query instanceof URLSearchParams
       ? input.query
       : new URLSearchParams(typeof input.query === 'string' ? input.query.replace(/^\?/, '') : '');
+
+  if (input.kind === 'ws') {
+    if (path !== '/ws/terminal') return deny('Unsupported peer WebSocket path.');
+    if (policy.role !== 'owner' && !(search.get('terminal_session_id')?.trim() && search.get('run_id')?.trim() && input.sessionMeta))
+      return deny('An authorized agent terminal and run are required. Only an owner may open a host shell.');
+  } else if (policy.role !== 'owner' && /^\/api\/v1\/terminals\/.+\/(stdin|kill)$/i.test(path)) {
+    return deny('Use an authorized agent terminal connection.');
+  }
 
   // Workspace whitelist enforcement when workspace_mode === 'selected'.
   if (policy.workspace_mode === 'selected') {
@@ -556,6 +561,10 @@ export function filterPeerCollectionResponse(
 const STRIPPED_INCOMING_HEADERS = new Set([
   'x-tinadec-host-control',
   'x-tinadec-principal',
+  'x-tenant-id',
+  'x-user-id',
+  'x-roles',
+  'x-auth-method',
   'x-tinadec-session',
   'x-tinadec-peer-controller-id',
   'x-tinadec-peer-controller-name',

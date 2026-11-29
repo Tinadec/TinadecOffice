@@ -9,13 +9,8 @@ import { swagger } from '@elysiajs/swagger';
 import { getConfig } from './config.js';
 import { coreUrl, isCancellationError, proxyJson, proxyRaw, proxySse } from './coreClient.js';
 import { proxyToolRuntimeJson, toolRuntimeUrl } from './toolRuntimeClient.js';
-import {
-  authenticate,
-  buildForwardHeaders,
-  isPublicPath,
-  type AuthContext,
-} from './auth.js';
-import { findWsRoute, buildTargetWsUrl } from './websocket.js';
+import { isPublicPath } from './auth.js';
+import { buildTargetWsUrl } from './websocket.js';
 import { createSseResponse, proxyStream, setStreamHeaders } from './streaming.js';
 import { ensureRequestId, PRINCIPAL_VALUE } from './headers.js';
 import {
@@ -72,7 +67,6 @@ import {
 import { resolveRunSessionId } from './runSessionLookup.js';
 
 const config = getConfig();
-const requestAuthContexts = new WeakMap<Request, AuthContext>();
 const requestPrincipals = new WeakMap<Request, AuthenticatedPrincipal>();
 const webAuthRuntime = createWebAuthRuntime();
 const peerTlsServer = new PeerTlsServer({
@@ -112,23 +106,11 @@ function serializeWsFrame(raw: unknown): string {
 function createSpatialBoardWsBridge(options: {
   downstream: { send(data: string): unknown; close(code?: number, reason?: string): unknown };
   sessionId: string;
-  request?: Request;
+  request: Request;
 }): SpatialBoardWsBridge {
   const { downstream, sessionId, request } = options;
-  const reqUrl = request
-    ? new URL(request.url)
-    : new URL(`http://127.0.0.1/api/v1/sessions/${encodeURIComponent(sessionId)}/spatial-board/ws`);
-
-  const fwdHeaders: Record<string, string> = request
-    ? forwardHeaders(request)
-    : {
-        'x-request-id': ensureRequestId(null),
-        'x-tinadec-principal': PRINCIPAL_VALUE,
-      };
-
-  if (!fwdHeaders['x-tinadec-host-control'] && process.env.TINADEC_HOST_CONTROL_TOKEN) {
-    fwdHeaders['x-tinadec-host-control'] = process.env.TINADEC_HOST_CONTROL_TOKEN;
-  }
+  const reqUrl = new URL(request.url);
+  const fwdHeaders = forwardHeaders(request);
 
   const queryStorageId = reqUrl.searchParams.get('storage_id')?.trim();
   if (queryStorageId && !fwdHeaders['x-tinadec-storage-id']) {
@@ -292,12 +274,15 @@ function forwardHeaders(request: Request): Record<string, string> {
   if (ifMatch) existing['if-match'] = ifMatch;
   const idempotencyKey = request.headers.get('idempotency-key') ?? request.headers.get('Idempotency-Key');
   if (idempotencyKey) existing['idempotency-key'] = idempotencyKey;
-  for (const name of ['x-tenant-id', 'x-user-id', 'x-tinadec-storage-id', 'x-tinadec-host-control', 'x-tinadec-session']) {
+  const principal = requestPrincipals.get(request);
+  const names = ['x-tinadec-storage-id'];
+  if (principal?.authMethod === 'electron_host') names.push('x-tinadec-session', 'x-tinadec-host-control');
+  if (principal?.authMethod === 'anonymous_passthrough') names.push('x-tinadec-host-control');
+  for (const name of names) {
     const value = request.headers.get(name);
     if (value) existing[name] = value;
   }
-  const base = buildForwardHeaders(requestAuthContexts.get(request), existing);
-  return buildCorePrincipalForwardHeaders(base, requestPrincipals.get(request));
+  return buildCorePrincipalForwardHeaders(existing, principal);
 }
 
 function setProxyResponseHeaders(
@@ -451,6 +436,10 @@ const app = new Elysia()
       set.headers['content-type'] = 'application/problem+json';
       emitServerTiming(request, set);
       return toProblemDetails(admission.status, admission.code, admission.message, path);
+    }
+    if (path.startsWith('/auth/') && admission.principal.authMethod !== 'electron_host') {
+      setStatus(set, 403);
+      return toProblemDetails(403, 'host_authorization_required', 'This endpoint requires a trusted desktop host.', path);
     }
     requestPrincipals.set(request, admission.principal);
   })
@@ -2824,38 +2813,6 @@ const app = new Elysia()
     setProxyResponseHeaders(set as never, (headers as Record<string,string>)['x-request-id']);
     return result.data;
   }, { detail: { summary: 'Spawn run agent (temporary/persistent/profile)', tags: ['Agents'] } })
-  .ws('/ws/debug', {
-    open(ws) {
-      const route = findWsRoute('/ws/debug');
-      if (route) {
-        const targetUrl = buildTargetWsUrl(route);
-        ws.subscribe('debug-proxy');
-        void targetUrl;
-      }
-    },
-    message(ws, message) {
-      ws.publish('debug-proxy', message);
-    },
-    close(ws) {
-      ws.unsubscribe('debug-proxy');
-    },
-  })
-  .ws('/ws/collaboration', {
-    open(ws) {
-      const route = findWsRoute('/ws/collaboration');
-      if (route) {
-        const targetUrl = buildTargetWsUrl(route);
-        ws.subscribe('collaboration-proxy');
-        void targetUrl;
-      }
-    },
-    message(ws, message) {
-      ws.publish('collaboration-proxy', message);
-    },
-    close(ws) {
-      ws.unsubscribe('collaboration-proxy');
-    },
-  })
   .get('/api/v1/sessions/:sessionId/spatial-board', async ({ params, query, set, request }) => {
     const headers = forwardHeaders(request);
     const q = query as Record<string, unknown>;
@@ -2982,7 +2939,7 @@ const app = new Elysia()
     },
     open(ws) {
       const wsCtx = ws as unknown as {
-        data?: { request?: Request; params?: { sessionId?: string } };
+        data: { request: Request; params?: { sessionId?: string } };
         send(data: string): unknown;
         close(code?: number, reason?: string): unknown;
       };
@@ -2994,7 +2951,7 @@ const app = new Elysia()
           close: (code, reason) => wsCtx.close(code, reason),
         },
         sessionId,
-        request: wsCtx.data?.request,
+        request: wsCtx.data.request,
       });
       activeSpatialBoardWs.set(key, bridge);
     },
