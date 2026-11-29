@@ -37,9 +37,9 @@ pwsh -NoProfile -File ./scripts/verify-packages.ps1 -PackageVersion 0.1.0-previe
 
 ### 发布到 nuget.org（Trusted Publishing）
 
-发布由独立仓库负责。同步后需由发布维护者配置 Bun、.NET 11 SDK 和 Harness 测试路径；目标流水线是 `.github/workflows/core-pack.yml`：
+发布由独立仓库负责，流水线已配置为仅依赖 `.NET 11.0.100` SDK（无需 Bun）与 PowerShell（`.github/workflows/core-pack.yml`）：
 
-1. push 到 `main` / `Office` 或发起 PR：restore → build → 三个确定性测试套件（Architecture / Governance / Harness）→ pack → 消费者项目验收。非 tag 构建的版本是 `0.1.0-preview.1-ci.<run>`，只上传 artifact，不推送。
+1. push 到 `main` / `Office` 或发起 PR：restore → build → 四个确定性测试套件（Architecture / Governance / Context / Harness）→ pack → `scripts/verify-packages.ps1` 消费者项目验收。非 tag 构建的版本是 `0.1.0-preview.1-ci.<run>`，只上传 artifact，不推送。
 2. push `v*` tag：在 `release` environment 下用 `NuGet/login@v1` 把 GitHub OIDC 换成短期 API key，推送全部 `.nupkg` 和 `.snupkg`（`--skip-duplicate`）。
 
 首次发布前需要完成的仓库/账号设置：

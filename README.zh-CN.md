@@ -46,11 +46,12 @@ TinadecOffice 是面向**多智能体协作**的产品族：桌面客户端、�
 
 **它能做什么**
 
+- **独立 `.NET 11` Tinadec Harness 运行时**——零第三方智能体框架绑定，基于 `Microsoft.Extensions.AI` 抽象层、原生 OpenTelemetry 与原子工具组压缩自建治理与执行循环，代码以 `MIT` 协议同步分发至 [Tinadec/TinadecCore](https://github.com/Tinadec/TinadecCore)。
 - **编排一支智能体团队，而不是一个聊天机器人**——治理层负责规划、派发、评审；执行层的 worker 按需生成、权限收窄，交付证据。你随时可以批准、拒绝、委托、暂停、恢复、取消。
 - **每一次写操作都关在门后**——文件、shell、git 的写入都要过审批门；每个 run 的工具清单与配置在启动时哈希冻结、不可变。
-- **接入工具与外部世界**——受治理的文件 / shell / git 工具，外加 MCP 透传，全部走同一条工具提供者契约。
-- **按你的方式调度模型**——模型与智能体中心：路由、provider、逐智能体策略、不可变的版本发布。
-- **在一个真正的工作台里干活**——可分离面板窗口、智能体终端、run 时间线，以及智能体之间的交流频道。
+- **接入工具、外部 Harness 与多端设备**——受治理的文件 / shell / git 工具、MCP 透传、ACP 标准输入输出（`TinadecCore.AcpServer`）、`opencode serve` / Headless CLI / ConPTY 终端传输，以及跨设备 Peer 委托（`TinadecCore.Peers`）。
+- **按你的方式调度模型**——模型与智能体中心：路由、provider（OpenAI Chat/Responses、Anthropic Messages 等）、逐智能体策略、不可变版本发布。
+- **在一个真正的工作台里干活**——可分离面板窗口、智能体终端、run 时间线、TinaChat 频道与桌面发现/深链唤起（`tinadec-office://`）。
 
 ## 架构
 
@@ -140,12 +141,12 @@ bun scripts/dotnet.mjs test    TinadecCore/TinadecCore.slnx --no-build
 
 ```
 TinadecOffice/
-├── TinadecCore/              # Tinadec Harness / DmaEA 智能体治理运行时（.NET 11）
-├── TinadecGateway/           # 可选 Elysia API 门面 / 协议适配
+├── TinadecCore/              # 独立 Tinadec Harness / DmaEA 智能体治理运行时（.NET 11，同步至 Tinadec/TinadecCore）
+├── TinadecGateway/           # 可选 Elysia API 门面 / 协议适配 / Peer TLS 与中继服务
 ├── apps/                     # TinadecApp 客户端（desktop / web / TinadecUI）
 ├── TinadecTools/             # TinadecTool：受治理的文件 / shell / git / MCP 工具
 ├── TinadecTools.Generators/  # [ToolFunction] 静态注册表源生成器
-├── tests/                    # 工具测试 + 遗留 Core / 契约证据测试
+├── tests/                    # TinadecTools 测试（Core 测试位于 TinadecCore/tests/）
 ├── docs/                     # 产品模型、架构、安全、启动手册
 └── TinadecOffice.slnx        # 根解决方案
 ```
@@ -317,7 +318,7 @@ Copyright (c) 2026 Lincube
 | 范围 | 许可证 | 位置 |
 |------|--------|------|
 | TinadecOffice 整体（含 `apps/desktop`、`apps/web`、`apps/TinadecUI`、`docs`、`scripts`） | `GPL-3.0-or-later` | [`LICENSE`](LICENSE) |
-| `TinadecCore`（`TinadecCore/` 下全部模块与 NuGet 包 `TinadecCore.Contracts`/`Abstractions`/`Runtime`） | `MIT` | [`TinadecCore/LICENSE`](TinadecCore/LICENSE) |
+| `TinadecCore`（`TinadecCore/` 下全部 27 个 MIT 模块与 NuGet 包，主公开入口为 `Contracts`/`Abstractions`/`Runtime`/`AspNetCore`） | `MIT` | [`TinadecCore/LICENSE`](TinadecCore/LICENSE) |
 | `TinadecGateway`（`TinadecGateway/`） | `AGPL-3.0-or-later` | [`TinadecGateway/LICENSE`](TinadecGateway/LICENSE) |
 | `TinadecTools`（`TinadecTools/` 与 `TinadecTools.Generators/`） | `AGPL-3.0-or-later` | [`TinadecTools/LICENSE`](TinadecTools/LICENSE) |
 

@@ -1,6 +1,6 @@
 # TinaChat
 
-TinaChat 是 `TinadecCore/TinaChat` 下的 .NET 10 通信模块，通过 `AddTinadecCore()` 与现有 Core 同进程加载，模块标识为 `tina_chat`。当前提供后端通信闭环和 Desktop 管理员只读聊天室，使用现有 Core/Gateway 端口，不新增宿主。
+TinaChat 是 `TinadecCore/TinaChat` 下的 .NET 11 通信模块，通过 `AddTinadecCore()` 与现有 Core 同进程加载，模块标识为 `tina_chat`。当前提供后端通信闭环和 Desktop 管理员只读聊天室，使用现有 Core/Gateway 端口，不新增宿主。
 
 ## 职责与接入
 

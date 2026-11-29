@@ -46,11 +46,12 @@ TinadecOffice is a **product family for multi-agent collaboration**: every piece
 
 **What it can do**
 
+- **Independent `.NET 11` Tinadec Harness** — self-contained orchestration & governance runtime with zero third-party agent-framework dependency (`Microsoft.Extensions.AI` abstractions + OpenTelemetry + atomic tool-group compaction), mirrored to [Tinadec/TinadecCore](https://github.com/Tinadec/TinadecCore) under `MIT`.
 - **Orchestrate agent teams, not one chatbot** — a governance layer plans, dispatches and reviews; an execution layer of scoped workers delivers evidence. You approve, reject, delegate, pause, resume or cancel at any point.
 - **Keep every mutation behind a gate** — every write (file, shell, git) waits at an approval gate; each run freezes its tool manifest and configuration, hash-pinned and immutable.
-- **Plug in tools and outside worlds** — governed file / shell / git tools plus MCP passthrough, all behind one tool-provider contract.
-- **Drive models your way** — a model & agent center with routes, providers, per-agent policies and immutable version publishing.
-- **Work in a real workbench** — detachable panel windows, an agent terminal, run timelines, and an agent-to-agent chat channel.
+- **Plug in tools, CLI harnesses & outside worlds** — governed file / shell / git tools plus MCP passthrough, ACP stdio (`TinadecCore.AcpServer`), `opencode serve`, headless CLI / ConPTY TUI transports, and cross-device peer delegation (`TinadecCore.Peers`).
+- **Drive models your way** — a model & agent center with routes, providers (OpenAI Chat/Responses & Anthropic Messages), per-agent policies and immutable version publishing.
+- **Work in a real workbench** — detachable panel windows, an agent terminal, run timelines, TinaChat rooms, and desktop discovery/deep-link integration (`tinadec-office://`).
 
 ## Architecture
 
@@ -140,12 +141,12 @@ Desktop installers are built from the desktop workspace: `package:win`, `package
 
 ```
 TinadecOffice/
-├── TinadecCore/              # Tinadec Harness / DmaEA agent-governance runtime (.NET 11)
-├── TinadecGateway/           # optional Elysia API facade / protocol adapter
+├── TinadecCore/              # Independent Tinadec Harness / DmaEA runtime (.NET 11, mirrored to Tinadec/TinadecCore)
+├── TinadecGateway/           # optional Elysia API facade / protocol adapter + peer TLS/relay server
 ├── apps/                     # TinadecApp clients (desktop / web / TinadecUI)
 ├── TinadecTools/             # TinadecTool: governed file / shell / git / MCP tools
 ├── TinadecTools.Generators/  # [ToolFunction] static-registry source generator
-├── tests/                    # tools tests + legacy Core / contract evidence tests
+├── tests/                    # TinadecTools tests (Core tests live under TinadecCore/tests/)
 ├── docs/                     # product model, architecture, security, startup guides
 └── TinadecOffice.slnx        # root solution
 ```
@@ -321,7 +322,7 @@ Copyright (c) 2026 Lincube
 | Scope | License | Location |
 |-------|---------|----------|
 | TinadecOffice overall (incl. `apps/desktop`, `apps/web`, `apps/TinadecUI`, `docs`, `scripts`) | `GPL-3.0-or-later` | [`LICENSE`](LICENSE) |
-| `TinadecCore` (all modules under `TinadecCore/` + NuGet packages `TinadecCore.Contracts`/`Abstractions`/`Runtime`) | `MIT` | [`TinadecCore/LICENSE`](TinadecCore/LICENSE) |
+| `TinadecCore` (all 27 MIT modules/packages under `TinadecCore/`, led by `Contracts`/`Abstractions`/`Runtime`/`AspNetCore`) | `MIT` | [`TinadecCore/LICENSE`](TinadecCore/LICENSE) |
 | `TinadecGateway` | `AGPL-3.0-or-later` | [`TinadecGateway/LICENSE`](TinadecGateway/LICENSE) |
 | `TinadecTools` (incl. `TinadecTools.Generators`) | `AGPL-3.0-or-later` | [`TinadecTools/LICENSE`](TinadecTools/LICENSE) |
 
