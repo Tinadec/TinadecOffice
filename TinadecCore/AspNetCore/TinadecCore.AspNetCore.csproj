@@ -3,12 +3,13 @@
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <RootNamespace>TinadecCore.AspNetCore</RootNamespace>
-    <Description>TinadecCore mountable ASP.NET Core layer: AddTinadecCoreHttp() and MapTinadecCore() for embeddable HTTP hosting.</Description>
+    <Description>Mountable ASP.NET Core HTTP layer for TinadecCore: AddTinadecCoreHttp(), UseTinadecCoreExceptionHandler() and MapTinadecCore().</Description>
     <IsPackable>true</IsPackable>
     <PackageId>TinadecCore.AspNetCore</PackageId>
-    <PackageTags>tinadec;agent;aspnetcore;http;dmaea;maf</PackageTags>
+    <PackageTags>$(PackageTags);aspnetcore;http</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
-    <PackageReadmeFile>tinadec-core-packaging.zh-CN.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1573;CS1591</NoWarn>
     <EnableRequestDelegateGenerator>true</EnableRequestDelegateGenerator>
   </PropertyGroup>
 
@@ -36,10 +37,6 @@
     <Using Include="Microsoft.Extensions.DependencyInjection" />
     <Using Include="Microsoft.Extensions.Hosting" />
     <Using Include="Microsoft.Extensions.Logging" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <None Include="..\docs\tinadec-core-packaging.zh-CN.md" Pack="true" PackagePath="tinadec-core-packaging.zh-CN.md" />
   </ItemGroup>
 
 </Project>

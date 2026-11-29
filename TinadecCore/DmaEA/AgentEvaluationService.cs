@@ -452,11 +452,10 @@ internal sealed class AgentEvaluationService
         var started = Stopwatch.GetTimestamp();
         try
         {
-            var turn = await Maf18RuntimeAdapter.RunGovernanceTurnAsync(
+            var turn = await HarnessRuntimeAdapter.RunGovernanceTurnAsync(
                 client,
                 $"agent-eval-{arm}-{definition.Id}",
                 "agent_eval",
-                "Paired evaluation turn",
                 new ChatOptions
                 {
                     Instructions = instructions,

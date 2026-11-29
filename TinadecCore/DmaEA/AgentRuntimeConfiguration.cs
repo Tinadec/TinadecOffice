@@ -463,10 +463,13 @@ public sealed class AgentRuntimeConfigurationStore : IAgentRuntimeConfiguration,
         _logger = logger;
         // Persistence locations also exist in embedded hosts. Only registration
         // of the editing authority makes runtime.toml a required scope document.
-        _path = documents is null ? ResolvePath(configuration["TinadecAgent:ProfileConfigPath"])
+        var configuredPath = configuration["TinadecAgent:ProfileConfigPath"];
+        _path = documents is null ? ResolvePath(configuredPath)
             : Path.Combine((locations ?? throw new InvalidOperationException("Scope configuration documents require storage locations.")).Config, "runtime.toml");
-        _current = LoadSnapshot(_path, Interlocked.Increment(ref _version));
-        _diagnostic = new("ready", $"Loaded runtime configuration v{_current.Version} ({_current.ContentHash[..12]}).", _path, DateTimeOffset.UtcNow);
+        var version = Interlocked.Increment(ref _version);
+        var embedded = documents is null && string.IsNullOrWhiteSpace(configuredPath) && !File.Exists(_path);
+        _current = embedded ? LoadSnapshotText(AgentRuntimeBaseline.ReadEmbedded(), _path, version) : LoadSnapshot(_path, version);
+        _diagnostic = new("ready", $"Loaded {(embedded ? "embedded " : "")}runtime configuration v{version} ({_current.ContentHash[..12]}).", _path, DateTimeOffset.UtcNow);
 
         var directory = Path.GetDirectoryName(_path);
         if (!string.IsNullOrWhiteSpace(directory) && Directory.Exists(directory))
@@ -534,7 +537,7 @@ public sealed class AgentRuntimeConfigurationStore : IAgentRuntimeConfiguration,
     private static string ResolvePath(string? configured)
     {
         if (!string.IsNullOrWhiteSpace(configured)) return Path.GetFullPath(configured);
-        return Path.Combine(AppContext.BaseDirectory, "Configuration", "default-agent-runtime.toml");
+        return AgentRuntimeBaseline.ShippedPath;
     }
 
     internal static AgentRuntimeConfigurationSnapshot LoadSnapshot(string path, long version)

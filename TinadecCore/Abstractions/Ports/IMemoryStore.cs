@@ -2,7 +2,6 @@ namespace TinadecCore.Abstractions.Ports;
 
 /// <summary>
 /// Manages agent memory scope, retention policy, and provenance.
-/// Wraps MAF AgentSession serialization and ChatHistoryProvider.
 /// </summary>
 public interface IMemoryStore
 {

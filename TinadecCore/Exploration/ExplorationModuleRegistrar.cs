@@ -34,7 +34,7 @@ public sealed class ExplorationModuleRegistrar : IModuleRegistrar
             Dependencies = ["abstractions", "persistence", "agent_graph"],
             Capabilities = ["exploration_graph", "asset_coverage", "exploration_digest", "plan_ledger", "context_digest"],
             Language = "C#",
-            MafPrimitives = [],
+            HarnessPrimitives = [],
             RegistrationStatus = ModuleRegistrationStatus.Registered
         });
     }

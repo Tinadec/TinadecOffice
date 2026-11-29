@@ -6,15 +6,11 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Microsoft Agent Framework (MAF) - keep the adapter package family on one stable baseline. -->
-    <PackageVersion Include="Microsoft.Agents.AI.Abstractions" Version="1.18.0" />
-    <PackageVersion Include="Microsoft.Agents.AI" Version="1.18.0" />
-    <PackageVersion Include="Microsoft.Agents.AI.OpenAI" Version="1.18.0" />
-
     <!-- Microsoft.Extensions.AI – stable -->
     <PackageVersion Include="Microsoft.Extensions.AI" Version="11.0.0" />
     <PackageVersion Include="Microsoft.Extensions.AI.Abstractions" Version="11.0.0" />
     <PackageVersion Include="Microsoft.Extensions.AI.OpenAI" Version="11.0.0" />
+    <PackageVersion Include="OpenAI" Version="2.14.0" />
 
     <!-- Anthropic Messages protocol client (community SDK; MessagesEndpoint implements IChatClient) -->
     <PackageVersion Include="Anthropic.SDK" Version="5.10.0" />

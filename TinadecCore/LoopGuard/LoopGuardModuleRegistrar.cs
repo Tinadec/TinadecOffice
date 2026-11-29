@@ -6,7 +6,7 @@ using TinadecCore.Strategies;
 namespace TinadecCore.LoopGuard;
 
 /// <summary>
-/// LoopGuard module registrar. Registers loop guard with MAF LoopAgent/LoopEvaluator.
+/// Registers the loop guard.
 /// </summary>
 public sealed class LoopGuardModuleRegistrar : IModuleRegistrar
 {
@@ -22,7 +22,7 @@ public sealed class LoopGuardModuleRegistrar : IModuleRegistrar
             Dependencies = ["abstractions", "strategies"],
             Capabilities = ["loop_detection", "iteration_limits", "budget_checks", "repeat_detection"],
             Language = "C#",
-            MafPrimitives = ["loop"],
+            HarnessPrimitives = ["loop"],
             RegistrationStatus = ModuleRegistrationStatus.Registered
         });
     }
@@ -30,7 +30,6 @@ public sealed class LoopGuardModuleRegistrar : IModuleRegistrar
 
 /// <summary>
 /// Loop guard evaluator using F# strategies for pure detection logic.
-/// Uses MAF LoopAgent/LoopEvaluator with hard iteration limits.
 /// </summary>
 internal sealed class LoopGuardEvaluator : ILoopGuard
 {

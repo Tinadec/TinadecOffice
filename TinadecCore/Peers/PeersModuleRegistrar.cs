@@ -54,7 +54,7 @@ public sealed class PeersModuleRegistrar : IModuleRegistrar
                 "peer_agent_delegation"
             ],
             Language = "C#",
-            MafPrimitives = [],
+            HarnessPrimitives = [],
             RegistrationStatus = ModuleRegistrationStatus.Registered
         });
     }

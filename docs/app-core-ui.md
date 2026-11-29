@@ -62,7 +62,7 @@ Desktop 可以保存窗口布局、当前项目/会话选择、筛选条件、�
 
 当前基线：
 
-- Core：MAF 1.18.0 适配层、DmaEA 双层运行、会话/run、Agent/Mode/Prompt 正式配置、UserToolAction、Governance nonce、Tool Provider、Git/文件快照和恢复决定已存在；多实例全租户恢复、完整监督复核 API、完整演化发布流水线仍未完成。
+- Core：独立 .NET 11 Tinadec Harness、DmaEA 双层运行、会话/run、Agent/Mode/Prompt 正式配置、UserToolAction、Governance nonce、Tool Provider、Git/文件快照和恢复决定已存在；多实例全租户恢复、完整监督复核 API、完整演化发布流水线仍未完成。
 - Gateway：无状态薄代理已覆盖主要 Core API，并保留用户工具直连传输面；OpenAPI、SSE 事件类型和部分治理 GET 仍需补齐。
 - Desktop：Home、Workbench、Code、Agent Center、Settings、Market、Debug Studio、Detached Panel、Pet 和 Library 路由已存在；Git/文件写操作正在迁移到 UserToolAction，四个在途文件不得被接手 Agent 覆盖。
 - Desktop 全量测试目前可能包含既有 Vue/happy-dom Transition 环境失败；治理交互测试必须单独运行并单独报告。

@@ -28,7 +28,7 @@ public sealed class ModuleDescriptor
     public IReadOnlyList<string> Dependencies { get; init; } = [];
     public IReadOnlyList<string> Capabilities { get; init; } = [];
     public string Language { get; init; } = "C#";
-    public IReadOnlyList<string> MafPrimitives { get; init; } = [];
+    public IReadOnlyList<string> HarnessPrimitives { get; init; } = [];
     public ModuleRegistrationStatus RegistrationStatus { get; init; } = ModuleRegistrationStatus.Registered;
 
     public ModuleDescriptorDto ToDto() => new()
@@ -38,7 +38,7 @@ public sealed class ModuleDescriptor
         Dependencies = Dependencies,
         Capabilities = Capabilities,
         Language = Language,
-        MafPrimitives = MafPrimitives,
+        HarnessPrimitives = HarnessPrimitives,
         RegistrationStatus = RegistrationStatus.ToString().ToLowerInvariant()
     };
 }

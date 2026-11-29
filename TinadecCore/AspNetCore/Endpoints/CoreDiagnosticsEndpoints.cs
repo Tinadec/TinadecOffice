@@ -38,7 +38,7 @@ public static class CoreDiagnosticsEndpoints
         }).WithSummary("Prove managed host ownership").WithDescription("Signs a fresh public nonce; never receives or returns the private host credential.");
 
         // ============================================================
-        // GET /api/v1/harness/manifest — returns dual-layer Agent, MAF version, and Core module manifest
+        // GET /api/v1/harness/manifest — engine identity and registered modules
         // ============================================================
         app.MapGet("/api/v1/harness/manifest", (ITinadecCoreBuilder coreBuilder) =>
         {
@@ -46,7 +46,7 @@ public static class CoreDiagnosticsEndpoints
 
             var manifest = new HarnessManifestDto
             {
-                Runtime = "tinadec-core-maf-0.1.0",
+                Runtime = "tinadec-core-0.1.0",
                 OwnershipModel = "core-authoritative",
                 ToolRegistry = new ToolRegistrySummaryDto
                 {
@@ -92,9 +92,9 @@ public static class CoreDiagnosticsEndpoints
                     "Core is the sole state authority: sessions, runs, tasks, approvals, events, traces.",
                     "Gateway is a thin proxy; Desktop is presentation-only.",
                     "Tool-layer capabilities are Core-governed; all mutations go through approval gates.",
-                    "MAF is the technical foundation; DmaEA is the Tinadec dual-layer multi-agent framework built on top."
+                    "Tinadec Harness runs DmaEA governance and execution on .NET 11."
                 ],
-                Framework = new FrameworkInfoDto(),
+                Engine = new HarnessEngineDto(),
                 Modules = modules.Select(m => m.ToDto()).ToList()
             };
 

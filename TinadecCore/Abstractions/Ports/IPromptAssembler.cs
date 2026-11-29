@@ -4,7 +4,7 @@ namespace TinadecCore.Abstractions.Ports;
 
 /// <summary>
 /// Deterministically assembles prompt fragments, agent instructions, skill contributions,
-/// and ContextPack into MAF ChatOptions.Instructions / AIContext.
+/// and ContextPack into model instructions.
 /// Full prompt content stays local to preview UI and in-memory calls.
 /// </summary>
 public interface IPromptAssembler

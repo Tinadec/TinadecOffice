@@ -6,7 +6,7 @@
 ///
 /// <para>
 /// The split is not hypothetical here: Core spawns the tool provider with the <b>declared</b>
-/// project root (<see cref="Path.GetFullPath"/> only, no link following), while the child reports
+/// project root (<see cref="System.IO.Path.GetFullPath(string)"/> only, no link following), while the child reports
 /// <c>Environment.CurrentDirectory</c>, which the operating system hands back with every symlink
 /// already resolved. On macOS a temp workspace declared as <c>/var/folders/…</c> comes back as
 /// <c>/private/var/folders/…</c>. Both spell the same directory to a shell, and neither is wrong —

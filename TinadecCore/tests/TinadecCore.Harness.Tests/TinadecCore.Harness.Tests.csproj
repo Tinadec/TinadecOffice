@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>TinadecCore.Harness.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Abstractions\TinadecCore.Abstractions.csproj" />
+    <ProjectReference Include="..\..\Strategies\TinadecCore.Strategies.fsproj" />
+    <ProjectReference Include="..\..\DmaEA\TinadecCore.DmaEA.csproj" />
+    <ProjectReference Include="..\..\Models\TinadecCore.Models.csproj" />
+    <ProjectReference Include="..\..\LoopGuard\TinadecCore.LoopGuard.csproj" />
+    <ProjectReference Include="..\..\Lifecycle\TinadecCore.Lifecycle.csproj" />
+    <ProjectReference Include="..\..\Runtime\TinadecCore.Runtime.csproj" />
+    <ProjectReference Include="..\..\Tools\TinadecCore.Tools.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="Microsoft.Extensions.AI" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <None Include="..\..\DmaEA\Configuration\default-agent-runtime.toml" Link="DmaEA\Configuration\default-agent-runtime.toml" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

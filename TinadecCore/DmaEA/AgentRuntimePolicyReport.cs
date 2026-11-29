@@ -59,10 +59,13 @@ public static class AgentRuntimePolicyReport
     /// </summary>
     private static AgentRuntimeConfigurationSnapshot? ReadBaseline(string bundledPath)
     {
-        if (string.IsNullOrWhiteSpace(bundledPath) || !File.Exists(bundledPath)) return null;
+        if (string.IsNullOrWhiteSpace(bundledPath)) return null;
         try
         {
-            return AgentRuntimeConfigurationStore.LoadSnapshot(bundledPath, 0);
+            return string.Equals(Path.GetFullPath(bundledPath), BundledPath,
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)
+                ? AgentRuntimeConfigurationStore.LoadSnapshotText(AgentRuntimeBaseline.Read(), bundledPath, 0)
+                : AgentRuntimeConfigurationStore.LoadSnapshot(bundledPath, 0);
         }
         catch (Exception error) when (error is IOException or InvalidDataException or FormatException or OverflowException or ArgumentException)
         {
@@ -71,5 +74,5 @@ public static class AgentRuntimePolicyReport
     }
 
     /// <summary>Location of the policy baseline this build ships.</summary>
-    public static string BundledPath => Path.Combine(AppContext.BaseDirectory, "Configuration", "default-agent-runtime.toml");
+    public static string BundledPath => AgentRuntimeBaseline.ShippedPath;
 }

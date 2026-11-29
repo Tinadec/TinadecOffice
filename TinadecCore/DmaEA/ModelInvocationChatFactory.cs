@@ -227,7 +227,7 @@ internal sealed class ModelInvocationChatFactory : IAgentChatClientFactory
                             ? await client.GetResponseAsync(materialized, options, cancellationToken).ConfigureAwait(false)
                             : await ModelOutputStream.ReadAsync(client, materialized, options, invocationId, publish, cancellationToken).ConfigureAwait(false);
                         await _resolver.CompleteInvocationAsync(invocationId, "succeeded",
-                            Maf18RuntimeAdapter.NormalizeUsage(response.Usage), cancellationToken: cancellationToken).ConfigureAwait(false);
+                            HarnessRuntimeAdapter.NormalizeUsage(response.Usage), cancellationToken: cancellationToken).ConfigureAwait(false);
                         return response;
                     }
                     catch (Exception ex)
@@ -296,8 +296,8 @@ internal sealed class ModelInvocationChatFactory : IAgentChatClientFactory
                             updates.Add(update);
                         var usage = updates
                             .SelectMany(update => update.Contents.OfType<UsageContent>())
-                            .Select(content => Maf18RuntimeAdapter.NormalizeUsage(content.Details))
-                            .Aggregate<ModelUsage?, ModelUsage?>(null, Maf18RuntimeAdapter.AddUsage);
+                            .Select(content => HarnessRuntimeAdapter.NormalizeUsage(content.Details))
+                            .Aggregate<ModelUsage?, ModelUsage?>(null, HarnessRuntimeAdapter.AddUsage);
                         await _resolver.CompleteInvocationAsync(invocationId, "succeeded", usage, cancellationToken: cancellationToken).ConfigureAwait(false);
                         completed = updates;
                         break;

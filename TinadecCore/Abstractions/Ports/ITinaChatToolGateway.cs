@@ -30,7 +30,7 @@ public sealed record TinaChatToolCall(
     Guid PrincipalId,
     Guid SessionId,
     Guid RunId,
-    /// <summary>Stable per model tool call; reused as the idempotency key so a replayed call returns the original write instead of a second message.</summary>
+    // Stable per model tool call; reused as the idempotency key so a replayed call returns the original write instead of a second message.
     long ToolCallId,
     string ToolId,
     JsonElement? Arguments)

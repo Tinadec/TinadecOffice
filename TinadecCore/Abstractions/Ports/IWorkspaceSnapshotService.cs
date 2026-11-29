@@ -2,7 +2,7 @@ namespace TinadecCore.Abstractions.Ports;
 
 /// <summary>
 /// Core-owned workspace snapshot boundary. This is deliberately independent of
-/// MAF checkpoints: it describes externally visible workspace state and can be
+/// run checkpoints: it describes externally visible workspace state and can be
 /// restored only after a conflict check.
 /// </summary>
 public interface IWorkspaceSnapshotService
@@ -65,7 +65,7 @@ public interface IWorkspaceSnapshotService
     /// <summary>
     /// Returns the durable session runtime projection used by Debug Studio. This
     /// is deliberately separate from filesystem snapshots, conversation context
-    /// snapshots, and MAF run checkpoints.
+    /// snapshots, and run checkpoints.
     /// </summary>
     Task<WorkspaceSessionSnapshot?> GetSessionProjectionAsync(
         Guid sessionId,
@@ -205,7 +205,7 @@ public sealed class WorkspaceSnapshotPathException : ArgumentException
 
 /// <summary>
 /// Durable, tenant-scoped projection of one session's Core-owned runtime state.
-/// Kind/source are explicit so consumers cannot mistake this for a file or MAF
+/// Kind/source are explicit so consumers cannot mistake this for a file or run
 /// checkpoint snapshot.
 /// </summary>
 public sealed record WorkspaceSessionSnapshot(

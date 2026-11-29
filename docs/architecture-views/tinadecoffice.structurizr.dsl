@@ -56,7 +56,7 @@ workspace "TinadecOffice 架构（当前态）" "证据来源：仓库源码、s
             persistence = container "Persistence 共享存储抽象" "EF Core LINQ 面、UseTinadecDatabase 提供者无关配置、IContentStore/ISecretStore/NonceMaterialStore、Core 数据路径、迁移协调与就绪探测。" "TinadecCore/Persistence"
             migrations = container "Storage.Migrations.Sqlite / .PostgreSql" "按 DbContext 提供程序生成迁移；SQLite 本地启动即迁移，PostgreSQL 需显式 ApplyMigrationsOnStartup。" "TinadecCore/Storage.Migrations.*"
 
-            dmaea = container "DmaEA 双层协作运行时" "operation/execution 双层：全双工 run 引擎、冻结配置、MAF 1.18 适配器、CLI 聊天后端。唯一允许引用 MAF 包的模块。" "TinadecCore/DmaEA" {
+            dmaea = container "DmaEA 双层协作运行时" "operation/execution 双层：全双工 run 引擎、冻结配置、独立 Harness 治理回合。" "TinadecCore/DmaEA" {
                 engine = component "FullDuplexRunEngine" "幂等准入、context_revision 补丁、治理协调→任务规划→执行→监督（roster 缺省时显式跳过）→meeting 定稿、spawn/lineage 预算、run 控制、租约式重启恢复。" "DmaEA/FullDuplexRunEngine.cs"
                 coordinator = component "FullDuplexRunCoordinator" "面向会话的交互受理与有序 SSE 发射（ack→steering/context_conflict→done）。" "DmaEA/FullDuplexRunCoordinator.cs"
                 planAgent = component "PlanningAgent" "任务规划（旧 planning 层语义，公开契约已收敛为 operation）。" "DmaEA/PlanningAgent.cs"
@@ -64,7 +64,7 @@ workspace "TinadecOffice 架构（当前态）" "证据来源：仓库源码、s
                 supAgent = component "SupervisionAgent" "监督发现与候选建议。" "DmaEA/SupervisionAgent.cs"
                 instanceSvc = component "AgentInstanceService" "worker 实例化、lineage 与预算裁剪、候选晋升。" "DmaEA/AgentInstanceService.cs"
                 profileStore = component "AgentRuntimeConfigurationStore / FrozenRunConfiguration" "解析并校验 default-agent-runtime.toml，valid-only 热重载；按 run 冻结 profile。" "DmaEA/AgentRuntimeConfiguration.cs, FrozenRunConfiguration.cs"
-                mafAdapter = component "Maf18RuntimeAdapter" "MAF 类型边界：权限、审批、检查点、工具回执、恢复仍由 Core 持有。" "DmaEA/Maf18RuntimeAdapter.cs"
+                harnessAdapter = component "HarnessRuntimeAdapter" "MEAI 模型回合：权限、审批、检查点、工具回执、恢复仍由 Core 持有。" "DmaEA/HarnessRuntimeAdapter.cs"
                 chatFactory = component "AgentChatClientFactory / ModelInvocationChatFactory" "按协议装配 IChatClient：openai-chat / openai-responses / anthropic-messages / fixed 策略。" "DmaEA/IAgentChatClientFactory.cs, ModelInvocationChatFactory.cs"
                 cliRuntime = component "CliRuntime（stdio ACP 会话 / opencode serve）" "AcpStdioChatClient 经 AcpSessionHost 走 NDJSON JSON-RPC 会话（无端口、无 URL）；OpenCodeChatClient + OpencodeServeProcessManager 负责唯一那层 HTTP serve 进程（端口在 spawn 前定好，不读 stdout）。" "DmaEA/CliRuntime"
                 controlDb = component "AgentControlDbContext" "agent_instances、agent_candidates、runtime_profile_overrides、model_invocations 投影。" "DmaEA/AgentControlDbContext.cs"

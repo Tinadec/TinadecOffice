@@ -17,15 +17,13 @@ Gateway is a stateless northbound proxy. It forwards Core governance routes and 
 
 High-risk user and agent writes capture a provider-neutral workspace snapshot before permission or action approval. Git snapshots come from the safe-argument-list CLI provider and include HEAD/ref, index/tree, worktree, binary patches, untracked/deleted paths, and conflicts. Snapshot mismatch, parameter drift, manifest drift, expired/revoked lease, invalid nonce, and duplicate consumption fail closed. User actions persist `non_reversible` plus optional compensation guidance for snapshot overrides and remote side effects such as `git_push`. Desktop surfaces the Core action state (`snapshot_required`, `awaiting_delegate`, `awaiting_user`, `awaiting_approval`, `running`, `completed`, `blocked`, `outcome_unknown`) but never treats UI state as authorization fact.
 
-## MAF 1.18 Adapter Boundary
+## Tinadec Harness boundary
 
-TinadecCore pins the Microsoft Agent Framework package family to `1.18.0`. MAF-specific types and behavior are confined to the internal DmaEA adapter; public contracts, persisted events, checkpoints, permissions, approvals, and tool receipts remain Tinadec-owned.
+Tinadec Harness owns governance and execution on .NET 11. `DmaEA/HarnessRuntimeAdapter.cs` calls `Microsoft.Extensions.AI.IChatClient` directly; public contracts, approvals, receipts, checkpoints and recovery remain Core-owned.
 
-- MAF compaction operates on atomic function-call/result groups and cannot split a pending tool exchange.
-- Provider/MAF usage is normalized into a provider-neutral Core record before persistence or metrics.
-- Agent and Workflow OpenTelemetry keep sensitive data disabled by default; prompts, user content, credentials, tool arguments, and tool results are not exported.
-- MAF automatic-approval iteration limits are only a ceiling for Core tool-round budgets. They do not grant authority or bypass Core's durable approval and Tool Dispatcher path.
-- MAF session or workflow checkpoints may be opaque sidecars to a Core checkpoint, but Core remains authoritative for scope, event watermarks, leases, approvals, idempotency, side effects, and recovery decisions.
+- Governance accepts declarative tools only. The dispatcher owns tool authorization and execution.
+- Worker compaction retains whole function call, result and visual output groups. Token usage is normalized before merging run budgets.
+- The governance activity records only agent ID and name, never prompts, arguments or results.
 
 Design decisions informed by prior art are kept in the team's internal records and are intentionally not part of the public documentation set.
 
@@ -120,7 +118,7 @@ When a session has an exact published ModeVersion, `FormalModeResolver` resolves
 
 ## Operation-Layer Trigger Chain (2026-08-29)
 
-The four dormant operational roles are now activated by a trigger chain instead of engine hard-coding. `[triggers]` in the TOML baseline gates the chain and sets the compression threshold; `DmaEA/Operations/OperationalTriggers.cs` matches frozen-roster roles at four engine anchors (task graph created, task completed, run finalized, capability missing). Dispatches are bypass governance calls: they never enter the task graph, never produce user-visible output, and failures are isolated (`operation.dispatch.failed`). context_compressor applies ToolCallAware-guarded `compaction` CAS patches (`context.compacted`); skill_recommender records `checkpoint.RecommendedCapabilities` and feeds replanning; the experience curator curates memory/agent candidates at run close under the `[memory]` allow-lists; git_steward advises (`git.steward.reviewed`) only on runs that touched `git_*` tools. Workers may propose context patches via a `CONTEXT_PATCH: summary || content` line, arbitrated by CAS against the task's input revision. Promotion is review-driven: sanitize the immutable proposal, publish an immutable agent version, record the decision (canary/activation remain future stages). `GET /api/v1/runs/{runId}/replay` rebuilds the run timeline from the event journal as the supervision-replay and candidate-evaluation vehicle; MAF Workflows was analyzed and deliberately not adopted as the phase-machine replacement (no distributed lease or approval hooks, no time-travel).
+The four dormant operational roles are now activated by a trigger chain instead of engine hard-coding. `[triggers]` in the TOML baseline gates the chain and sets the compression threshold; `DmaEA/Operations/OperationalTriggers.cs` matches frozen-roster roles at four engine anchors (task graph created, task completed, run finalized, capability missing). Dispatches are bypass governance calls: they never enter the task graph, never produce user-visible output, and failures are isolated (`operation.dispatch.failed`). context_compressor applies ToolCallAware-guarded `compaction` CAS patches (`context.compacted`); skill_recommender records `checkpoint.RecommendedCapabilities` and feeds replanning; the experience curator curates memory/agent candidates at run close under the `[memory]` allow-lists; git_steward advises (`git.steward.reviewed`) only on runs that touched `git_*` tools. Workers may propose context patches via a `CONTEXT_PATCH: summary || content` line, arbitrated by CAS against the task's input revision. Promotion is review-driven: sanitize the immutable proposal, publish an immutable agent version, record the decision (canary/activation remain future stages). `GET /api/v1/runs/{runId}/replay` rebuilds the run timeline from the event journal as the supervision-replay and candidate-evaluation vehicle.
 
 ## Current Delivery Status (2026-08-25; operation-layer update 2026-08-29)
 

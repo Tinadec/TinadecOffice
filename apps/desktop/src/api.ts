@@ -2835,6 +2835,11 @@ export interface ToolRegistrySummaryDto {
 
 export interface HarnessManifestDto {
   runtime: string;
+  engine: { name: string; version: string; primitives: string[] };
+  modules: {
+    module_id: string; version: string; dependencies: string[]; capabilities: string[];
+    language: string; harness_primitives: string[]; registration_status: string;
+  }[];
   ownership_model: string;
   tool_registry: ToolRegistrySummaryDto;
   agent_layers: AgentLayerManifestDto[];

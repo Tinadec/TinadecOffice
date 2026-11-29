@@ -1,143 +1,98 @@
 #!/usr/bin/env node
-/* Sync the standalone TinadecCore mirror repository (default: ../TinadecCore)
-   from TinadecOffice's nested TinadecCore/ tree. Copy-only (no deletions):
-   runtime artifacts in the mirror (Api/data/*) stay untouched. Applies the
-   license transform (GPL-3.0-or-later -> MIT in .csproj files, idempotent —
-   the nested tree is already MIT) and rewrites SYNC.md provenance.
-   --commit stages exactly the synced top-level paths (never `git add -A`,
-   the mirror carries untracked Api/data runtime artifacts) and commits.
-   Office-originated syncs commit on the mirror's `Office` branch; `main` only
-   receives deliberate merges. Set TINADEC_CORE_SYNC_BRANCH to override. */
-
-import { execFileSync, execSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const here = path.dirname(fileURLToPath(import.meta.url))
-const officeRoot = path.resolve(here, '..')
-const source = path.join(officeRoot, 'TinadecCore')
-const target = process.env.TINADEC_CORE_TARGET
-  ? path.resolve(process.env.TINADEC_CORE_TARGET)
-  : path.resolve(officeRoot, '../TinadecCore')
+const office = fileURLToPath(new URL('../', import.meta.url))
+const source = realpathSync(path.join(office, 'TinadecCore'))
+const target = realpathSync(process.env.TINADEC_CORE_TARGET ?? path.resolve(office, '../TinadecCore'))
 const dryRun = process.argv.includes('--dry-run')
-const doCommit = process.argv.includes('--commit')
-const syncBranch = process.env.TINADEC_CORE_SYNC_BRANCH ?? 'Office'
+const commit = process.argv.includes('--commit') && !dryRun
+const branch = process.env.TINADEC_CORE_SYNC_BRANCH ?? 'Office'
+const protectedNames = new Set(['.git', 'bin', 'obj', 'data', 'artifacts', '.vs', 'testresults', '.idea', 'sync.md', '.gitignore', '.gitattributes', '.dockerignore'])
+const protectedPaths = new Set(['api/dockerfile', '.github/workflows/core-pack.yml'])
 
-const SKIP_DIRS = new Set(['bin', 'obj', 'data', 'artifacts', '.vs', 'TestResults', '.idea'])
-const SKIP_FILES = new Set(['SYNC.md'])
-
-function currentSourceCommit() {
-  try {
-    return execSync('git rev-parse HEAD', { cwd: officeRoot, encoding: 'utf8' }).trim()
-  } catch {
-    return 'unknown'
-  }
+function managed(file) {
+  const lower = file.toLowerCase()
+  return !lower.split('/').some(part => protectedNames.has(part)) && !protectedPaths.has(lower)
 }
 
-const copiedTopLevel = new Set()
-const copiedPaths = []
-
-function transformContent(rel, content) {
-  if (rel.endsWith('.csproj')) {
-    return content.replace(/GPL-3\.0-or-later/g, 'MIT')
-  }
-  return content
+function git(cwd, args, input) {
+  return execFileSync('git', ['--no-optional-locks', '--literal-pathspecs', ...args], { cwd, input, encoding: 'utf8' })
 }
 
-function copyRecursive(from, to, top) {
-  for (const entry of readdirSync(from)) {
-    const srcEntry = path.join(from, entry)
-    const dstEntry = path.join(to, entry)
-    const relTop = top ?? entry
-    const st = statSync(srcEntry)
-    if (st.isDirectory()) {
-      if (SKIP_DIRS.has(entry)) continue
-      if (!dryRun && !existsSync(dstEntry)) mkdirSync(dstEntry, { recursive: true })
-      copyRecursive(srcEntry, dstEntry, relTop)
-    } else {
-      if (SKIP_FILES.has(entry) && top === null) continue
-      const relFile = path.relative(source, srcEntry).split(path.sep).join('/')
-      if (!dryRun) writeFileSync(dstEntry, transformContent(relTop, readFileSync(srcEntry)))
-      copiedPaths.push(relFile)
-      copiedTopLevel.add(relTop)
-    }
-  }
+function names(output) {
+  return output.split('\0').filter(Boolean)
 }
 
-function writeSyncMetadata(commit) {
-  const shortSha = commit.slice(0, 7)
-  const body = [
-    '# SYNC PROVENANCE',
-    'source_repo: TinadecOffice (github.com/Tinadec/TinadecOffice)',
-    `source_commit: ${shortSha}`,
-    `synced_at: ${new Date().toISOString()}`,
-    'product: core',
-    'license_transform: PackageLicenseExpression GPL-3.0-or-later -> MIT (.csproj only)',
-    '',
-  ].join('\n')
-  const syncPath = path.join(target, 'SYNC.md')
-  // Idempotent: re-syncing the same source commit must not produce a
-  // timestamp-only commit in the mirror.
-  if (!dryRun && existsSync(syncPath)
-    && readFileSync(syncPath, 'utf8').includes(`source_commit: ${shortSha}`)) return
-  if (!dryRun) writeFileSync(syncPath, body)
+function checkedPath(root, file) {
+  let current = root
+  for (const part of file.split('/')) {
+    current = path.join(current, part)
+    if (lstatSync(current, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error('Refusing to follow link: ' + current)
+  }
+  return current
 }
 
-function commitMirror(commit) {
-  const gitOpts = { cwd: target, encoding: 'utf8' }
-  // Stage the exact file paths the sync wrote — never a top-level directory,
-  // which would sweep previously-untracked runtime artifacts (Api/data/*).
-  execFileSync('git', ['add', '--', ...copiedPaths, 'SYNC.md'], gitOpts)
-  const staged = execSync('git diff --cached --name-only', gitOpts).trim()
-  if (!staged) {
-    console.log('[sync-tinadec-core] nothing staged; mirror already up to date')
-    return null
+const outside = (parent, child) => path.relative(parent, child).split(path.sep)[0] === '..' || path.isAbsolute(path.relative(parent, child))
+if (path.relative(target, realpathSync(git(target, ['rev-parse', '--show-toplevel']).trim())) || !outside(target, source) || !outside(source, target))
+  throw new Error('Expected a separate mirror repository root: ' + target)
+if (commit && git(target, ['branch', '--show-current']).trim() !== branch) throw new Error('Switch the mirror to ' + branch + ' before committing')
+if (!dryRun && git(target, ['diff', '--cached', '--name-only', '-z'])) throw new Error('The mirror index must be clean before syncing')
+
+const tracked = new Set(names(git(target, ['ls-files', '-z'])).filter(managed))
+const modified = new Set(names(git(target, ['ls-files', '--modified', '-z'])))
+const candidates = names(git(source, ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', '.'])).filter(managed)
+const current = candidates.filter(file => existsSync(checkedPath(source, file)))
+const present = new Set(current)
+const history = names(git(office, ['log', '--no-renames', '--diff-filter=AD', '--format=', '--name-only', '-z', '--', 'TinadecCore/']))
+const historical = new Set([...candidates, ...history.map(file => file.slice('TinadecCore/'.length))])
+const stale = [...tracked].filter(file => !present.has(file) && historical.has(file))
+const directories = new Set(['Observability'])
+const changes = []
+const conflicts = []
+
+for (const file of current) {
+  const destination = checkedPath(target, file)
+  let bytes = readFileSync(path.join(source, file))
+  if (file.endsWith('.csproj')) bytes = Buffer.from(bytes.toString().replaceAll('GPL-3.0-or-later', 'MIT'))
+  if (existsSync(destination)) {
+    if (bytes.equals(readFileSync(destination))) continue
+    if (!tracked.has(file)) conflicts.push(file)
   }
-  const message = `chore(sync): sync from TinadecOffice@${commit.slice(0, 7)}`
-  execFileSync('git', ['commit', '-m', message], gitOpts)
-  return message
+  if (modified.has(file)) conflicts.push(file)
+  changes.push([destination, bytes])
+}
+for (const file of stale) {
+  const destination = checkedPath(target, file)
+  if (existsSync(destination) && modified.has(file)) conflicts.push(file)
+  for (let dir = path.posix.dirname(file); dir !== '.'; dir = path.posix.dirname(dir)) directories.add(dir)
 }
 
-function run() {
-  if (!existsSync(source)) {
-    console.error(`[sync-tinadec-core] source not found: ${source}`)
-    process.exit(1)
+const revision = git(office, ['rev-parse', '--short', 'HEAD']).trim()
+console.log('[sync-tinadec-core]', dryRun ? 'DRY RUN' : 'sync', revision, '\u2192', target, 'changed:', changes.length, 'removed:', stale.length)
+for (const file of stale) console.log('  -', file)
+if (conflicts.length) {
+  console.warn('Mirror has local changes:', conflicts.join(', '))
+  if (!dryRun) throw new Error('Resolve the mirror changes before syncing')
+}
+if (!dryRun) {
+  for (const file of stale) {
+    const destination = path.join(target, file)
+    if (existsSync(destination)) unlinkSync(destination)
   }
-  if (!existsSync(target)) {
-    console.error(`[sync-tinadec-core] target mirror not found: ${target}`)
-    process.exit(1)
+  for (const dir of [...directories].sort((left, right) => right.length - left.length)) {
+    const destination = checkedPath(target, dir)
+    if (existsSync(destination) && readdirSync(destination).length === 0) rmdirSync(destination)
   }
-  if (doCommit) {
-    let branch = 'unknown'
-    try {
-      branch = execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: target, encoding: 'utf8' }).trim()
-    } catch {
-      console.error(`[sync-tinadec-core] could not read the mirror branch at ${target}`)
-      process.exit(1)
-    }
-    if (branch !== syncBranch) {
-      console.error(`[sync-tinadec-core] mirror is on '${branch}', not '${syncBranch}'. Office-originated syncs must land on '${syncBranch}'; main only receives deliberate merges. Switch first: git -C "${target}" switch ${syncBranch}. Set TINADEC_CORE_SYNC_BRANCH to override.`)
-      process.exit(1)
-    }
+  for (const [destination, bytes] of changes) {
+    mkdirSync(path.dirname(destination), { recursive: true })
+    writeFileSync(destination, bytes)
   }
-  if (!dryRun) mkdirSync(target, { recursive: true })
-
-  const commit = currentSourceCommit()
-  copyRecursive(source, target, null)
-  writeSyncMetadata(commit)
-
-  console.log(`[sync-tinadec-core] ${dryRun ? 'DRY RUN — would copy' : 'copied'} ${copiedPaths.length} files from TinadecCore@${commit.slice(0, 7)} → ${target}`)
-  console.log(`[sync-tinadec-core] top-level entries: ${[...copiedTopLevel].sort().join(', ')}`)
-
-  if (doCommit) {
-    if (dryRun) {
-      console.log('[sync-tinadec-core] --commit ignored under --dry-run')
-    } else {
-      const message = commitMirror(commit)
-      if (message) console.log(`[sync-tinadec-core] committed: ${message}`)
-    }
+  if (commit) {
+    git(target, ['add', '-A', '--pathspec-from-file=-', '--pathspec-file-nul'], [...current, ...stale].join('\0') + '\0')
+    if (git(target, ['diff', '--cached', '--name-only', '-z']))
+      console.log(git(target, ['commit', '-m', 'chore(sync): sync from TinadecOffice@' + revision]).trim())
   }
 }
-
-run()

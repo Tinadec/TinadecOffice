@@ -601,7 +601,7 @@ internal sealed partial class FullDuplexRunEngine
                 var textResult = await ExecuteTextTaskAsync(run, configuration, checkpoint, plannerId, task, cancellationToken).ConfigureAwait(false);
                 await using (await EnterCheckpointGateAsync(runId, cancellationToken).ConfigureAwait(false))
                 {
-                    checkpoint.ModelUsage = Maf18RuntimeAdapter.AddUsage(checkpoint.ModelUsage, textResult.Usage);
+                    checkpoint.ModelUsage = HarnessRuntimeAdapter.AddUsage(checkpoint.ModelUsage, textResult.Usage);
                 }
                 return new ActorCompletion(task.TaskId, ActorOutcomeKind.Completed, textResult);
             }

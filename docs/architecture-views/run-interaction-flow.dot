@@ -41,7 +41,7 @@ digraph RunFlow {
     e1 [label="⑨ operation 层：治理协调 + 任务规划\nContextProvider.BuildContextAsync → PromptAssembler → PlanningAgent.PlanAsync\ntask_graph.created 事件", fillcolor="#eaf4ea"];
     e2 [label="⑩ execution 层：ExecuteReadyTasksAsync\nAgentInstanceService.SpawnAsync（深度/数量预算 + lineage）\nExecutionAgent.GetNextTurnAsync", fillcolor="#eaf4ea"];
     e3 [label="⑪ 监督：SupervisionAgent.ReviewAsync\n需修订→replanning；需人→awaiting_user", fillcolor="#eaf4ea"];
-    e4 [label="⑫ meeting 定稿：FinalizeAsync → GenerateMeetingResponseAsync\n（经 Maf18RuntimeAdapter.CreateGovernanceAgent）\n只有 meeting 直接回答用户", fillcolor="#eaf4ea"];
+    e4 [label="⑫ meeting 定稿：FinalizeAsync → GenerateMeetingResponseAsync\n（经 HarnessRuntimeAdapter.RunGovernanceTurnAsync）\n只有 meeting 直接回答用户", fillcolor="#eaf4ea"];
   }
 
   # ------------------------------------------------------------- 模型与工具支路

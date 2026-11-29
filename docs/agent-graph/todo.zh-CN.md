@@ -17,12 +17,12 @@
   - 做什么：新增 `resource_leases` 表（字段见实现文档 §2.1），SQLite 与 PostgreSQL 同批。
   - 为什么：冲突治理、worktree 管家、环境管家**全部**依赖"谁正在用什么"这一份事实。没有它，审查智能体看到的是一片黑。
   - 文件：`TinadecCore/Storage.Migrations.Sqlite/`、`TinadecCore/Storage.Migrations.PostgreSql/`、新 DbContext。
-  - 验收：`dotnet test TinadecCore/tests/TinadecCore.AgentFramework.Tests` 通过；两库各有一条 schema 对账测试（参照现有 `DmaeaGraphSchemaReconciliationTests`）。
+  - 验收：`dotnet test TinadecCore/tests/TinadecCore.Harness.Tests` 通过；两库各有一条 schema 对账测试（参照现有 `DmaeaGraphSchemaReconciliationTests`）。
 
 - [x] **A2. 租约服务（纯函数部分先行）**
   - 做什么：`IResourceLeaseService`：`AcquireAsync` / `ReleaseAsync` / `FindConflictsAsync`；冲突判定写成**纯函数**（同 key + exclusive + active + 不同 RunId → 冲突）并先写单测。
   - 为什么：纯函数能直接单测，负例（共享读不冲突、同 run 不冲突、已释放不冲突）比集成测试可靠得多。
-  - 验收：冲突判定单测覆盖 4 个正例 + 4 个负例；`tinadec` 全量 `AgentFramework.Tests` 通过。
+  - 验收：冲突判定单测覆盖 4 个正例 + 4 个负例；`tinadec` 全量 `Harness.Tests` 通过。
 
 - [x] **A3. 接到工具执行前後**（2026-09-29 按 architecture §7.4 收窄）
   - 做什么：写文件类工具执行前按路径取租约作兜底；**`shell` 不再取工作区租约**；任务/ run 终态批量释放。

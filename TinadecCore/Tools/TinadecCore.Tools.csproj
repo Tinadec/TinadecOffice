@@ -13,7 +13,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="TinadecCore.AgentFramework.Tests" />
+    <InternalsVisibleTo Include="TinadecCore.Harness.Tests" />
     <InternalsVisibleTo Include="TinadecCore.Api.Tests" />
     <!-- Runtime is the composition root: its PDP adapter consumes the resource
          envelope decision step (ToolResourceAllowList / ToolResourcePathRegistry)

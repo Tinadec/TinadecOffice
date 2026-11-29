@@ -3,12 +3,13 @@
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <RootNamespace>TinadecCore.Abstractions</RootNamespace>
-    <Description>TinadecCore port interfaces and module registration abstractions.</Description>
+    <Description>Ports and module-registration abstractions for embedding TinadecCore.</Description>
     <IsPackable>true</IsPackable>
     <PackageId>TinadecCore.Abstractions</PackageId>
-    <PackageTags>tinadec;agent;abstractions;dmaea</PackageTags>
+    <PackageTags>$(PackageTags);abstractions;ports</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
-    <PackageReadmeFile>tinadec-core-packaging.zh-CN.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1573;CS1591</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
@@ -17,10 +18,6 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.AI.Abstractions" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <None Include="..\docs\tinadec-core-packaging.zh-CN.md" Pack="true" PackagePath="tinadec-core-packaging.zh-CN.md" />
   </ItemGroup>
 
 </Project>

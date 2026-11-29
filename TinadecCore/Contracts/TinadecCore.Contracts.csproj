@@ -3,18 +3,15 @@
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <RootNamespace>TinadecCore.Contracts</RootNamespace>
-    <Description>TinadecCore public DTOs and event envelopes. No MAF, ASP.NET, or F# dependencies.</Description>
+    <Description>Provider-neutral DTOs, event envelopes and data types for TinadecCore hosts. Independent of model, ASP.NET and F# types.</Description>
     <!-- Contracts are the stable northbound package. Internal implementation
          packages are only published as Runtime's dependency graph. -->
     <IsPackable>true</IsPackable>
     <PackageId>TinadecCore.Contracts</PackageId>
-    <PackageTags>tinadec;agent;contracts;dmaea</PackageTags>
+    <PackageTags>$(PackageTags);contracts;dto</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
-    <PackageReadmeFile>tinadec-core-packaging.zh-CN.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1573;CS1591</NoWarn>
   </PropertyGroup>
-
-  <ItemGroup>
-    <None Include="..\docs\tinadec-core-packaging.zh-CN.md" Pack="true" PackagePath="tinadec-core-packaging.zh-CN.md" />
-  </ItemGroup>
 
 </Project>

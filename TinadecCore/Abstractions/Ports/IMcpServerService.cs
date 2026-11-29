@@ -7,7 +7,7 @@ namespace TinadecCore.Abstractions.Ports;
 /// <summary>
 /// Canonical Core MCP server management service unifying <c>/api/v1/mcp/servers</c>,
 /// <c>/api/v1/tools/mcp/servers</c>, and <c>tinadec_mcp_apply</c> over
-/// <see cref="IMcpResourceRegistry"/> and <see cref="ISecretStore"/>.
+/// <see cref="IMcpResourceRegistry"/> and <c>ISecretStore</c>.
 /// </summary>
 public interface IMcpServerService
 {

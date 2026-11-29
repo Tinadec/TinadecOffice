@@ -33,7 +33,7 @@ public sealed class PromptsModuleRegistrar : IModuleRegistrar
             Dependencies = ["abstractions", "strategies", "persistence"],
             Capabilities = ["fragment_assembly", "agent_instructions", "skill_contributions", "deterministic_assembly", "pipeline_graph_execution"],
             Language = "C#",
-            MafPrimitives = [],
+            HarnessPrimitives = [],
             RegistrationStatus = ModuleRegistrationStatus.NotConfigured
         });
     }

@@ -9,7 +9,7 @@
 
 用户决定位置为 `TinadecCore/TinaChat`，覆盖此前讨论的根级独立目录方案。它是 Core 内部模块，模块 id `tina_chat`；未来独立交付为后续工作。当前 Core 解决方案有 24 个源码工程（含 F#）与 15 个全量模块描述符；依据 `TinadecCore.slnx` 与 ApiEndpointTests 的 composition 断言。
 
-本模块仅依赖 Abstractions/Persistence。DTO 放 Contracts，跨模块端口放 Abstractions；真实身份与运行组合放 Runtime，模型理解放 DmaEA，HTTP 放 AspNetCore。不要引用其他业务模块、MAF、Gateway 或 Desktop。
+本模块仅依赖 Abstractions/Persistence。DTO 放 Contracts，跨模块端口放 Abstractions；真实身份与运行组合放 Runtime，模型理解放 DmaEA，HTTP 放 AspNetCore。不要引用其他业务模块、模型 SDK、Gateway 或 Desktop。
 
 ## 必须保留的规则
 

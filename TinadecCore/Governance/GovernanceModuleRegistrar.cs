@@ -33,7 +33,7 @@ public sealed class GovernanceModuleRegistrar : IModuleRegistrar
             Dependencies = ["abstractions", "persistence", "tenancy"],
             Capabilities = ["policy_bundle", "capability_grant", "permission_request", "approval_delegation", "authorization_decision", "capability_lease"],
             Language = "C#",
-            MafPrimitives = [],
+            HarnessPrimitives = [],
             RegistrationStatus = ModuleRegistrationStatus.Registered
         });
     }

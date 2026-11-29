@@ -11,7 +11,7 @@ namespace TinadecCore.Runtime;
 /// <summary>
 /// Resolves authorization facts from the admitted run and its immutable snapshots.
 /// This adapter intentionally lives in Runtime: Governance remains independent of
-/// lifecycle, agent configuration, and MAF/DmaEA implementation details.
+/// lifecycle, agent configuration, and DmaEA implementation details.
 /// </summary>
 internal sealed class CoreAuthorizationContextResolver : IAuthorizationContextResolver
 {

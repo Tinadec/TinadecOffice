@@ -8,8 +8,7 @@ namespace TinadecCore.DmaEA;
 /// Rebuilds a durable run timeline from the event journal. Serves supervision
 /// replay (what the supervisor saw per round) and candidate evaluation (the
 /// source-run evidence behind an evolution proposal) without re-executing
-/// anything. MAF Workflows 1.18 offers no time-travel, so the journal itself
-/// is the replay medium.
+/// anything.
 /// </summary>
 public interface IRunReplayService
 {

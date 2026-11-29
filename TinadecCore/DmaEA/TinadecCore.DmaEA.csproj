@@ -4,7 +4,7 @@
     <TargetFramework>net11.0</TargetFramework>
     <IsPackable>true</IsPackable>
     <RootNamespace>TinadecCore.DmaEA</RootNamespace>
-    <Description>DmaEA: dual-layer multi-agent collaboration module based on MAF.</Description>
+    <Description>Dual-layer governance and execution for Tinadec Harness.</Description>
   </PropertyGroup>
 
   <ItemGroup>
@@ -13,26 +13,22 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.Agents.AI" />
-    <PackageReference Include="Microsoft.Agents.AI.Abstractions" />
-    <PackageReference Include="Microsoft.Agents.AI.OpenAI" />
     <PackageReference Include="Microsoft.Extensions.AI" />
-    <!--
-      Anthropic.SDK and Microsoft.Extensions.AI.OpenAI left with the protocol-aware chat client factory
-      and the harness transports: the wire-protocol choice belongs to the model-interface module. What
-      stays here is the agent runtime and MAF itself, so no DmaEA file names a provider SDK anymore.
-    -->
+    <PackageReference Include="OpenAI" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" />
     <PackageReference Include="Tomlyn" />
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="Configuration\default-agent-runtime.toml" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Configuration\default-agent-runtime.toml" CopyToOutputDirectory="PreserveNewest"
+          Pack="true" PackagePath="contentFiles/any/any/Configuration/default-agent-runtime.toml" PackageCopyToOutput="true" />
+    <EmbeddedResource Include="Configuration\default-agent-runtime.toml"
+                      LogicalName="TinadecCore.DmaEA.Configuration.default-agent-runtime.toml" Visible="false" />
   </ItemGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="TinadecCore.Api.Tests" />
-    <InternalsVisibleTo Include="TinadecCore.AgentFramework.Tests" />
+    <InternalsVisibleTo Include="TinadecCore.Harness.Tests" />
     <InternalsVisibleTo Include="TinadecCore.AspNetCore" />
   </ItemGroup>
 

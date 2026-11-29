@@ -140,7 +140,7 @@ bun scripts/dotnet.mjs test    TinadecCore/TinadecCore.slnx --no-build
 
 ```
 TinadecOffice/
-├── TinadecCore/              # MAF + DmaEA 智能体治理运行时（.NET 11）
+├── TinadecCore/              # Tinadec Harness / DmaEA 智能体治理运行时（.NET 11）
 ├── TinadecGateway/           # 可选 Elysia API 门面 / 协议适配
 ├── apps/                     # TinadecApp 客户端（desktop / web / TinadecUI）
 ├── TinadecTools/             # TinadecTool：受治理的文件 / shell / git / MCP 工具

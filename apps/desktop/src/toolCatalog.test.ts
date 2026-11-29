@@ -81,7 +81,9 @@ describe('tool catalog helpers', () => {
 
   it('uses Core manifest order for provider, risk, and agent summaries', () => {
     const manifest: HarnessManifestDto = {
-      runtime: 'tinadec-core-workflow',
+      runtime: 'tinadec-core-0.1.0',
+      engine: { name: 'Tinadec Harness', version: '0.1.0', primitives: ['agent'] },
+      modules: [],
       ownership_model: 'Core owns policy.',
       tool_registry: {
         declared_tool_count: 3,

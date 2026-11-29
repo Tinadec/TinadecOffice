@@ -3,7 +3,6 @@ using System.Text.Json.Serialization;
 namespace TinadecCore.Contracts.Dtos;
 
 /// <summary>Wire request models for the governance control plane.</summary>
-/// <remarks>These DTOs contain no ASP.NET or MAF types.</remarks>
 public sealed class PermissionDecisionRequestDto
 {
     public bool Approve { get; init; }

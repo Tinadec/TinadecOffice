@@ -4,7 +4,6 @@ namespace TinadecCore.Contracts.Events;
 
 /// <summary>
 /// Versioned event envelope. Uses snake_case at the API boundary.
-/// Does not expose MAF or F# types.
 /// </summary>
 public sealed class EventEnvelope
 {

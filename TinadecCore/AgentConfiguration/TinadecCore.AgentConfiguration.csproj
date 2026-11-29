@@ -18,7 +18,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="TinadecCore.Api.Tests" />
-    <InternalsVisibleTo Include="TinadecCore.AgentFramework.Tests" />
+    <InternalsVisibleTo Include="TinadecCore.Harness.Tests" />
   </ItemGroup>
 
 </Project>

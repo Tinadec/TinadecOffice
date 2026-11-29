@@ -178,7 +178,7 @@ public static class StubEndpoints
             {
                 status = tools.Count == 0 ? "warning" : "ready",
                 generated_at = DateTimeOffset.UtcNow,
-                runtime = "tinadec-core-maf-0.1.0",
+                runtime = "tinadec-core-0.1.0",
                 receipt_id = Guid.NewGuid().ToString("N"),
                 tool_count = tools.Count,
                 ready_tool_count = tools.Count,

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyModel;
 using NetArchTest.Rules;
 using System.Reflection;
 
@@ -29,7 +30,12 @@ public sealed class ArchitectureTests
         ContractsAssembly, AbstractionsAssembly, PersistenceAssembly, VectorStoreAssembly, StrategiesAssembly,
         DmaEAAssembly, ModelsAssembly, ContextAssembly, PromptsAssembly,
         MemoryAssembly, SkillsAssembly, LoopGuardAssembly, LifecycleAssembly, GovernanceAssembly,
-        TinaChatAssembly, RuntimeAssembly, AspNetCoreAssembly, ApiAssembly
+        TinaChatAssembly, RuntimeAssembly, AspNetCoreAssembly, ApiAssembly,
+        typeof(Tenancy.TenancyModuleRegistrar).Assembly, typeof(AgentConfiguration.AgentConfigurationModuleRegistrar).Assembly,
+        typeof(AgentGraph.AgentGraphModuleRegistrar).Assembly, typeof(Tools.ToolsModuleRegistrar).Assembly,
+        typeof(Companion.CompanionModuleRegistrar).Assembly, typeof(Exploration.ExplorationModuleRegistrar).Assembly,
+        typeof(Peers.PeersModuleRegistrar).Assembly, typeof(AcpServer.AcpHostRunner).Assembly,
+        typeof(Storage.Migrations.Sqlite.ActionApprovalNonce).Assembly, typeof(Storage.Migrations.PostgreSql.ActionApprovalNonce).Assembly
     ];
 
     // TinadecCore.AspNetCore is intentionally excluded: it is the second
@@ -43,11 +49,10 @@ public sealed class ArchitectureTests
     ];
 
     [Fact]
-    public void ContractsDoesNotDependOnMaf_AspNet_FSharp()
+    public void ContractsDoesNotDependOnAspNetOrFSharp()
     {
         var result = Types.InAssembly(ContractsAssembly)
-            .Should().NotHaveDependencyOn("Microsoft.Agents.AI")
-            .And().NotHaveDependencyOn("Microsoft.AspNetCore")
+            .Should().NotHaveDependencyOn("Microsoft.AspNetCore")
             .And().NotHaveDependencyOn("FSharp.Core")
             .GetResult();
 
@@ -111,68 +116,43 @@ public sealed class ArchitectureTests
     [Fact]
     public void CoreModulesDoNotReferenceGateway_Desktop_TinadecTools()
     {
-        var forbiddenDeps = new[] { "TinadecGateway", "TinadecTools", "desktop" };
-
-        foreach (var asm in AllModuleAssemblies)
-        {
-            foreach (var dep in forbiddenDeps)
-            {
-                var result = Types.InAssembly(asm)
-                    .Should().NotHaveDependencyOn(dep)
-                    .GetResult();
-                Assert.True(result.IsSuccessful,
-                    $"{asm.GetName().Name} should not depend on {dep}.\n{FormatFailures(result)}");
-            }
-        }
+        string[] forbidden = ["TinadecGateway", "TinadecTools", "desktop"];
+        foreach (var assembly in AllModuleAssemblies)
+            Assert.DoesNotContain(assembly.GetReferencedAssemblies(), reference => forbidden.Any(name =>
+                reference.Name == name || reference.Name!.StartsWith(name + ".", StringComparison.Ordinal)));
     }
 
     [Fact]
-    public void MafTypesDoNotLeakIntoContracts()
+    public void ContractsDoesNotDependOnExtensionsAI()
     {
         var result = Types.InAssembly(ContractsAssembly)
-            .Should().NotHaveDependencyOn("Microsoft.Agents.AI")
-            .And().NotHaveDependencyOn("Microsoft.Extensions.AI")
+            .Should().NotHaveDependencyOn("Microsoft.Extensions.AI")
             .GetResult();
 
         Assert.True(result.IsSuccessful, FormatFailures(result));
     }
 
     [Fact]
-    public void MafAssembliesAreReferencedOnlyByTheDmaeaAdapterModule()
+    public void NoModuleReferencesMicrosoftAgentsAIAssemblies()
     {
+        const string forbidden = "Microsoft.Agents.AI";
+        Assert.DoesNotContain(DependencyContext.Default!.RuntimeLibraries, library => library.Name.StartsWith(forbidden, StringComparison.Ordinal));
         var unexpected = AllModuleAssemblies
-            .Where(assembly => assembly != DmaEAAssembly)
             .SelectMany(assembly => assembly.GetReferencedAssemblies()
-                .Where(reference => reference.Name?.StartsWith("Microsoft.Agents.AI", StringComparison.Ordinal) == true)
+                .Where(reference => reference.Name?.StartsWith(forbidden, StringComparison.Ordinal) == true)
                 .Select(reference => $"{assembly.GetName().Name} -> {reference.Name}"))
             .ToArray();
 
         Assert.Empty(unexpected);
     }
 
-    /// <summary>
-    /// Assembly references only prove that DmaEA links MAF. This proves the agent surface is
-    /// used by exactly one type: every governance turn goes through
-    /// <c>Maf18RuntimeAdapter.RunGovernanceTurnAsync</c> and gets a Tinadec-owned result back,
-    /// so no caller holds an <c>OpenTelemetryAgent</c> or calls MAF's <c>RunAsync</c>. A MAF
-    /// upgrade then lands in that one file instead of at the nine governance call sites.
-    /// </summary>
     [Fact]
-    public void MafTypesAreUsedOnlyInsideTheDmaeaAdapter()
+    public void NoModuleTypeDependsOnMicrosoftAgentsAI()
     {
-        var result = Types.InAssembly(DmaEAAssembly)
+        var result = Types.InAssemblies(AllModuleAssemblies)
             .Should().NotHaveDependencyOn("Microsoft.Agents.AI")
             .GetResult();
-
-        // Only the adapter may touch MAF — including the compiler-generated state machines
-        // nested inside it, which carry the awaited agent across the turn. Matching on the
-        // full-name prefix keeps this true whichever name form NetArchTest reports.
-        var failing = result.FailingTypeNames ?? Enumerable.Empty<string>();
-        var outsideAdapter = failing
-            .Where(name => !name.StartsWith("TinadecCore.DmaEA.Maf18RuntimeAdapter", StringComparison.Ordinal))
-            .ToArray();
-
-        Assert.Empty(outsideAdapter);
+        Assert.True(result.IsSuccessful, FormatFailures(result));
     }
 
     [Fact]
@@ -247,7 +227,7 @@ public sealed class ArchitectureTests
     }
 
     [Fact]
-    public void EventEnvelopeDoesNotExposeMafOrFSharpTypes()
+    public void EventEnvelopeDoesNotExposeProviderOrFSharpTypes()
     {
         var eventEnvelopeType = typeof(Contracts.Events.EventEnvelope);
         var properties = eventEnvelopeType.GetProperties();
@@ -255,8 +235,8 @@ public sealed class ArchitectureTests
         foreach (var prop in properties)
         {
             var propType = prop.PropertyType;
-            Assert.False(propType.Namespace?.StartsWith("Microsoft.Agents"),
-                $"EventEnvelope.{prop.Name} exposes MAF type {propType.FullName}");
+            Assert.False(propType.Namespace?.StartsWith("Microsoft.Extensions.AI"),
+                $"EventEnvelope.{prop.Name} exposes a model client type {propType.FullName}");
             Assert.False(propType.Namespace?.StartsWith("FSharp"),
                 $"EventEnvelope.{prop.Name} exposes F# type {propType.FullName}");
         }

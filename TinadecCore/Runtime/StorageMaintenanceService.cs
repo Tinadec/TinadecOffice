@@ -14,7 +14,7 @@ using TinadecCore.Persistence;
 namespace TinadecCore.Runtime;
 
 public sealed record StorageCategoryStatistics(string Category, string Path, long SizeBytes, long FileCount, bool Clearable,
-    /// <summary>True when the walk hit its budget: the numbers are a floor, not a total.</summary>
+    // True when the walk hit its budget: the numbers are a floor, not a total.
     bool Truncated = false);
 public sealed record StorageStatistics(string StorageId, IReadOnlyList<StorageCategoryStatistics> Categories, IReadOnlyList<ConfigurationDiagnostic> Diagnostics);
 public sealed record StorageCleanupPreview(string PreviewId, string StorageId, string Category, string Path, long FileCount, long SizeBytes, DateTimeOffset ExpiresAt);

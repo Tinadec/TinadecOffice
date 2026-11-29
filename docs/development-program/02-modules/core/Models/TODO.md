@@ -59,7 +59,7 @@
 **初始证据**
 
 - [TinadecCore/Models/Harness/AgentChatClientFactory.cs](../../../../../TinadecCore/Models/Harness/AgentChatClientFactory.cs)
-- [TinadecCore/tests/TinadecCore.AgentFramework.Tests/HarnessTerminalHostTests.cs](../../../../../TinadecCore/tests/TinadecCore.AgentFramework.Tests/HarnessTerminalHostTests.cs)
+- [TinadecCore/tests/TinadecCore.Harness.Tests/HarnessTerminalHostTests.cs](../../../../../TinadecCore/tests/TinadecCore.Harness.Tests/HarnessTerminalHostTests.cs)
 
 **历史任务映射**
 

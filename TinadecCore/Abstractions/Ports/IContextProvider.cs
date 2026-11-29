@@ -5,7 +5,6 @@ namespace TinadecCore.Abstractions.Ports;
 
 /// <summary>
 /// Produces a ContextPack with evidence, sources, and token budget.
-/// Extends the MAF AIContextProvider concept; does not assemble the final system prompt.
 /// </summary>
 public interface IContextProvider
 {

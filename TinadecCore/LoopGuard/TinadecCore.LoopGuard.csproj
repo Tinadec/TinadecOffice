@@ -4,11 +4,11 @@
     <TargetFramework>net11.0</TargetFramework>
     <IsPackable>true</IsPackable>
     <RootNamespace>TinadecCore.LoopGuard</RootNamespace>
-    <Description>LoopGuard: loop detection, iteration limits, budget checks via MAF LoopAgent.</Description>
+    <Description>Loop detection, iteration limits and budget checks for Tinadec Harness.</Description>
   </PropertyGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="TinadecCore.AgentFramework.Tests" />
+    <InternalsVisibleTo Include="TinadecCore.Harness.Tests" />
     <ProjectReference Include="..\Abstractions\TinadecCore.Abstractions.csproj" />
     <ProjectReference Include="..\Strategies\TinadecCore.Strategies.fsproj" />
   </ItemGroup>

@@ -5,7 +5,7 @@
 
 ## Context
 
-Tinadec 是四个独立版本化产品组成的家族：**TinadecCore**（.NET 10 / MAF 1.18 智能体编排运行时，唯一状态权威）、**TinadecGateway**（Elysia 薄代理 BFF）、**TinadecTools**（.NET 审批感知工具宿主）、**TinadecApps**（前端，desktop/web）。当前以 Desktop → Gateway → Core → TinadecTools 的 Windows 优先集成拓扑运行。
+Tinadec 是四个独立版本化产品组成的家族：**TinadecCore**（.NET 11 / Tinadec Harness 智能体编排运行时，唯一状态权威）、**TinadecGateway**（Elysia 薄代理 BFF）、**TinadecTools**（.NET 审批感知工具宿主）、**TinadecApps**（前端，desktop/web）。当前以 Desktop → Gateway → Core → TinadecTools 的 Windows 优先集成拓扑运行。
 
 本路线图回答两个判断问题，并给出四产品的分阶段推进规划。
 
@@ -32,7 +32,7 @@ Tinadec 是四个独立版本化产品组成的家族：**TinadecCore**（.NET 1
 |---|---|---|
 | 独立服务 | ✅ 已可 | `dotnet publish Api` 独立进程（端口 48731） |
 | 库嵌入设计 | ✅ 就位 | `AddTinadecCore()` / `AddTinadecCoreMinimal()` 公开组合入口（`Runtime/TinadecCoreServiceCollectionExtensions.cs:36-48` 与 `:97-100`）；`Abstractions/Ports` 27 个 DI 端口；Contracts/Abstractions/Runtime 及模块均 `IsPackable=true`+MIT |
-| MAF 隔离 | ✅ 框架式引用 | 仅 `DmaEA` 引 4 个 `Microsoft.Agents.AI` 包；唯一接触点 `DmaEA/Maf18RuntimeAdapter.cs`；Architecture.Tests 强制 MAF/EF/ASP.NET 类型不外泄 |
+| 模型协议隔离 | ✅ 独立 Harness | DmaEA 直接调用 MEAI；架构测试禁止所有 Core 模块引用 Microsoft Agent Framework。 |
 | 零反向依赖 | ✅ | 对 Desktop/Gateway/Tools 无编译期引用；唯一耦合 `Tools/TinadecToolsProcessManager.cs` 拉子进程，缺失时降级不阻断启动 |
 | **成熟度缺口** | ❌ | ①未发布任何 NuGet feed；②打包文档相对路径在**独立镜像**里损坏（详见第八节，权威源其实是通的）；③（**已解决，2026-08-29**）HTTP 端点层已抽到**可打包**的 `TinadecCore.AspNetCore` 项目（`AddTinadecCoreHttp()`/`MapTinadecCore()`），嵌入者不再需要自建 HTTP；④无容器镜像、无 OIDC 身份适配器、无多租户调度 |
 
@@ -125,7 +125,7 @@ Phase 3（扩展）
 | Core 组合入口 | `TinadecCore/Runtime/TinadecCoreServiceCollectionExtensions.cs`（`AddTinadecCore`/`AddTinadecCoreMinimal`） |
 | 打包配置 | `TinadecCore/Directory.Build.props`、各模块 `*.csproj`（`IsPackable`/`PackageId`） |
 | 打包文档 | `TinadecOffice/docs/tinadec-core-packaging.zh-CN.md`（权威源）；独立镜像在 `TinadecCore/docs/` |
-| MAF 适配隔离 | `TinadecCore/DmaEA/Maf18RuntimeAdapter.cs` |
+| 治理回合及用量边界 | `TinadecCore/DmaEA/HarnessRuntimeAdapter.cs` |
 | 前端契约消费 | `apps/desktop/src/api.ts`、`apps/desktop/src/generated/client.ts` |
 | codegen 脚本（已就位） | `apps/desktop/package.json` `generate:client` / `check:drift` |
 | Gateway 契约源 | `TinadecGateway/src/index.ts`（`/docs/json`）、`src/coreClient.ts` |
@@ -142,7 +142,7 @@ Phase 3（扩展）
 
 - **双仓库分叉（已核实，需先决）**：`TinadecOffice/TinadecCore`（权威、活跃、今日仍在提交）与独立开源镜像 `TinadecCore`（2026-08-23 抽取、此后独立提交、已分叉）并存，且无自动化 Core 同步。**打包在权威源本是通的**；路径损坏只出现在滞后镜像。推进 A 线前必须先定镜像定位（A0），否则会加深分叉。
 - **AGENTS.md 回写**：本决定的"Desktop 不直连 Core"与既有"Gateway 可选"表述冲突，落地时需在同一变更中更新相关 `AGENTS.md` 元数据。
-- **MAF 锁定**：`Microsoft.Agents.AI` 1.18.0 版本锁定，MAF 类型保持隔离在 `DmaEA` 适配器后，任何推进不得破坏该边界。
+- **引擎边界**：Core 独立运行；模型 SDK 不进入公开 DTO，工具由 Core 授权和派发。
 - **范围边界**：本路线图为规划文档，未包含任何代码改动；逐阶段实施需各自立项并遵循各仓库既有门禁（Core 的 `dotnet test`、Gateway/Apps 的快照与单测）。
 
 ---

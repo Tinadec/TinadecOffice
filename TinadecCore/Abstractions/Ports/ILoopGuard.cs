@@ -2,8 +2,7 @@ namespace TinadecCore.Abstractions.Ports;
 
 /// <summary>
 /// Loop detection and budget enforcement.
-/// Uses MAF LoopAgent/LoopEvaluator with hard iteration limits;
-/// F# strategies supplement with repeat-call fingerprints, no-progress, and budget checks.
+/// Uses F# strategies for repeat-call fingerprints, progress and budget checks.
 /// </summary>
 public interface ILoopGuard
 {

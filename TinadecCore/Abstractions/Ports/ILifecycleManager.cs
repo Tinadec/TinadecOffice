@@ -2,8 +2,6 @@ namespace TinadecCore.Abstractions.Ports;
 
 /// <summary>
 /// Manages run/task/agent/tool/approval state and audit events.
-/// Receives MAF middleware, workflow events, session/checkpoint, and cancellation signals.
-/// Core remains the sole authority for state; MAF session/checkpoint is execution runtime state only.
 /// </summary>
 public interface ILifecycleManager
 {

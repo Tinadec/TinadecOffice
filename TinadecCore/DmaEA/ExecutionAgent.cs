@@ -8,8 +8,7 @@ namespace TinadecCore.DmaEA;
 
 /// <summary>
 /// Execution-layer model adapter. It deliberately exposes declaration-only tools
-/// and returns model function calls to the durable run engine instead of invoking
-/// them through MAF's automatic function-invocation pipeline.
+/// and returns model function calls to the durable run engine for dispatch.
 /// </summary>
 public sealed class ExecutionAgent
 {
@@ -97,7 +96,7 @@ public sealed class ExecutionAgent
             AllowMultipleToolCalls = true,
             // A worker turn carries both its tool calls and its summary text; the
             // provider default truncated them the same way it truncated the planner.
-            MaxOutputTokens = Maf18RuntimeAdapter.DefaultMaxOutputTokens
+            MaxOutputTokens = HarnessRuntimeAdapter.DefaultMaxOutputTokens
         };
         if (tools.Count != 0)
         {
@@ -180,7 +179,7 @@ public sealed class ExecutionAgent
                 .Select(message => ModelOutputText.AnswerText(message.Text))
                 .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value)) ?? string.Empty;
         }
-        return new WorkerModelTurn(true, text, calls, null, Maf18RuntimeAdapter.NormalizeUsage(response.Usage));
+        return new WorkerModelTurn(true, text, calls, null, HarnessRuntimeAdapter.NormalizeUsage(response.Usage));
     }
 
     internal static async Task<IReadOnlyList<ChatMessage>> BuildConversationAsync(
@@ -269,7 +268,7 @@ public sealed class ExecutionAgent
                 {
                     messages.Add(new ChatMessage(
                         ChatRole.User,
-                        [new TextContent($"[Visual output from tool '{turn.ToolId}' (call {turn.CallId})]"), .. toolVisualParts]));
+                        [new TextContent(VisualOutputLabel(turn.ToolId, turn.CallId)), .. toolVisualParts]));
                 }
             }
             AddInterruptions(++index);
@@ -278,12 +277,14 @@ public sealed class ExecutionAgent
         var goalMessage = goalParts is { Count: > 0 }
             ? new ChatMessage(ChatRole.User, [new TextContent(goal), .. goalParts])
             : new ChatMessage(ChatRole.User, goal);
-        return await Maf18RuntimeAdapter.CompactWorkerConversationAsync(
+        return await HarnessRuntimeAdapter.CompactWorkerConversationAsync(
             goalMessage,
             messages,
             maxHistoryMessages,
             cancellationToken).ConfigureAwait(false);
     }
+
+    internal static string VisualOutputLabel(string tool, string callId) => $"[Visual output from tool '{tool}' (call {callId})]";
 
     /// <summary>What the worker reads after a round the user cut off (hard insert, todo D2).</summary>
     internal static string InterruptionNote(WorkerInterruption interruption) =>

@@ -52,7 +52,7 @@ public sealed class ModelReadiness
 
 /// <summary>
 /// Provider-neutral token accounting persisted by TinadecCore. Framework-specific
-/// usage objects are normalized into this type inside the MAF adapter.
+/// usage objects are normalized into this type inside the Harness adapter.
 /// </summary>
 public sealed record ModelUsage(
     [property: JsonPropertyName("input_tokens")] long? InputTokens,

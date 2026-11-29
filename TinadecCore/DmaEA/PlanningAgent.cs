@@ -115,11 +115,10 @@ public sealed class PlanningAgent
                 ? combinedRosterAndStages + "\n\n" + PlanningInstructions
                 : assembledInstructions.Trim() + "\n\n" + combinedRosterAndStages + "\n\n" + PlanningInstructions
         };
-        var turn = await Maf18RuntimeAdapter.RunGovernanceTurnAsync(
+        var turn = await HarnessRuntimeAdapter.RunGovernanceTurnAsync(
             chatClient,
             "operation.task_planner",
             "task_planner",
-            "Creates the execution task graph without performing side effects.",
             options,
             ctx.UserGoal,
             ct).ConfigureAwait(false);

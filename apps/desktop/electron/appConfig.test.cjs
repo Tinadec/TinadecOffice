@@ -227,7 +227,7 @@ test('saving a capsule style rewrites one quoted string and keeps the rest of th
   const panel = makeWindow(2);
   const disposed = makeWindow(4, true);
   const env = { TINADEC_RESOLVED_GATEWAY_URL: DEFAULT_GATEWAY_URL };
-  const nodeProcess = { platform: process.platform, env };
+  const nodeProcess = { platform: process.platform, argv: [], env };
   const hostPaths = { desktopConfig: configFile, root: path.dirname(configFile), state: path.dirname(configFile), source: 'default', hostLogs: 'unused-test-log' };
   const fakeElectron = {
     app: { on() {}, whenReady: () => ({ then() {} }), setAppUserModelId() {} },

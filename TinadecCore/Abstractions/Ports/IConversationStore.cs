@@ -101,7 +101,7 @@ public interface IConversationStore
 }
 
 /// <summary>
-/// Result of a history revert. <paramref name="removedCount"/> counts the messages
+/// Result of a history revert. <paramref name="RemovedCount"/> counts the messages
 /// that left the conversation, so a caller can tell "cut one turn" apart from
 /// "cut nothing because the history already started at that message".
 /// </summary>

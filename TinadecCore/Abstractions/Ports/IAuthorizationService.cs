@@ -341,7 +341,7 @@ public sealed record PermissionRequestCommand(
     string IdempotencyKey,
     string? PermissionMode = null,
     CapabilityClaim? ResourceClaim = null,
-    /// <summary>See <see cref="ToolAuthorizationCommand.CommandRuleId"/>; travels with the request.</summary>
+    // See ToolAuthorizationCommand.CommandRuleId; travels with the request.
     Guid? CommandRuleId = null);
 
 public sealed record PermissionRequestSnapshot(
@@ -480,10 +480,8 @@ public sealed record ToolAuthorizationCommand(
     string IdempotencyKey,
     string? PermissionMode = null,
     CapabilityClaim? ResourceClaim = null,
-    /// <summary>
-    /// A standing command-prefix rule (todo E7) the engine itself matched against this call's
-    /// command. Hint only: the PDP re-verifies scope, kind and tool before honoring it.
-    /// </summary>
+    // A standing command-prefix rule (todo E7) the engine itself matched against this call's
+    // command. Hint only: the PDP re-verifies scope, kind and tool before honoring it.
     Guid? CommandRuleId = null);
 
 /// <summary>Publicly safe result for tool authorization; lease nonce is never returned.</summary>

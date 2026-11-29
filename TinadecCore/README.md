@@ -1,8 +1,8 @@
 <h1 align="center">TinadecCore</h1>
 
 <p align="center">
-  <b>The open, MIT-licensed agent-governance and collaboration runtime behind TinadecOffice — and behind your project, if you build with us.</b><br/>
-  TinadecOffice（以及你的项目）背后那套 MIT 开源的智能体治理与协作运行时。
+  <b>The agent runtime of the Tinadec product family — orchestrating agents in a governable, pausable, recoverable environment.</b><br/>
+  Tinadec 产品族的智能体运行时——让多个智能体在可管、可停、可恢复的环境里协作。
 </p>
 
 <p align="center">
@@ -12,8 +12,7 @@
 
 <p align="center">
   <img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-green">
-  <img alt=".NET" src="https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet">
-  <img alt="Microsoft Agent Framework" src="https://img.shields.io/badge/Microsoft_Agent_Framework-1.18-0B5FFF">
+  <img alt=".NET" src="https://img.shields.io/badge/.NET-11-512BD4?logo=dotnet">
   <img alt="Storage" src="https://img.shields.io/badge/Storage-SQLite%20%2B%20PostgreSQL-336791">
   <img alt="Platforms" src="https://img.shields.io/badge/Platforms-Windows%20%C2%B7%20Linux%20%C2%B7%20macOS-2ea44f">
 </p>
@@ -26,20 +25,18 @@
 
 ---
 
-TinadecCore is the **underlying framework** of the Tinadec product family: a modular .NET 10 runtime for building **production-grade multi-agent systems with real governance**. Every public capability of [TinadecOffice](https://github.com/Tinadec/TinadecOffice) — the dual-layer agent orchestration (DmaEA), the durable run engine, the permission and approval machinery, the tool-provider contract — lives here, and only here. Office is UI and wiring; Core is the brain.
+TinadecCore provides Tinadec Harness, a standalone .NET 11 runtime for agent orchestration, state, and tool dispatch. Every public capability of [TinadecOffice](https://github.com/Tinadec/TinadecOffice) — the dual-layer orchestration (DmaEA), the durable run engine, the permission and approval machinery, the tool-provider contract — lives here. Office is the UI; Core is the runtime.
 
-We publish it under the **MIT license** for one reason: so that you can embed it, fork it, and build your own agent system on top of it without asking anyone's permission.
+We publish it under the MIT license so you can embed it, modify it, and build your own agent system on top of it without asking permission.
 
-## Is this the right framework for you?
+## When to use
 
-TinadecCore is a strong fit if you:
-
-- are building an agent system that must survive contact with production — not a chat demo,
-- want a **two-layer architecture where planning/reviewing agents and working agents are different things**, with an approval gate between them and the filesystem,
-- need runs that pause, resume, cancel and recover across process restarts,
-- care about governance: permissions as data, per-run frozen tool manifests, auditable approvals,
-- want to keep provider choice (OpenAI-compatible, Anthropic, CLI harnesses) swappable without rewriting your app,
-- prefer a mountable ASP.NET Core HTTP layer over adopting someone else's monolith.
+- You are building an agent system for production, not a chat demo
+- You want a two-layer architecture with separation between governance and execution
+- You need runs that pause, resume, cancel, and recover across process restarts
+- You care about governance: permissions as data, per-run frozen tool manifests, auditable approvals
+- You want provider choice (OpenAI-compatible, Anthropic, CLI harnesses) to be swappable
+- You prefer a mountable ASP.NET Core HTTP layer over adopting a monolith
 
 ## Key features
 
@@ -48,9 +45,14 @@ TinadecCore is a strong fit if you:
 - **Governance as permission data** — capability grants, resource-envelope boundaries, per-call approval gates (human, delegated reviewer gates, or pre-authorized leases), all audited
 - **Governed tool plane** — a versioned tool-provider contract; [TinadecTools](https://github.com/Tinadec/TinadecOffice/tree/main/TinadecTools) (files / shell / git) and MCP servers behind one manifest, hash-frozen per run
 - **Model & agent center** — provider instances, routes, per-agent model policies, pinned at run admission
-- **Immutable versioning everywhere** — Agent/Mode/Prompt versions, ETag'd revisions, immutable published configuration
+- **Immutable versioning everywhere** — Agent/Mode/Prompt versions, ETag revisions, immutable published configuration
+- **Companion domain** — companion identity, profile, memory, skill/connection bindings, conversations, runs, and autonomous activity
+- **Exploration domain** — exploration graph, asset coverage, summaries, plan ledger, context summaries
+- **Image attachment multimodal** — HTTP provider explicitly configured, ACP reads capability snapshot; default single image 20 MiB, max 8 per turn, hard cap 32 MiB per image
+- **Multi-directory workspace with per-file authorization** — single-file permissions do not extend to parent directories
+- **Candidate promotion evaluation gate** — paired evaluation, weighted pass rate, regression cap; promotion requires a passing `eval_run_id`
 - **Storage abstraction** — EF Core LINQ surface; SQLite out of the box, PostgreSQL when you need it; vectors via sqlite-vec or pgvector
-- **Embeddable HTTP layer** — mount Core routes into your own host: `AddTinadecCoreHttp()` + `MapTinadecCore()`. MAF types stay behind an internal adapter; the public surface is provider-neutral
+- **Embeddable HTTP layer** — mount Core routes into your own host: `AddTinadecCoreHttp()` + `MapTinadecCore()`. Public contracts are provider-neutral
 
 <p align="center">
   <img src="docs/assets/dual-layer.svg" alt="Dual-layer DmaEA: the operation layer orchestrates the execution layer, with an approval gate on every write" width="100%" />
@@ -58,37 +60,37 @@ TinadecCore is a strong fit if you:
 
 ## Packages
 
-Four projects are the public, packable surface (`IsPackable=true`):
+The public surface is four packages:
 
 | Package | Role |
 |---------|------|
-| `TinadecCore.Contracts` | HTTP DTOs, event envelopes, provider-neutral data types; no MAF, no ASP.NET |
-| `TinadecCore.Abstractions` | Core ports and module-registration abstractions; exposes no MAF types |
-| `TinadecCore.Runtime` | The full composition root; MAF 1.18 enters only through the internal DmaEA adapter |
+| `TinadecCore.Contracts` | HTTP DTOs, event envelopes, provider-neutral data types |
+| `TinadecCore.Abstractions` | Core ports and module-registration abstractions |
+| `TinadecCore.Runtime` | The full composition root |
 | `TinadecCore.AspNetCore` | Mountable ASP.NET Core HTTP layer (`AddTinadecCoreHttp()` / `MapTinadecCore()`) for any host |
 
-Everything else in `TinadecCore/` is MIT too, but implementation packages: restore them from the same feed as Runtime, don't treat them as a stable API. Nothing is published to nuget.org yet — build from source today:
-
-```powershell
-Remove-Item Env:Version -ErrorAction SilentlyContinue
-dotnet restore TinadecCore.slnx
-dotnet build TinadecCore.slnx --no-restore
-dotnet test TinadecCore.slnx --no-build
-
-dotnet pack Contracts/TinadecCore.Contracts.csproj -c Release --no-restore
-dotnet pack Abstractions/TinadecCore.Abstractions.csproj -c Release --no-restore
-dotnet pack Runtime/TinadecCore.Runtime.csproj -c Release --no-restore
-dotnet pack AspNetCore/TinadecCore.AspNetCore.csproj -c Release --no-restore
+```bash
+dotnet add package TinadecCore.Runtime --version 0.1.0-preview.1
+dotnet add package TinadecCore.AspNetCore --version 0.1.0-preview.1
 ```
 
-Standalone API host and container slicing are documented in the [packaging & standalone deployment guide](https://github.com/Tinadec/TinadecOffice/blob/main/docs/tinadec-core-packaging.zh-CN.md).
+Everything else in `TinadecCore/` is MIT too, but those are implementation packages: `TinadecCore.Runtime` restores them from the same feed, they are unlisted from search, and they are not a stable API.
+
+To build and pack from source:
+
+```powershell
+bun scripts/dotnet.mjs restore TinadecCore.slnx
+bun scripts/dotnet.mjs build TinadecCore.slnx --no-restore
+bun scripts/dotnet.mjs test TinadecCore.slnx --no-build
+bun scripts/dotnet.mjs pack TinadecCore.slnx -c Release --no-restore
+```
+
+Release flow, package boundaries, and standalone API deployment are documented in the [packaging guide](docs/tinadec-core-packaging.zh-CN.md).
 
 ## Why this repository exists
 
-This is the important part, and it is the point of the whole thing:
-
 - **We MIT-licensed the foundation deliberately.** You can embed TinadecCore in a commercial product, an internal platform, or another open-source project — no strings, no copyleft on the Core. (The products built *on* it have their own licenses; see the [TinadecOffice LICENSE table](https://github.com/Tinadec/TinadecOffice#license).)
-- **TinadecOffice does not keep a private Core fork.** The Office team treats this repository as upstream: every change Office makes to Core comes back here **as a pull request**, reviewed in the open. There is exactly one Core, and it's this one.
+- **One authoritative source.** Changes land in `TinadecOffice/TinadecCore/`. The standalone TinadecCore repository mirrors that tree for distribution.
 - **Your project can do the same thing.** If you build on TinadecCore, you'll eventually need to change it — a new tool authorizer, a storage backend, an orchestration rule. Fork it, make it fit, and when your change would help others, **send it back as a PR to this repository**. Core stays product-neutral and portable; the stuff that's specific to your product stays in your repo.
 - **The loop is the product.** Office feeds Core; external users feed Core; Core ships back improved frameworks for everyone. That loop is why the repo exists.
 
@@ -97,9 +99,6 @@ This is the important part, and it is the point of the whole thing:
 
 ## Thanks
 
-TinadecCore stands on other people's work, and we say so plainly:
-
-- **[Microsoft Agent Framework](https://github.com/microsoft/agent-framework)** — our normative orchestration baseline (MAF 1.18), used behind a strict internal adapter so that Core's contracts stay provider-neutral. The engineering quality of MAF made this possible; the discipline of its README is visibly borrowed here.
 - **Everyone who sends a PR** — including the ones we end up not merging. A rejected PR is still time you spent making this better.
 
 ## Community

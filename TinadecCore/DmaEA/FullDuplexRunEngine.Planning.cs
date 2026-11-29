@@ -167,7 +167,7 @@ internal sealed partial class FullDuplexRunEngine
                 plannerHead = planner.LastResponseHead;
                 plannerParseError = planner.LastParseErrorDetail;
                 RefuseSilentPlanningFallbackOnDeclaredEdges(configuration, planned);
-                checkpoint.ModelUsage = Maf18RuntimeAdapter.AddUsage(checkpoint.ModelUsage, planner.LastUsage);
+                checkpoint.ModelUsage = HarnessRuntimeAdapter.AddUsage(checkpoint.ModelUsage, planner.LastUsage);
                 var noWorkToPlan = planner.LastPlanWasParsed && planned.Length == 0 && checkpoint.PlanRevision == 0;
                 var materialized = noWorkToPlan
                     ? new List<DurableTaskNode>()

@@ -335,7 +335,7 @@ public sealed class WorkspaceSnapshotRecord
 
 /// <summary>
 /// Immutable content pointer for the session runtime projection. It intentionally
-/// has no filesystem or MAF fields; those concerns have separate durable models.
+/// has no filesystem or run-checkpoint fields; those concerns have separate durable models.
 /// </summary>
 public sealed class SessionMetadataSnapshotRecord
 {

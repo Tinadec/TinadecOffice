@@ -64,7 +64,7 @@ public sealed class MemoryModuleRegistrar : IModuleRegistrar
             Dependencies = ["abstractions", "strategies"],
             Capabilities = ["session_serialization", "chat_history", "retention_policy", "provenance"],
             Language = "C#",
-            MafPrimitives = ["memory", "session"],
+            HarnessPrimitives = ["memory", "session"],
             RegistrationStatus = ModuleRegistrationStatus.Registered
         });
     }

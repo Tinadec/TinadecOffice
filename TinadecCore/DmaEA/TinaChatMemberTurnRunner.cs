@@ -81,7 +81,7 @@ public sealed class TinaChatMemberTurnRunner : ITinaChatMemberTurnRunner
             Instructions = Instructions(turn, frozen?.Agent, tools),
             ToolMode = tools.Count == 0 ? ChatToolMode.None : ChatToolMode.Auto,
             AllowMultipleToolCalls = true,
-            MaxOutputTokens = Maf18RuntimeAdapter.DefaultMaxOutputTokens,
+            MaxOutputTokens = HarnessRuntimeAdapter.DefaultMaxOutputTokens,
             Tools = tools.Count == 0 ? null : tools.Select(tool => (AITool)AIFunctionFactory.CreateDeclaration(tool.Id, tool.Description, tool.InputSchema, null)).ToList()
         };
         var messages = new List<ChatMessage> { new(ChatRole.User, turn.Briefing) };

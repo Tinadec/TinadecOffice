@@ -6,7 +6,7 @@
 > TinaChat 增量更新：2026-09-18；用户确认作为 `TinadecCore/TinaChat` 内部模块，后端首批已实现并通过下述验证，尚未发布。
 > 存储与配置增量更新：2026-10-09；用户根、独立项目作用域、权威 TOML、维护动作与可信宿主边界见 §21。属于当前工作树升级，验证层级与发布状态分别记录。
 > 适用范围：TinadecCore、DmaEA，以及 TinadecOffice 四产品之间的契约边界
-> 事实基线：截至 2026-08-22，当前工作树统一以 MAF `1.18.0` 为规范基线；实现状态仍须按本文标记区分，未提交工作树不等同于已发布能力。TinadecOffice 尚未发布首个正式版，公开 API 固定为 `/api/v1`。
+> 事实基线：运行基线为独立 .NET 11 Tinadec Harness；实现状态仍须按本文标记区分，未提交工作树不等同于已发布能力。TinadecOffice 尚未发布首个正式版，公开 API 固定为 `/api/v1`。
 
 本文是 TinadecCore 的权威产品定义。它回答四个问题：TinadecCore 是什么、DmaEA 为什么存在、智能体如何被配置与治理、TinadecCore 如何与 TinadecTool、TinadecGateway、TinadecApp 独立协作。
 
@@ -35,7 +35,7 @@ TinadecOffice 尚未发布首个正式版，且产品生命周期内不承诺历
 
 **TinadecCore 是一个基于 Microsoft Agent Framework、可独立部署或嵌入的智能体治理与协作运行时；它通过 DmaEA 把不同模型、提示词、工具和权限组织成可配置、可恢复、可审计、可演化的双层智能体系统。**
 
-TinadecCore 不是聊天 UI、API 转发层或工具集合，也不是对 MAF 的简单封装。MAF 提供智能体和工作流执行原语，TinadecCore 负责产品级的状态权威、双层治理、权限、版本、审计、恢复和演化。
+TinadecCore 不是聊天 UI、API 转发层或工具集合。独立 Tinadec Harness 实现智能体执行和工作流，Core 负责产品级的状态权威、双层治理、权限、版本、审计、恢复和演化。
 
 ### 1.2 核心价值
 
@@ -52,15 +52,15 @@ TinadecCore 不是聊天 UI、API 转发层或工具集合，也不是对 MAF �
 | PD-01 | `DmaEA` 正式展开为 **Dual-layer multi-agent Evolution Architecture**，中文名为“**双层多智能体演化架构**”。 |
 | PD-02 | 两个正式层级为治理层 `operation` 与执行层 `execution`；“运营层”“运维层”和 `planning` 只作为历史称呼，不是公开层级或迁移契约。机器值保持 `operation`。 |
 | PD-03 | 会议智能体是唯一面向用户形成正式答复的智能体；其它智能体只产出事件、证据、建议或治理决定。 |
-| PD-04 | TinadecCore 是状态、策略和审计权威；MAF 的 session、workflow state 和 checkpoint 是可替换的执行细节。 |
+| PD-04 | TinadecCore 是状态、策略和审计权威，持久化会话、工作流状态与检查点。 |
 | PD-05 | 权限授予、具体动作审批、结果质量监督是三个不同状态机，不能由一个模型判断替代。 |
 | PD-06 | 监督或审批智能体只能在用户预先委托的授权包络内批准；任何智能体都不能自我授权或扩大上级权限。 |
 | PD-07 | 配置发布后不可变；每个 run 冻结配置版本、模型选择、工具清单和策略哈希。 |
 | PD-08 | 演化默认只生成候选；候选在评测、审批、发布前不得进入正式运行或跨会话检索。 |
-| PD-09 | 工作区快照与 MAF checkpoint 是不同概念；“可回退”只覆盖已声明的本地资源，外部副作用必须使用补偿机制。 |
+| PD-09 | 工作区快照与 run checkpoint 是不同概念；“可回退”只覆盖已声明的本地资源，外部副作用必须使用补偿机制。 |
 | PD-10 | TinadecCore、TinadecTool、TinadecGateway、TinadecApp 可分别部署和替换，通过当前公开契约协作，不形成编译期捆绑；所有 HTTP 接口始终固定为 `/api/v1`，破坏性调整直接更新 `/api/v1`。 |
-| PD-11 | MAF `1.18.x` 只通过 DmaEA 内部适配器接入；Core 始终是审批、权限、检查点、工具执行记录和恢复判定的权威。 |
-| PD-12 | 运行面组件分为“自建权”与“MAF 可替换”两档（§5.5）：外部世界一致性、带身份的治理决策、预算账本与演化闭环自动化保留自建权；checkpoint 机械层、编排调度、压缩内核、审批内容协议、协议端点与评分器标记为 MAF 可替换。替换须经 DmaEA 内部适配器与兼容测试门禁，不得影响公开契约；Phase 2 收口前不做主动迁移。 |
+| PD-11 | 治理回合直接调用 MEAI `IChatClient`。工具只能声明，审批、权限、检查点、派发与恢复由 Core 持有。 |
+| PD-12 | 模型协议、SDK 与宿主可替换；预算、治理与可恢复性由独立 Harness 定义（§5.5）。 |
 
 ## 2. 产品定位
 
@@ -160,7 +160,7 @@ Gateway 保留两组用途明确的当前 v1 工具传输入口：
 
 1. **嵌入式包**：`TinadecCore.Runtime` 与稳定的 `Contracts`/`Abstractions` NuGet 包，供 .NET 宿主按模块组合。
 2. **独立服务**：`TinadecCore.Api` 可执行程序或容器，提供 OpenAPI、SSE 和管理接口。
-3. **客户端 SDK**：由 OpenAPI 生成的 TypeScript/.NET SDK，不泄漏 MAF 类型。
+3. **客户端 SDK**：由 OpenAPI 生成的 TypeScript/.NET SDK，不泄漏模型 SDK 类型。
 4. **开发工具**：用于配置校验、迁移、导入导出和当前契约检查的 `tinadec-core` CLI。
 
 当前 `Contracts`、`Abstractions` 和 `Runtime` 已显式启用 `IsPackable=true`，Runtime 所需的内部实现模块也作为非稳定依赖包参与还原；这只是可验证的打包边界，尚未等同于发布到 NuGet 源。API 可通过 `dotnet publish` 生成独立服务目录，Client SDK、CLI 和容器镜像仍是后续交付。具体命令与边界见 [TinadecCore 打包与独立部署](tinadec-core-packaging.zh-CN.md)。
@@ -197,7 +197,7 @@ flowchart TB
     end
 
     subgraph Adapters[适配面]
-        MAF[Microsoft Agent Framework]
+        HARNESS[Tinadec Harness]
         MODEL[Model Providers]
         TOOL[Tool Providers]
         STORE[SQLite / PostgreSQL / Content Store]
@@ -210,44 +210,24 @@ flowchart TB
     COORD <--> EX
     OP <--> State
     EX <--> State
-    OP --> MAF
-    EX --> MAF
-    MAF --> MODEL
+    OP --> HARNESS
+    EX --> HARNESS
+    HARNESS --> MODEL
     EX --> TOOL
     State --> STORE
 ```
 
 治理层和执行层是仅有的两个智能体决策层。控制面、状态面和适配面是共享基础设施，不构成第三层智能体。
 
-### 5.2 MAF 与 DmaEA 的责任划分
+### 5.2 Harness 与协议层的职责
 
-| 能力 | 优先复用 MAF | TinadecCore 负责 | 当前状态 |
-| --- | --- | --- | --- |
-| 智能体执行 | `ChatClientAgent`、`AIAgent` | Agent Definition、模型策略、版本和租户隔离 | MAF 1.18 Agent adapter 已收口；公开契约仍不暴露 MAF 类型 |
-| 工作流 | 顺序、并发、移交、群聊、Magentic、任意图 workflow | 双层拓扑、任务谱系、运行策略和产品状态机 | Core 自建持久引擎已实现；MAF Workflow 尚未进入热路径 |
-| 会话状态 | `AgentSession`、`StateBag` | 持久会话、消息、run、task 和一致性 | Core 持久会话已实现；MAF session 不作为状态权威 |
-| 上下文压缩 | 滑窗、截断、工具结果压缩、摘要策略 | 来源、版本、验证、回滚和注入防护 | worker 的 MAF 1.18 原子压缩 adapter 已接入；治理层压缩角色尚未调度 |
-| 工具审批 | approval request/response 与人工介入原语 | RBAC/ABAC、授权租约、委托范围、审批升级和审计 | Core 单次动作审批已实现；MAF `ToolApprovalAgent` 未使用，动态授权未接入 |
-| 检查点 | workflow message/executor state checkpoint | 运行恢复、配置冻结、工作区快照和副作用补偿 | Core run checkpoint 已实现；MAF Workflow checkpoint 未接入 |
-| 可观测性 | Agent/Workflow OpenTelemetry | 事件账本、治理决定、成本和质量指标 | MAF 1.18 Agent 包装已接入且默认非敏感；宿主导出与产品指标尚未闭环 |
+DmaEA 拥有治理和执行回合，Models 提供 MEAI `IChatClient` 和协议客户端。Harness 直接发送用户消息及图片，不安装自动工具调用管线。声明式工具由模型选择，授权和实际派发始终回到 Core。
 
-所有 MAF 类型必须停留在 **DmaEA 内部适配器**，不得进入其它 Core 模块的领域契约、公开 HTTP DTO、持久事件 envelope、数据库 schema 或稳定 SDK。这样才能独立升级 MAF，并允许将个别执行路径替换为其它运行时。
+### 5.3 版本、预算与遥测
 
-### 5.3 MAF 版本策略
-
-- 当前工作树统一锁定 MAF `1.18.0` 包族，并通过 `Maf18RuntimeAdapter` 收口版本特定行为；后续只接受经适配器兼容测试确认的 `1.18.x`。
-- 生效版本必须来自实际加载程序集和适配器兼容检查，不得在 manifest、DTO、端点和测试中分别硬编码。
-- 本地 `agent-framework` 主线只作为源码参考；可用能力以 TinadecCore 锁定包、适配层和兼容测试为准。
-- 每次升级必须通过编译、架构、checkpoint 恢复、人工介入、工具循环上限和 OpenTelemetry 契约测试。
-- 实验性上下文压缩和 RC 声明式配置只能位于 Tinadec 适配器之后，不得成为公共配置格式。
-- Core 自身必须维持模型轮次、工具调用、工具轮次、token、时间、成本、副作用次数和递归深度硬预算。这些预算属于 Tinadec 产品策略，必须独立版本化，不得从 MAF 默认常量推导。
-- MAF 自动审批轮次只可作为 Core `max_tool_rounds` 的安全上限，不能授予权限、替代 Action Approval 或绕过持久 Tool Dispatcher。两者计数语义不同，Core 仍须独立记录工具轮次和审批状态。Core 的 `max_tool_rounds <= 0` 表示不启用 round gate；只有正值才受安全上限约束，`max_tool_calls` 继续作为独立的绝对调用保险丝。
-- 若接入 MAF Workflow checkpoint，应将其 JSON 作为 Core `RunCheckpoint` 引用的不透明 sidecar；Core 继续拥有 tenant scope、CAS、事件水位、审批、租约和副作用 receipt。
-- Workflow 恢复必须冻结稳定且唯一的 agent `Id`/`Name` 与拓扑。MAF executor identity 由规范化的 `Name_Id` 构成，身份或拓扑漂移应使恢复失败关闭。
-- MAF HITL 使用非阻塞 pending-request 路径：先持久化 external request 与 checkpoint，再释放请求线程；恢复时由 Core 校验 tenant、授权、过期、请求哈希和一次性消费。
-- MAF compaction 只用于单次模型调用整形；Core 的来源可追溯 context 仍是权威。共享 session 的每个 agent 必须使用独立 state key，function call 与对应 result 必须作为不可拆分的原子工具组。
-- MAF/provider usage 必须在适配器内归一化为 Tinadec 自有、provider-neutral 的 token/成本计量；不得把 `UsageDetails` 或 provider 私有对象写入 checkpoint、事件或公共 DTO。
-- Agent 与 Workflow telemetry 必须显式 `EnableSensitiveData=false`，只发送非敏感结构、Core correlation id、归一化 usage 和内容引用；Prompt、用户内容、工具参数/结果、凭据与秘密不得进入默认 trace，序列化失败不得改变 run 结果。
+- 引擎标识为 Tinadec Harness 0.1.0，基于 .NET 11；NuGet 预览版本独立于公开 API 版本。所有 Core 程序集和类型都不得依赖 Microsoft Agent Framework。
+- 工具轮数、调用数和 token 预算由 Core 设定；计量归一化为 `ModelUsage`，并行 worker 只合并新增用量。审批和检查点是持久事实，不取决于模型协议。
+- Worker 保留首位目标，并按完整调用、对应结果和工具图片裁剪历史。治理 span 只记录 `agent.id` 与 `agent.name`；不导出正文、参数或结果。
 
 ### 5.4 模块实施映射
 
@@ -257,7 +237,7 @@ MVP 继续采用模块化单体，不为了“智能体很多”提前拆微服�
 | --- | --- | --- |
 | DmaEA run、任务和 agent instance | `DmaEA` + `Lifecycle` | DmaEA 只做双层编排；Lifecycle 统一状态转换、lease、checkpoint 和事件 |
 | Agent/Mode/Prompt 控制面 | `AgentConfiguration` + API endpoints | 下沉到 domain service，API 只做协议映射；增加 PolicyBundle 引用 |
-| 模型接入 | `Models` + DmaEA chat factory | 保持 `IChatClient`/MAF adapter；增加能力目录、评测分和合规约束 |
+| 模型接入 | `Models` + DmaEA chat factory | 保持 MEAI `IChatClient`；增加能力目录、评测分和合规约束 |
 | 上下文与记忆 | `Context`、`Memory`、`VectorStore` | 区分短期 context、候选记忆、正式记忆和检索版本 |
 | 权限治理 | `Lifecycle`/工具审批的现有片段 | 新增独立 Governance 模块或边界，承载 PDP、grant、delegation、lease 和 decision |
 | 工具接入 | `TinadecCore.Tools` + `TinadecToolsProcessManager` | 抽象 Tool Provider transport；本地进程只是一个 adapter |
@@ -267,38 +247,9 @@ MVP 继续采用模块化单体，不为了“智能体很多”提前拆微服�
 
 跨模块协作只通过窄接口、领域命令和追加事件完成。数据库可保持同一 SQLite/PostgreSQL 实例，但表所有权、迁移和写入口必须唯一。
 
-### 5.5 自建权与 MAF 可替换边界
+### 5.5 所有权边界
 
-MAF 已经把大量运行时机械做成可直接引用的零件。为避免在框架已提供的原语上重复投入（沉没成本），也避免把 Core 的差异化能力误交给框架，所有运行面组件按下表分为两档。本表是决策约束：新增自建代码前必须先对照本表；“MAF 可替换”档的自建实现不得继续加深与其它模块的耦合，必须保持可整体换出。
-
-#### 自建权（Core 长期拥有，不因 MAF 演进而放弃）
-
-| 能力 | 保留理由 |
-| --- | --- |
-| 外部世界一致性：工作区快照、Git 变更治理、副作用补偿与不可逆标记 | MAF checkpoint 只覆盖框架内状态，不覆盖文件系统/VCS/外部 API 副作用（PD-09） |
-| 带身份的治理决策：租户作用域、RBAC/ABAC、PolicyBundle 多层求交、委托包络、审批人路由、多级审批台账与合规导出 | MAF 审批规则是会话级、无身份维度；治理台账是产品差异化价值（PD-05/PD-06） |
-| 预算账本：跨 run 的 token/成本/轮次/副作用硬预算 | MAF 只有局部上限常量；预算属 Tinadec 产品策略，独立版本化（§5.3） |
-| 任务图持久层、产品状态机与追加事件账本 | LangGraph/Dify 同样把它留给宿主；这是 Core 状态权威的本体（PD-04） |
-| 演化闭环自动化：eval 集、回归比较、canary、晋升/撤销流水线 | 打分内核可换用 MAF Evaluation 包，但门禁与闭环编排归 Core（PD-08） |
-| Tool Provider 传输抽象与 manifest 冻结契约 | 南向接口独立性（§14.2）；本地进程只是 adapter |
-
-#### MAF 可替换（当前自建，允许未来整体换为 MAF 原语）
-
-| 当前自建实现 | MAF 对应物 | 替换条件 |
-| --- | --- | --- |
-| 持久运行引擎的 checkpoint 存取/replay 机械层 | Workflow checkpoint、Parent 链、time-travel | 契约测试证明幂等键、副作用 receipt、事件水位等恢复语义等价 |
-| 单次编排调度（顺序/并发/移交/群聊/Magentic 式协作） | 五种 Orchestration Builder | 双层拓扑与角色激活仍由确定性 Trigger Engine 决定 |
-| 上下文压缩内核 | CompactionProvider 家族（ContextWindow/ToolResult/Pipeline） | 自研策略只以 CompactionStrategy 插件形式存在 |
-| 审批内容协议与防伪造校验 | ApprovalRequiredAIFunction、ApprovalResponseBindingChatClient、ToolApprovalAgent | 台账、身份与委托包络判断仍归 Governance 模块 |
-| 协议端点（OpenAI 兼容/A2A/MCP 发布） | Hosting.OpenAI、Hosting.A2A、hosting-mcp | snake_case 公开契约与 ProblemDetails 语义不受影响 |
-| 演化评分内核 | Evaluation 包（RubricScore、ExpectedToolCall） | eval 集、基线比较与发布门禁仍归 Core |
-
-#### 边界纪律
-
-1. 两档之间没有灰色地带；拿不准时按“自建权”处理并在设计评审中说明。
-2. “MAF 可替换”档的自建实现禁止向其它模块暴露内部类型，必须与 MAF 类型遵守同一隔离纪律（见 §5.2 末段），使未来替换只动 DmaEA 适配器内部。
-3. 替换决策必须走 §5.3 的升级流程：编译、架构、checkpoint 恢复、HITL、工具循环上限与遥测契约测试全部通过后才允许切换。
-4. Phase 2（权限自治闭环）收口之前不做主动迁移；本节先冻结边界，防止继续加深“可替换”档实现的耦合成本。
+Core 拥有权限和审批、任务图与事件账本、预算、恢复和副作用补偿。模型提供方和协议实现可以替换，但不成为这些事实的权威；不得将其 SDK 类型写入检查点、事件、HTTP DTO 或稳定 SDK。工作区快照覆盖声明的本地资源，不撤销外部副作用。
 
 ## 6. DmaEA：双层多智能体演化架构
 
@@ -451,7 +402,7 @@ run 创建时必须持久化以下引用和哈希：
 - tool manifest 与有效工具交集；
 - permission policy、delegation 和预算版本；
 - context revision、memory view 和 workspace snapshot 基线；
-- Core/MAF 运行时适配版本（当前为 MAF `1.18.0`）。
+- Tinadec Harness 引擎版本（当前 `0.1.0`）。
 
 ### 8.3 全双工语义
 
@@ -531,7 +482,7 @@ spec:
     emits: [worker.progress, worker.completed, worker.failed]
 ```
 
-这是 Tinadec 自有契约，不能直接替换为 MAF 声明式 schema。运行时适配器负责将发布版本转换为相应 MAF agent/workflow。
+这是 Tinadec 自有契约。运行时按已发布版本冻结身份、工具与拓扑，不写入提供方私有类型。
 
 `capability`、`tool` 和 `resource_scope` 必须分开：capability 表示“允许承担哪类职责”，tool 表示“可调用哪个具体实现”，resource scope 表示“可作用于什么对象”。拥有 `tool.file` 能力不自动获得 `write_file`，获得 `write_file` 也不自动获得整个工作区的写权限。
 
@@ -720,10 +671,10 @@ flowchart TD
 | 类型 | 内容 | 当前状态 |
 | --- | --- | --- |
 | 对话 checkpoint | 消息水位、摘要、`context_revision`、未解决交互 | 部分实现 |
-| Run checkpoint | 工作流进度、任务图、agent 实例、待处理请求、租约、MAF 状态引用和事件 cursor | 已实现主要部分 |
+| Run checkpoint | 工作流进度、任务图、agent 实例、待处理请求、租约、事件 cursor | 已实现主要部分 |
 | 工作区快照 | 文件清单、内容引用、Git 检测、冲突检查和恢复结果 | 工作树已实现主要部分 |
 
-run 冻结的 Agent/Mode/Prompt/Policy/Model/Tool 哈希是不可变配置绑定，不是第四种可回退状态。`RestorePoint` 可以关联上述三类对象，但恢复时必须明确选择恢复哪些维度。MAF checkpoint 不能恢复被覆盖的文件，也不能撤销已经发送的邮件或数据库写入。
+run 冻结的 Agent/Mode/Prompt/Policy/Model/Tool 哈希是不可变配置绑定，不是第四种可回退状态。`RestorePoint` 可以关联上述三类对象，但恢复时必须明确选择恢复哪些维度。run checkpoint 不能恢复被覆盖的文件，也不能撤销已经发送的邮件或数据库写入。
 
 ### 12.2 Snapshot Service
 
@@ -804,7 +755,7 @@ stateDiagram-v2
 
 ### 14.2 南向接口
 
-- **Model Provider**：基于 `IChatClient`/MAF adapter，公开能力与健康度，不暴露密钥。
+- **Model Provider**：基于 MEAI `IChatClient`，公开能力与健康度，不暴露密钥。
 - **Tool Provider**：manifest、schema、风险、prepare/execute/cancel/recover，不绑定 TinadecTools 进程实现。
 - **Storage Provider**：SQLite 本地默认、PostgreSQL 协作部署、不可变 ContentStore 和 VectorStore。
 - **Snapshot Provider**：capture、diff、restore plan、restore、retention。
@@ -871,13 +822,13 @@ stateDiagram-v2
 
 ## 16. 当前实现盘点（2026-08-22 快照，部分行已过时）
 
-本盘点以 2026-08-22 的 MAF `1.18.0` 工作树为准；“已实现”表示代码和测试已存在，不等于已发布的独立产品能力。
+本盘点记录 2026-08-22 的实现情况；运行时边界以 §5 为准；“已实现”表示代码和测试已存在，不等于已发布的独立产品能力。
 
 > **注意**：本节是 2026-08-22 的历史快照，2026-08-29 之后的运营层触发链、M5–M8 泳道/审批收口与 Pack 0.2.x 均未回写。与本文其它章节或 `AGENTS.md` 的 M 段记录冲突时，以代码和 M 段记录为准；下表中已核实的错误行已就地更正。
 
 | 能力 | 状态 | 当前事实 | 主要缺口 |
 | --- | --- | --- | --- |
-| .NET/MAF 模块化 Core | 已实现 | .NET 10、MAF 1.18；MAF 特定行为收口于 DmaEA 内部适配器 | 继续保持公开契约和持久状态不泄漏 MAF 类型 |
+| 模块化 Core | 已实现 | .NET 11、独立 Tinadec Harness | 公开契约与持久状态不依赖模型 SDK。 |
 | 持久化全双工 run | 已实现 | task planning、动态 worker、meeting 汇总、监督、暂停/恢复/取消、checkpoint 恢复；队列超限交互已持久化为 `RunDirectiveRecord` 并追加 `run.queued` 事件（`InteractionsEndpoints.cs:187-226`） | 完整恢复 UX 与外部副作用补偿 |
 | 正式智能体配置 | 已实现 | `AgentConfigurationDbContext` 的 19 张表、draft/revision、不可变版本、mode/prompt 发布 API；`AgentConfigurationService` 为真实实现（123 行） | 验证逻辑仍较集中在 endpoint 层 |
 | Bundled Agent Pack | 已实现首版 | App-owned manifest 经预览和用户确认安装；Core 持有 workspace-scoped 版本、来源、托管绑定和默认值采用状态 | 数字签名、市场分发、rollback/uninstall 和跨组织信任库 |
@@ -905,7 +856,7 @@ stateDiagram-v2
 - 以作用域内模块 TOML 为可编辑配置的事实源，关系库保存可重建配置投影与运行业务状态；已发布版本和 run 冻结快照保持不可变。内置 runtime TOML 只提供通用初始基线，DevSeed 只保留通用开发启动资源。
 - 继续以 TinadecOffice 自带的 `OfficeAgentPack` 维护 Office 专业 roster；Core 不回引 Office 角色或 manifest 内容。
 - 将 AgentConfiguration 业务逻辑从 API endpoint 下沉到 service/domain 层。
-- 修正 Core/根解决方案项目清单、README、MAF 版本和过期文档。
+- 修正 Core/根解决方案项目清单、README、引擎版本和过期文档。
 - 持久化 interaction queue，并移除硬编码的 space/agent/default 准入参数。
 
 验收：同一 session/mode 在重启前后解析出相同 topology/config hash；无 `planning` 层级新写入；文档和 manifest 报告一致项目与版本。
@@ -973,12 +924,12 @@ stateDiagram-v2
 
 参考项目用于验证机制，不决定 TinadecCore 的产品边界：
 
-- 从 MAF 1.18 复用 agent/workflow/session/checkpoint/approval/compaction/telemetry 原语，不复制其公共 schema；审批、权限、检查点和工具副作用仍由 Core 判定并持久化。
+- 直接使用 MEAI 的协议类型；审批、权限、检查点和副作用由 Core 判定并持久化。
 - 从 LangGraph 学习持久图状态、interrupt/resume 和时间旅行语义，但保持 Core 为状态权威。
 - 从 LangChain 学习模型、工具、middleware 和上下文组合的可替换边界。
 - 从 Dify 学习可视化配置、发布版本、工具/模型 provider 和运行观测，但避免将应用 DSL 变成 Core 内核。
 - 从 OpenCode、T3 Code 学习 server-first、权限体验、事件流、worktree 和任务界面，但不让 CLI/UI 成为状态源。
-- 从 lindexi-agent 学习 .NET/MAF 的组合与宿主方式，以及有序事件、checkpoint 和工具调用配对保护。
+- 从 lindexi-agent 学习 .NET 的组合与宿主方式，以及有序事件、checkpoint 和工具调用配对保护。
 - 从 Traycer 学习协议/持久化独立版本、cursor 恢复和角色/权限分离。
 - 从 PlanWeave 学习把任务 DAG、claim、review gate 和反馈回路建模为一等产物。
 - 从 Grok Build 学习 Agent/persona 解耦、子 Agent I/O 契约、组织硬约束和 sandbox/permission 双层防护。
@@ -1001,7 +952,7 @@ TinadecCore 首个正式版至少需要满足：
 6. 工作区快照的覆盖范围和不可逆动作对用户透明。
 7. 临时 agent 到正式版本必须经过 candidate/eval/review/publish/canary。
 8. SQLite 与 PostgreSQL 通过同一持久化契约测试。
-9. MAF 升级时，公开 DTO、事件和配置契约同步更新并经过当前 `/api/v1` 契约测试，不依赖旧版兼容。
+9. Harness 升级时，公开 DTO、事件和配置契约同步更新并经过当前 `/api/v1` 契约测试，不依赖旧版兼容。
 10. DmaEA 相对单 agent 基线在目标 eval 集上证明可量化收益，且成本与延迟在模式预算内。
 
 ## 20. 事实源优先级

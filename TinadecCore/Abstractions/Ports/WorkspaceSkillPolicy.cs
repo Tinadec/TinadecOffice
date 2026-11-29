@@ -12,9 +12,7 @@ namespace TinadecCore.Abstractions.Ports;
 /// a description and nothing else. The body stays on disk until the model asks for it with a file
 /// tool. An index that inlines skill bodies costs the run every skill it never used.
 ///
-/// The rules are borrowed from the Agent Skills format as MAF implements it
-/// (<c>agent-framework/dotnet/src/Microsoft.Agents.AI/Skills/File/AgentFileSkillsSource.cs</c> and
-/// <c>docs/decisions/0037-agent-skills-design.md</c>), not invented here:
+/// Tinadec uses the Agent Skills directory and frontmatter format:
 /// <list type="bullet">
 /// <item>A skill is a directory holding <see cref="SkillFileName"/>, discovered up to two directory
 /// levels below a skills root.</item>

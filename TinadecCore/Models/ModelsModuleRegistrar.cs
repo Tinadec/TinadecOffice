@@ -144,7 +144,7 @@ public sealed class ModelsModuleRegistrar : IModuleRegistrar
             Dependencies = ["abstractions", "persistence"],
             Capabilities = ["provider_management", "model_routing", "credential_references", "error_normalization", "readiness", "embedding_generation", "terminal_hosting", "harness_transports", "headless_harness_turns", "model_health"],
             Language = "C#",
-            MafPrimitives = ["agent", "chat_client"],
+            HarnessPrimitives = ["agent", "chat_client"],
             RegistrationStatus = ModuleRegistrationStatus.NotConfigured
         });
     }

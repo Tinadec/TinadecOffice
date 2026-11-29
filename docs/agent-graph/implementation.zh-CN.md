@@ -344,7 +344,7 @@ public sealed class ApprovalGateRecord
 
 ## 13. 测试策略
 
-- **引擎单测**：`TinadecCore.AgentFramework.Tests`——订阅解析、计数上限、派发闸、账本冲突判定（纯函数优先）。
+- **引擎单测**：`TinadecCore.Harness.Tests`——订阅解析、计数上限、派发闸、账本冲突判定（纯函数优先）。
 - **端到端**：`TinadecCore.Api.Tests/ToolChainEndpointTests.cs` 的 scripted 夹具（`ToolScriptedClient` 支持 `WhenWorkerTurns` 逐轮脚本），跑"委员长派计划 → 计划派执行 → 冲突 → 审查介入"的整链。
 - **注意**：对话身份在会话说出第一句话后锁定。空会话的第一条消息用哪个模式，就采用那个模式的对话身份（`ProjectSessionStore.AdoptConversationIdentityIfEmptyAsync`，2026-09-29）；已有消息的会话跨对话身份切模式会 `conversation_identity_locked_mismatch`（返回给用户的是中文说明，原文在 `diagnostic` 字段）。
 - **已知 flake**：`TinaChatTests.AcceptedHandoff…` 在基线 HEAD 就失败；`FullDuplexEndpointTests.RunTerminal_ExecutesQueuedInteraction…` 在全量并发下偶发。

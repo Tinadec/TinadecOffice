@@ -1,7 +1,7 @@
 namespace TinadecCore.Abstractions.Ports;
 
 /// <summary>
-/// Provides agent skills via MAF AgentSkillsProvider.
+/// Provides agent skills from the skill catalog.
 /// Supports file/class/inline skills and SKILL.md format.
 /// Script execution delegates to TinadecTools; all writes go through Core approval.
 /// </summary>

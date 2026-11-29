@@ -1,14 +1,14 @@
 namespace TinadecCore.Contracts.Dtos;
 
 /// <summary>
-/// Readiness response. MAF assemblies loadable = ready; unconfigured modules use warning.
+/// Engine, storage, runtime configuration and module readiness.
 /// </summary>
 public sealed class ReadinessResponseDto
 {
     public string Status { get; init; } = "ready";
-    public bool FrameworkReady { get; init; } = true;
-    public string FrameworkName { get; init; } = "Microsoft Agent Framework";
-    public string FrameworkVersion { get; init; } = "1.18.0";
+    public bool EngineReady { get; init; } = true;
+    public string EngineName { get; init; } = "Tinadec Harness";
+    public string EngineVersion { get; init; } = "0.1.0";
     public ReadinessStorageDto? Storage { get; init; }
     public ReadinessAgentRuntimeDto? AgentRuntime { get; init; }
     public IReadOnlyList<ReadinessModuleDto> Modules { get; init; } = [];

@@ -23,7 +23,7 @@ digraph TinadecCoreModules {
 
   subgraph cluster_layer_modules {
     label="modules（10 个业务模块，彼此不互相引用）"; fontsize=12; style="rounded,dashed"; color="#2f6f4f";
-    DmaEA     [label="DmaEA\nFullDuplexRunEngine 1889L\n唯一允许引用 MAF 的模块", fillcolor="#dff0e2"];
+    DmaEA     [label="DmaEA\nFullDuplexRunEngine / HarnessRuntimeAdapter", fillcolor="#dff0e2"];
     Models    [label="Models\nModelProvider\nEmbeddingProvider", fillcolor="#dff0e2"];
     Tools     [label="Tools\nToolDispatcher 719L\nTinadecToolsProcessManager", fillcolor="#dff0e2"];
     Governance[label="Governance\nGovernanceService 1651L\nPDP/grant/delegation/lease", fillcolor="#dff0e2"];
@@ -38,7 +38,7 @@ digraph TinadecCoreModules {
 
   subgraph cluster_layer_foundation {
     label="foundation（共享基础能力，不含业务语义）"; fontsize=12; style="rounded,dashed"; color="#7a5c00";
-    Contracts    [label="Contracts\n纯 DTO + EventEnvelope\n无 MAF/ASP.NET/F# 依赖", fillcolor="#fff3cd"];
+    Contracts    [label="Contracts\n纯 DTO + EventEnvelope\n无模型 SDK/ASP.NET/F# 依赖", fillcolor="#fff3cd"];
     Abstractions [label="Abstractions\n23 个端口 + ITinadecCoreBuilder\nIModuleRegistrar / ModuleDescriptor", fillcolor="#fff3cd"];
     Strategies   [label="Strategies (F#)\nStateTransition / LoopDetection\nContextBudget / PromptSelection / MemoryScoring", fillcolor="#fff3cd"];
     Persistence  [label="Persistence\nUseTinadecDatabase\nIContentStore / ISecretStore\nIProjectVectorDatabase", fillcolor="#fff3cd"];
@@ -50,7 +50,7 @@ digraph TinadecCoreModules {
 
   subgraph cluster_external {
     label="仓库外依赖（非本 solution 成员）"; fontsize=12; style="rounded,dotted"; color="#6b7280";
-    MAF      [label="Microsoft Agent Framework 1.18.0\nAbstractions / .AI / .Workflows / .OpenAI", shape=ellipse, fillcolor="#e5e7eb"];
+    MEAI     [label="Microsoft.Extensions.AI 11.0.0\nIChatClient / ChatMessage / ChatOptions", shape=ellipse, fillcolor="#e5e7eb"];
     ToolsExe [label="TinadecTools（独立 .NET 产品）\n子进程 + manifest v2", shape=ellipse, fillcolor="#e5e7eb"];
     PgSrv    [label="PostgreSQL / pgvector", shape=cylinder, fillcolor="#e5e7eb"];
     SqliteDb [label="SQLite data/tinadec.db", shape=cylinder, fillcolor="#e5e7eb"];
@@ -78,7 +78,7 @@ digraph TinadecCoreModules {
   Runtime -> MigPg [color="#1f6fb4"];
 
   # ---------- modules → foundation ----------
-  DmaEA -> Abstractions;      DmaEA -> Persistence;      DmaEA -> MAF [style=dashed, color="#8a5a00", label="仅适配器"];
+  DmaEA -> Abstractions;      DmaEA -> Persistence;      DmaEA -> MEAI [style=dashed, color="#8a5a00", label="仅适配器"];
   Models -> Abstractions;     Models -> Persistence;
   Tools -> Abstractions;
   Governance -> Abstractions; Governance -> Persistence;
@@ -112,13 +112,13 @@ digraph TinadecCoreModules {
     label="tests（4 个项目）"; fontsize=12; style="rounded,dotted"; color="#8b2e2e";
     ArchTests [label="Architecture.Tests\n11 条边界断言", fillcolor="#fbe3e3"];
     ApiTests  [label="Api.Tests\nWebApplicationFactory + 真实工具链 E2E", fillcolor="#fbe3e3"];
-    MafTests  [label="AgentFramework.Tests\nMAF smoke / F# interop / trimming", fillcolor="#fbe3e3"];
+    HarnessTests  [label="Harness.Tests\nHarness composition / F# interop / trimming", fillcolor="#fbe3e3"];
     GovTests  [label="Governance.Tests", fillcolor="#fbe3e3"];
   }
   ApiTests -> Api [style=dotted, color="#8b2e2e"];
   ApiTests -> ToolsExe [style=dotted, color="#8b2e2e", label="Exists() 条件引用"];
   GovTests -> Governance [style=dotted, color="#8b2e2e"];
-  MafTests -> Runtime [style=dotted, color="#8b2e2e"];
-  MafTests -> DmaEA [style=dotted, color="#8b2e2e"];
+  HarnessTests -> Runtime [style=dotted, color="#8b2e2e"];
+  HarnessTests -> DmaEA [style=dotted, color="#8b2e2e"];
   ArchTests -> Api [style=dotted, color="#8b2e2e", label="另引用 Contracts/Persistence/Strategies\n及 10 个业务模块，共 15 项目"];
 }

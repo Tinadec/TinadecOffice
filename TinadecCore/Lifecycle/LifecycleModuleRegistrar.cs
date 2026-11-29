@@ -40,7 +40,7 @@ public sealed class LifecycleModuleRegistrar : IModuleRegistrar
             Dependencies = ["abstractions", "strategies"],
             Capabilities = ["run_management", "task_state", "agent_state", "tool_state", "approval_state", "audit_events"],
             Language = "C#",
-            MafPrimitives = ["session", "checkpoint"],
+            HarnessPrimitives = ["session", "checkpoint"],
             RegistrationStatus = ModuleRegistrationStatus.Registered
         });
     }
@@ -49,7 +49,6 @@ public sealed class LifecycleModuleRegistrar : IModuleRegistrar
 /// <summary>
 /// In-memory lifecycle manager for skeleton state.
 /// Core owns run/task/agent/tool/approval state and audit events.
-/// MAF session/checkpoint is execution runtime state only.
 /// </summary>
 internal sealed class LifecycleManager : ILifecycleManager, IRunStreamPublicationSource
 {

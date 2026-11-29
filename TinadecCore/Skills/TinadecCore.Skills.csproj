@@ -4,7 +4,7 @@
     <TargetFramework>net11.0</TargetFramework>
     <IsPackable>true</IsPackable>
     <RootNamespace>TinadecCore.Skills</RootNamespace>
-    <Description>Skills: agent skills via MAF AgentSkillsProvider, SKILL.md, SEP-2640.</Description>
+    <Description>Skill discovery, selection and governed SKILL.md packages for Tinadec Harness.</Description>
   </PropertyGroup>
 
   <ItemGroup>

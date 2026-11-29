@@ -6,7 +6,7 @@
     <Description>TinadecCore ACP v1 stdio Agent Server host and dual-mode backend (Embedded + Remote Core attach).</Description>
     <IsPackable>true</IsPackable>
     <PackageId>TinadecCore.AcpServer</PackageId>
-    <PackageTags>tinadec;agent;acp;stdio;jsonrpc</PackageTags>
+    <PackageTags>$(PackageTags);acp;stdio;jsonrpc</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
   </PropertyGroup>
 

@@ -73,7 +73,7 @@ internal sealed partial class FullDuplexRunEngine
                 var supervisor = new SupervisionAgent(CreateModelFactory(configuration, checkpoint, supervisorDefinition,
                     supervisorInstance.Id, supervisorInstance.ParentInstanceId, AnswerStreaming.None), _logger);
                 verdict = await supervisor.ReviewAsync(checkpoint.UserGoal, plans, results, checkpoint.SupervisionRound, assembly.Instructions, cancellationToken, evidenceRefsRequired).ConfigureAwait(false);
-                checkpoint.ModelUsage = Maf18RuntimeAdapter.AddUsage(checkpoint.ModelUsage, supervisor.LastUsage);
+                checkpoint.ModelUsage = HarnessRuntimeAdapter.AddUsage(checkpoint.ModelUsage, supervisor.LastUsage);
             }
         }
         else
@@ -525,7 +525,7 @@ internal sealed partial class FullDuplexRunEngine
                     cancellationToken).ConfigureAwait(false);
                 replanParseError = planner.LastParseErrorDetail;
                 RefuseSilentPlanningFallbackOnDeclaredEdges(configuration, planned);
-                checkpoint.ModelUsage = Maf18RuntimeAdapter.AddUsage(checkpoint.ModelUsage, planner.LastUsage);
+                checkpoint.ModelUsage = HarnessRuntimeAdapter.AddUsage(checkpoint.ModelUsage, planner.LastUsage);
                 checkpoint.Tasks = MergeReplannedGraph(checkpoint.Tasks,
                     ValidateAndMaterializeGraph(planned, configuration.Spawn.MaxAgentsPerRun, PlannerDispatchRosterOf(configuration)));
                 foreach (var node in checkpoint.Tasks.Where(node => reviseKeys.Contains(node.TaskKey)))
@@ -748,17 +748,16 @@ internal sealed partial class FullDuplexRunEngine
             + ") while another run may be active. Respond directly and honestly in the user's language: acknowledge the message, state its impact on the active task, and keep it short. Do not claim tools ran.";
         var prompt = $"Interaction kind: {checkpoint.InteractionKind}\nUser message:\n{checkpoint.UserGoal}\n\n{targetSummary}";
         var attachmentImages = await BuildAttachmentImageInputAsync(checkpoint, resolution, cancellationToken).ConfigureAwait(false);
-        var turn = await Maf18RuntimeAdapter.RunGovernanceTurnAsync(
+        var turn = await HarnessRuntimeAdapter.RunGovernanceTurnAsync(
             await factory.CreateAsync(resolution, cancellationToken).ConfigureAwait(false),
             "operation.meeting",
             "meeting",
-            "Produces the only formal user-facing response from governed evidence.",
             new ChatOptions { Instructions = instructions },
             prompt + attachmentImages.PromptSuffix,
             cancellationToken,
             attachmentImages.Parts).ConfigureAwait(false);
         await MarkAttachmentsDeliveredAsync(checkpoint, attachmentImages, cancellationToken).ConfigureAwait(false);
-        checkpoint.ModelUsage = Maf18RuntimeAdapter.AddUsage(checkpoint.ModelUsage, turn.Usage);
+        checkpoint.ModelUsage = HarnessRuntimeAdapter.AddUsage(checkpoint.ModelUsage, turn.Usage);
         if (!turn.HasAnswer) throw new InvalidOperationException("Meeting agent returned no output.");
         return turn.AnswerText;
     }
@@ -1107,7 +1106,7 @@ internal sealed partial class FullDuplexRunEngine
             checkpoint.TurnId,
             "done",
             checkpoint.AssistantMessageId,
-            UsageJson: Maf18RuntimeAdapter.SerializeUsage(checkpoint.ModelUsage),
+            UsageJson: HarnessRuntimeAdapter.SerializeUsage(checkpoint.ModelUsage),
             FinishReason: "completed",
             IdempotencyKey: $"run:{run.RunId}:turn:{checkpoint.TurnId}:done"), cancellationToken).ConfigureAwait(false);
         await _lifecycle.CompleteRunAsync(run.RunId, cancellationToken).ConfigureAwait(false);
@@ -1172,17 +1171,16 @@ internal sealed partial class FullDuplexRunEngine
         var prompt = $"Current user goal:\n{checkpoint.UserGoal}\n\nExecution evidence:\n{evidence}"
             + (findings is null ? string.Empty : $"\n\nSettled exploration findings:\n{findings}");
         var attachmentImages = await BuildAttachmentImageInputAsync(checkpoint, resolution, cancellationToken).ConfigureAwait(false);
-        var turn = await Maf18RuntimeAdapter.RunGovernanceTurnAsync(
+        var turn = await HarnessRuntimeAdapter.RunGovernanceTurnAsync(
             await factory.CreateAsync(resolution, cancellationToken).ConfigureAwait(false),
             "operation.meeting",
             "meeting",
-            "Produces the only formal user-facing response from governed evidence.",
             new ChatOptions { Instructions = instructions },
             prompt + attachmentImages.PromptSuffix,
             cancellationToken,
             attachmentImages.Parts).ConfigureAwait(false);
         await MarkAttachmentsDeliveredAsync(checkpoint, attachmentImages, cancellationToken).ConfigureAwait(false);
-        checkpoint.ModelUsage = Maf18RuntimeAdapter.AddUsage(checkpoint.ModelUsage, turn.Usage);
+        checkpoint.ModelUsage = HarnessRuntimeAdapter.AddUsage(checkpoint.ModelUsage, turn.Usage);
         if (!turn.HasAnswer)
         {
             throw new MeetingResponseUnavailableException("empty_model_response", "Meeting agent returned no output.");
@@ -1851,15 +1849,14 @@ internal sealed partial class FullDuplexRunEngine
             + "\n\nYou are the context compression agent. Compress the session context into a structured summary with these sections: 当前目标 / 关键约束 / 已完成事项 / 待处理事项 / 重要结论 / 风险点. Preserve the current goal and constraints exactly, keep approval conclusions, and never invent new facts.";
         var coveredThrough = HistoryLastSequence(context);
         var prompt = $"Current user goal:\n{checkpoint.UserGoal}\n\nSession context evidence:\n{evidence}";
-        var turn = await Maf18RuntimeAdapter.RunGovernanceTurnAsync(
+        var turn = await HarnessRuntimeAdapter.RunGovernanceTurnAsync(
             await factory.CreateAsync(resolution, cancellationToken).ConfigureAwait(false),
             $"operation.{match.Agent.Id}",
             match.Agent.Id,
-            "Compresses session context without altering constraints.",
             new ChatOptions { Instructions = instructions },
             prompt,
             cancellationToken).ConfigureAwait(false);
-        checkpoint.ModelUsage = Maf18RuntimeAdapter.AddUsage(checkpoint.ModelUsage, turn.Usage);
+        checkpoint.ModelUsage = HarnessRuntimeAdapter.AddUsage(checkpoint.ModelUsage, turn.Usage);
         if (!turn.HasAnswer)
         {
             await AppendEventAsync(runId, "context.compaction.skipped", "Compression skipped: model returned no summary.", new
@@ -1934,11 +1931,10 @@ internal sealed partial class FullDuplexRunEngine
         var coveredThrough = HistoryLastSequence(pack);
         var prompt = $"Current user goal:\n{goal}\n\nSession context evidence:\n{evidence}";
 
-        var turn = await Maf18RuntimeAdapter.RunGovernanceTurnAsync(
+        var turn = await HarnessRuntimeAdapter.RunGovernanceTurnAsync(
             await factory.CreateAsync(resolution, CancellationToken.None).ConfigureAwait(false),
             $"operation.{compressor.Id}",
             compressor.Id,
-            "Background structural context compaction.",
             new ChatOptions { Instructions = instructions },
             prompt,
             CancellationToken.None).ConfigureAwait(false);
@@ -2005,15 +2001,14 @@ internal sealed partial class FullDuplexRunEngine
         var instructions = assembly.Instructions
             + "\n\nYou are the capability advisor. Recommend execution capabilities for the current task graph. Respond with strict JSON only: {\"recommendations\":[{\"skill\":\"...\",\"reason\":\"...\",\"confidence\":\"high|medium|low\"}]}. Advise only; never execute, approve, or address the user.";
         var prompt = $"Current user goal:\n{checkpoint.UserGoal}\n\nTask graph:\n{taskSummary}\n\nSession context evidence:\n{evidence}";
-        var turn = await Maf18RuntimeAdapter.RunGovernanceTurnAsync(
+        var turn = await HarnessRuntimeAdapter.RunGovernanceTurnAsync(
             await factory.CreateAsync(resolution, cancellationToken).ConfigureAwait(false),
             $"operation.{match.Agent.Id}",
             match.Agent.Id,
-            "Advises the planner on capable execution specialists without deciding.",
             new ChatOptions { Instructions = instructions },
             prompt,
             cancellationToken).ConfigureAwait(false);
-        checkpoint.ModelUsage = Maf18RuntimeAdapter.AddUsage(checkpoint.ModelUsage, turn.Usage);
+        checkpoint.ModelUsage = HarnessRuntimeAdapter.AddUsage(checkpoint.ModelUsage, turn.Usage);
 
         var recommendations = ParseRecommendations(turn.RawText);
         if (recommendations.Count == 0)
@@ -2169,15 +2164,14 @@ internal sealed partial class FullDuplexRunEngine
             + "\"agent_candidates\":[{\"name\":\"...\",\"layer\":\"execution\",\"agent_type\":\"task_executor\",\"confidence\":0.7,\"proposal\":{\"slug\":\"...\",\"display_name\":\"...\",\"layer\":\"execution\",\"role\":\"task_executor\",\"system_prompt\":\"...\",\"description\":\"...\",\"capabilities\":[]}}]}. "
             + "Only propose items backed by concrete evidence from this run; an empty object means nothing was worth keeping.";
         var prompt = $"Current user goal:\n{checkpoint.UserGoal}\n\nExecution evidence:\n{evidence}\n\nSupervision decision: {checkpoint.SupervisionDecision ?? "none"}\n\nContext & Trajectory Evidence:\n{contextTrajectoryEvidence}\n\nSession context evidence:\n{string.Join("\n", context.Evidence.Select(item => $"[{item.Source}] {item.Content}"))}";
-        var turn = await Maf18RuntimeAdapter.RunGovernanceTurnAsync(
+        var turn = await HarnessRuntimeAdapter.RunGovernanceTurnAsync(
             await factory.CreateAsync(resolution, cancellationToken).ConfigureAwait(false),
             $"operation.{match.Agent.Id}",
             match.Agent.Id,
-            "Curates reusable experience from finished runs.",
             new ChatOptions { Instructions = instructions },
             prompt,
             cancellationToken).ConfigureAwait(false);
-        checkpoint.ModelUsage = Maf18RuntimeAdapter.AddUsage(checkpoint.ModelUsage, turn.Usage);
+        checkpoint.ModelUsage = HarnessRuntimeAdapter.AddUsage(checkpoint.ModelUsage, turn.Usage);
 
         var (memoryCandidates, agentCandidates) = ParseCurationOutput(turn.RawText);
         memoryCandidates = memoryCandidates
@@ -2637,15 +2631,14 @@ internal sealed partial class FullDuplexRunEngine
         var instructions = assembly.Instructions
             + "\n\nYou are the git steward. Review the change scope and commit boundaries this run touched. Respond with a short suggestion covering: change scope, suggested commit boundary, and review risks. Advise only; never execute git operations or bypass approvals.";
         var prompt = $"Current user goal:\n{checkpoint.UserGoal}\n\nGit-touching tasks:\n{string.Join("\n", gitTasks)}";
-        var turn = await Maf18RuntimeAdapter.RunGovernanceTurnAsync(
+        var turn = await HarnessRuntimeAdapter.RunGovernanceTurnAsync(
             await factory.CreateAsync(resolution, cancellationToken).ConfigureAwait(false),
             $"operation.{match.Agent.Id}",
             match.Agent.Id,
-            "Reviews git change scope and commit boundaries without executing git.",
             new ChatOptions { Instructions = instructions },
             prompt,
             cancellationToken).ConfigureAwait(false);
-        checkpoint.ModelUsage = Maf18RuntimeAdapter.AddUsage(checkpoint.ModelUsage, turn.Usage);
+        checkpoint.ModelUsage = HarnessRuntimeAdapter.AddUsage(checkpoint.ModelUsage, turn.Usage);
         var suggestion = turn.AnswerOr("No git steward suggestion produced.");
         await AppendEventAsync(runId, "git.steward.reviewed", "Git steward reviewed the run's change scope.", new
         {

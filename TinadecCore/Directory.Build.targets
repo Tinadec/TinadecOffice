@@ -1,0 +1,5 @@
+<Project>
+  <ItemGroup Condition="'$(IsPackable)' == 'true'">
+    <None Include="$(MSBuildThisFileDirectory)docs/NUGET.md" Pack="true" PackagePath="NUGET.md" Visible="false" />
+  </ItemGroup>
+</Project>

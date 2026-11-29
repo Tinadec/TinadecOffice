@@ -1,12 +1,11 @@
 namespace TinadecCore.Contracts.Dtos;
 
 /// <summary>
-/// Harness manifest. Existing fields are preserved; <see cref="Framework"/> and
-/// <see cref="Modules"/> are incremental additions for the MAF-based rebuild.
+/// Runtime identity, engine capabilities and registered modules.
 /// </summary>
 public sealed class HarnessManifestDto
 {
-    public string Runtime { get; init; } = "tinadec-core-maf";
+    public string Runtime { get; init; } = "tinadec-core";
     public string OwnershipModel { get; init; } = "core-authoritative";
     public ToolRegistrySummaryDto ToolRegistry { get; init; } = new();
     public IReadOnlyList<AgentLayerManifestDto> AgentLayers { get; init; } = [];
@@ -15,17 +14,14 @@ public sealed class HarnessManifestDto
     public IReadOnlyList<ToolDescriptorDto> Tools { get; init; } = [];
     public IReadOnlyList<string> DesignNotes { get; init; } = [];
 
-    /// <summary>Incremental: MAF framework metadata.</summary>
-    public FrameworkInfoDto Framework { get; init; } = new();
-
-    /// <summary>Incremental: registered module descriptors.</summary>
+    public HarnessEngineDto Engine { get; init; } = new();
     public IReadOnlyList<ModuleDescriptorDto> Modules { get; init; } = [];
 }
 
-public sealed class FrameworkInfoDto
+public sealed class HarnessEngineDto
 {
-    public string Name { get; init; } = "Microsoft Agent Framework";
-    public string Version { get; init; } = "1.18.0";
+    public string Name { get; init; } = "Tinadec Harness";
+    public string Version { get; init; } = "0.1.0";
     public IReadOnlyList<string> Primitives { get; init; } =
     [
         "agent",
@@ -47,6 +43,6 @@ public sealed class ModuleDescriptorDto
     public IReadOnlyList<string> Dependencies { get; init; } = [];
     public IReadOnlyList<string> Capabilities { get; init; } = [];
     public string Language { get; init; } = "C#";
-    public IReadOnlyList<string> MafPrimitives { get; init; } = [];
+    public IReadOnlyList<string> HarnessPrimitives { get; init; } = [];
     public string RegistrationStatus { get; init; } = "registered";
 }

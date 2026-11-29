@@ -607,7 +607,7 @@ internal sealed partial class FullDuplexRunEngine
                             configuration.Tools.MaxToolCalls,
                             task.TokensUsed,
                             configuration.Context.EffectiveTaskTokenBudget,
-                            Maf18RuntimeAdapter.BudgetTokens(checkpoint.ModelUsage),
+                            HarnessRuntimeAdapter.BudgetTokens(checkpoint.ModelUsage),
                             configuration.Context.RunTokenBudget,
                             task.ToolTurns
                                 .TakeLast(3)
@@ -640,7 +640,7 @@ internal sealed partial class FullDuplexRunEngine
 
             await using (await EnterCheckpointGateAsync(runGuid, cancellationToken).ConfigureAwait(false))
             {
-                checkpoint.ModelUsage = Maf18RuntimeAdapter.AddUsage(checkpoint.ModelUsage, model.Usage);
+                checkpoint.ModelUsage = HarnessRuntimeAdapter.AddUsage(checkpoint.ModelUsage, model.Usage);
                 AccumulateTaskTokens(task, model.Usage);
                 if (!model.IsAvailable || model.Error is not null)
                 {
@@ -723,7 +723,7 @@ internal sealed partial class FullDuplexRunEngine
 
                 if (!task.CloseoutRequested)
                 {
-                    var runTokens = Maf18RuntimeAdapter.BudgetTokens(checkpoint.ModelUsage);
+                    var runTokens = HarnessRuntimeAdapter.BudgetTokens(checkpoint.ModelUsage);
                     if (configuration.Context.RunTokenBudget > 0 && runTokens >= configuration.Context.RunTokenBudget)
                     {
                         observeBudgetExhausted = true;
@@ -1603,7 +1603,7 @@ internal sealed partial class FullDuplexRunEngine
 
     private static void AccumulateTaskTokens(DurableTaskNode task, ModelUsage? usage)
     {
-        var tokens = Maf18RuntimeAdapter.BudgetTokens(usage);
+        var tokens = HarnessRuntimeAdapter.BudgetTokens(usage);
         if (tokens <= 0) return;
         task.TokensUsed = (int)Math.Min(int.MaxValue, task.TokensUsed + tokens);
     }
@@ -1673,7 +1673,7 @@ internal sealed partial class FullDuplexRunEngine
                 calls_total = task.ToolTurns.Count + model.Calls.Count,
                 task_tokens_used = task.TokensUsed,
                 task_token_budget = configuration.Context.EffectiveTaskTokenBudget,
-                run_tokens_used = Maf18RuntimeAdapter.BudgetTokens(checkpoint.ModelUsage),
+                run_tokens_used = HarnessRuntimeAdapter.BudgetTokens(checkpoint.ModelUsage),
                 run_token_budget = configuration.Context.RunTokenBudget
             }, cancellationToken, taskId: task.TaskId, idempotencyKey: idempotencyKey).ConfigureAwait(false);
     }
@@ -1706,7 +1706,7 @@ internal sealed partial class FullDuplexRunEngine
                 dropped_calls = model.Calls.Count,
                 task_tokens_used = task.TokensUsed,
                 task_token_budget = configuration.Context.EffectiveTaskTokenBudget,
-                run_tokens_used = Maf18RuntimeAdapter.BudgetTokens(checkpoint.ModelUsage),
+                run_tokens_used = HarnessRuntimeAdapter.BudgetTokens(checkpoint.ModelUsage),
                 run_token_budget = configuration.Context.RunTokenBudget,
                 max_tool_calls = configuration.Tools.MaxToolCalls
             }, cancellationToken).ConfigureAwait(false);

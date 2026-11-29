@@ -18,7 +18,7 @@ TinaChat 是 `TinadecCore/TinaChat` 下的 .NET 10 通信模块，通过 `AddTin
 | `Runtime/TinaChatObserverAuthority.cs` | 依据真实 Tenancy 成员关系确定观察工作区范围 |
 | `Runtime/TinaChatWakeService.cs` | 唯一的宿主调度循环：排空唤醒队列并回收执行终态；关闭它只推迟回合，不会丢 |
 
-TinaChat 只引用 Core 的 Abstractions 和 Persistence，不引用其他业务模块或 MAF。唤醒与结果回群通过 `ITinaChatWakeProcessor`、`ITinaChatExecutionResults` 两个端口交回 Runtime 调度，模块本身不持宿主线程，也不读运行引擎的内部状态。模型调用位于 DmaEA，跨模块组合位于 Runtime。执行仍经过现有模型解析、模式冻结、任务图、工具授权、审批和检查点，不存在另一套工具执行器。
+TinaChat 只引用 Core 的 Abstractions 和 Persistence，不引用其他业务模块或模型 SDK。唤醒与结果回群通过 `ITinaChatWakeProcessor`、`ITinaChatExecutionResults` 两个端口交回 Runtime 调度，模块本身不持宿主线程，也不读运行引擎的内部状态。模型调用位于 DmaEA，跨模块组合位于 Runtime。执行仍经过现有模型解析、模式冻结、任务图、工具授权、审批和检查点，不存在另一套工具执行器。
 
 ## 身份、成员和消息规则
 
@@ -113,7 +113,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/setup-dotnet-env.ps1
 
 已经交付后端通信、意图提案、隔离执行、新消息自动唤醒整理者、执行结果自动回群、智能体侧的九个 TinaChat 工具（绑定身份、查人、看群、读件、发言、提交简报、读简报、采纳/拒绝、交接执行），以及桌面管理员观察面板与设置页的群管理面（注册身份、建群、邀请、跨区策略）。仍未实现：聊天室内发消息（本模块面向智能体，人类侧只观察与搭架构）、实时推送（观察面板仍是 5 秒轮询）、成员在线状态、描述文件附件、访客问答、工作区级智能体委托、CLI/MCP 适配、独立运行实例凭据、旧聊天迁移和独立宿主。意图生成目前使用公共 chat 路由；后续按参与者绑定模型时仍须经过 Core 的版本与权限解析。
 
-现有普通 Core 会话保持原有行为；TinaChat 不声称已经替换全部会话存储或完成外部多租户身份接入。后续拆分独立项目时，应先抽取通信契约与身份/运行适配，不把 MAF、Core DbContext 或桌面状态加入通信协议。
+现有普通 Core 会话保持原有行为；TinaChat 不声称已经替换全部会话存储或完成外部多租户身份接入。后续拆分独立项目时，应先抽取通信契约与身份/运行适配，不把 模型 SDK、Core DbContext 或桌面状态加入通信协议。
 
 ## 管理员聊天室
 

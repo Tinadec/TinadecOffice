@@ -140,7 +140,7 @@ Desktop installers are built from the desktop workspace: `package:win`, `package
 
 ```
 TinadecOffice/
-├── TinadecCore/              # MAF + DmaEA agent-governance runtime (.NET 11)
+├── TinadecCore/              # Tinadec Harness / DmaEA agent-governance runtime (.NET 11)
 ├── TinadecGateway/           # optional Elysia API facade / protocol adapter
 ├── apps/                     # TinadecApp clients (desktop / web / TinadecUI)
 ├── TinadecTools/             # TinadecTool: governed file / shell / git / MCP tools

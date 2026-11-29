@@ -55,8 +55,8 @@ export function validateToolsReadiness(value) {
 
 export function validateHarnessManifest(value) {
 	return (
-		typeof value?.runtime === "string" &&
-		value.runtime.length > 0 &&
+		value?.runtime === "tinadec-core-0.1.0" &&
+		value.engine?.name === "Tinadec Harness" &&
 		value?.tool_registry &&
 		typeof value.tool_registry === "object" &&
 		Array.isArray(value?.modules)

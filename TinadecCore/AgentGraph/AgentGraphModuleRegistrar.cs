@@ -43,7 +43,7 @@ public sealed class AgentGraphModuleRegistrar : IModuleRegistrar
             Language = "C#",
             Dependencies = ["abstractions", "persistence"],
             Capabilities = ["resource_ledger", "write_scope_leases", "dead_holder_reclaim", "approval_gates", "evidence_archive", "hybrid_recall", "environment_registry", "approval_rules", "worktree_integrator"],
-            MafPrimitives = [],
+            HarnessPrimitives = [],
             RegistrationStatus = ModuleRegistrationStatus.Registered
         });
     }

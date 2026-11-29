@@ -55,7 +55,7 @@ public sealed class ToolsModuleRegistrar : IModuleRegistrar
             Dependencies = ["abstractions", "persistence"],
             Capabilities = ["tool_process_management", "tool_registry", "tool_manifest_snapshot", "frozen_tool_catalog", "tool_dispatch", "durable_approval"],
             Language = "C#",
-            MafPrimitives = [],
+            HarnessPrimitives = [],
             RegistrationStatus = ModuleRegistrationStatus.Registered
         });
     }

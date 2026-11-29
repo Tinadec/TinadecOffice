@@ -26,7 +26,7 @@ public sealed record OrganizationMemberDto(
     string? AgentSlug,
     Guid? ParentId,
     Guid? RunId,
-    /// <summary>Per-member visibility into run internals (todo E5): "down" (default) or "own"; null = unrestricted.</summary>
+    // Per-member visibility into run internals (todo E5): "down" (default) or "own"; null = unrestricted.
     string? VisibilityScope = null);
 
 /// <summary>The user sets one member's visibility (todo E5): "down", "own", or null to clear.</summary>

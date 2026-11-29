@@ -27,7 +27,7 @@ public sealed class ContextModuleRegistrar : IModuleRegistrar
             Dependencies = ["abstractions", "strategies"],
             Capabilities = ["context_pack", "evidence_gathering", "token_budget", "workspace_instructions", "workspace_skills", "micro_compaction", "context_strategy", "context_overlap_audit"],
             Language = "C#",
-            MafPrimitives = ["context"],
+            HarnessPrimitives = ["context"],
             RegistrationStatus = ModuleRegistrationStatus.NotConfigured
         });
     }

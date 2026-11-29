@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\Governance\TinadecCore.Governance.csproj" />
+    <ProjectReference Include="..\..\DmaEA\TinadecCore.DmaEA.csproj" />
   </ItemGroup>
 
   <ItemGroup>

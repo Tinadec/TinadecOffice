@@ -563,8 +563,8 @@ public static class ApprovalEvidenceProjector
 }
 
 /// <summary>
-/// The decision-grade view of one tool call. <paramref name="arguments"/> is the
-/// redacted projection, <paramref name="summary"/> the human headline, and the
+/// The decision-grade view of one tool call. <paramref name="Arguments"/> is the
+/// redacted projection, <paramref name="Summary"/> the human headline, and the
 /// three named fields the same data pulled out for the affordances that need them
 /// verbatim (a command line, a working directory, a target path).
 /// </summary>

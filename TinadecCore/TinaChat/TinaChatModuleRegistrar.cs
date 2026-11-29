@@ -30,7 +30,7 @@ public sealed class TinaChatModuleRegistrar : IModuleRegistrar
             Dependencies = ["abstractions", "persistence"],
             Capabilities = ["named_participants", "group_messaging", "durable_inbox", "message_visibility", "intent_handoffs", "durable_agent_wakes", "agent_chat_tools",
                 "session_organizations", "organization_contacts", "organization_reports", "standing_member_turns", "turn_budgets"],
-            MafPrimitives = [], RegistrationStatus = ModuleRegistrationStatus.Registered
+            HarnessPrimitives = [], RegistrationStatus = ModuleRegistrationStatus.Registered
         });
     }
 }

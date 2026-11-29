@@ -106,11 +106,10 @@ public sealed class SupervisionAgent
                 ? SupervisionInstructions
                 : assembledInstructions.Trim() + "\n\n" + SupervisionInstructions;
             if (requireEvidenceRefs) instructions += "\n\n" + EvidenceRefsInstructions;
-            var turn = await Maf18RuntimeAdapter.RunGovernanceTurnAsync(
+            var turn = await HarnessRuntimeAdapter.RunGovernanceTurnAsync(
                 chatClient,
                 "operation.supervisor",
                 "supervisor",
-                "Reviews execution evidence and emits a non-authoritative quality verdict.",
                 new ChatOptions
                 {
                     Instructions = instructions

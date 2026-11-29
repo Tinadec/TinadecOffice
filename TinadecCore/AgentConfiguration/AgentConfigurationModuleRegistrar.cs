@@ -28,7 +28,7 @@ public sealed class AgentConfigurationModuleRegistrar : IModuleRegistrar
             Dependencies = ["abstractions", "persistence", "tenancy"],
             Capabilities = ["agent_definition", "agent_version", "agent_mode", "prompt_pipeline", "workspace_defaults", "draft_publish", "agent_pack_lifecycle", "versioned_agent_configuration", "frozen_agent_version_binding"],
             Language = "C#",
-            MafPrimitives = [],
+            HarnessPrimitives = [],
             RegistrationStatus = ModuleRegistrationStatus.Registered
         });
     }

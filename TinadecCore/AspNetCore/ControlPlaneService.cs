@@ -701,12 +701,10 @@ public sealed class ControlPlaneService
             channels.Add(ChannelFact(channel.Channel, channel.Protocol, spec.Id));
         return channels;
 
-        /// <summary>
-        /// Drivability of the one-shot channel is a (harness, channel) fact: the headless client exists,
-        /// but it only parses answer frames this build has actually captured from that vendor. Offering
-        /// <c>cli</c> for a harness whose stdout has only ever been seen failing would light a button
-        /// whose run ends in "the harness never answered".
-        /// </summary>
+        // Drivability of the one-shot channel is a (harness, channel) fact: the headless client exists,
+        // but it only parses answer frames this build has actually captured from that vendor. Offering
+        // cli for a harness whose stdout has only ever been seen failing would light a button
+        // whose run ends in "the harness never answered".
         ChannelFact ChannelFact(string? channel, string protocol, string harnessId)
         {
             var drivable = ChatProtocols.IsDrivable(protocol)

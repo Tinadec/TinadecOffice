@@ -63,7 +63,7 @@ public sealed class CompanionModuleRegistrar : IModuleRegistrar
                 "companion_browser_connector"
             ],
             Language = "C#",
-            MafPrimitives = [],
+            HarnessPrimitives = [],
             RegistrationStatus = ModuleRegistrationStatus.Registered
         });
     }

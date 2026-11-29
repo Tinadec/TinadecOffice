@@ -3,7 +3,7 @@ namespace TinadecCore.Abstractions.Ports;
 /// <summary>
 /// Provider-neutral workspace capture and restore boundary. A provider describes
 /// external workspace state; the lifecycle service owns persistence, tenancy,
-/// idempotency and the distinction from MAF/run checkpoints.
+/// idempotency and the distinction from run checkpoints.
 /// </summary>
 public interface IWorkspaceSnapshotProvider
 {
