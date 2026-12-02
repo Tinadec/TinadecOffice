@@ -20,7 +20,7 @@
     "elysia": "^1.4.28"
   },
   "devDependencies": {
-    "@types/bun": "^1.2.0",
-    "typescript": "^5.9.3"
+    "@types/bun": "^1.4.5",
+    "typescript": "^6.0.3"
   }
 }

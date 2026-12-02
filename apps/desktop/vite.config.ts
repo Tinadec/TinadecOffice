@@ -117,6 +117,11 @@ export default defineConfig({
     environment: 'node',
     include: ['src/**/*.test.ts'],
     setupFiles: ['./src/testSetup.ts'],
+    server: {
+      deps: {
+        inline: ['@material/material-color-utilities'],
+      },
+    },
     // The 5s default is vitest's guess, not a measurement of this suite: it has claimed a
     // different victim almost every run (SettingsPage.agentPack, AppearanceSection, and on
     // 2026-09-22 the source-tree scan in toolPresentation plus a ChatroomPanel mount, both

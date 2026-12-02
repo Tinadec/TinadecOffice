@@ -260,6 +260,7 @@ const blocks = computed<MarkdownBlock[]>(() => {
   // Sanitize the complete document first so reference links, footnotes and nested
   // Markdown retain their meaning. Only trusted wrappers are added afterwards.
   const fragment = DOMPurify.sanitize(raw, { RETURN_DOM_FRAGMENT: true })
+  if (!fragment) return []
   applyHeadingAnchors(fragment, t('chat.markdownAnchor'))
   localizeFootnotes(fragment)
   markDocumentRefs(fragment)
