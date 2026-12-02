@@ -735,13 +735,17 @@ const tabs = computed(() => [
 ])
 
 // ---- Watchers ----
+const historyVisited = ref(false)
+const branchesVisited = ref(false)
 watch(activeTab, (tab) => {
   if (tab === 'history') {
+    historyVisited.value = true
     void loadLog(50)
   } else if (tab === 'branches') {
+    branchesVisited.value = true
     void loadBranches()
   }
-})
+}, { immediate: true })
 
 watch(
   () => activeDockFocus.value?.nonce,
@@ -1330,8 +1334,9 @@ function decideApproval(a: ApprovalDto | null, decision: 'approved' | 'rejected'
           @decide-approval="decideApproval"
         />
 
-        <!-- History view -->
+        <!-- History view (mounted lazily on first visit so initial Git tab open stays light) -->
         <GitHistoryView
+          v-if="historyVisited"
           v-show="activeTab === 'history'"
           ref="historyViewRef"
           :cwd="effectiveCwd"
@@ -1342,8 +1347,9 @@ function decideApproval(a: ApprovalDto | null, decision: 'approved' | 'rejected'
           @refresh="loadLog(50)"
         />
 
-        <!-- Branch view -->
+        <!-- Branch view (mounted lazily on first visit to avoid duplicate worktree probes) -->
         <GitBranchView
+          v-if="branchesVisited"
           v-show="activeTab === 'branches'"
           ref="branchViewRef"
           :cwd="effectiveCwd"
@@ -1438,6 +1444,7 @@ function decideApproval(a: ApprovalDto | null, decision: 'approved' | 'rejected'
 
     <!-- File History & Blame slide-in drawer -->
     <GitFileHistoryBlameDrawer
+      v-if="fileInspector.open"
       :open="fileInspector.open"
       :cwd="effectiveCwd"
       :file-path="fileInspector.filePath"

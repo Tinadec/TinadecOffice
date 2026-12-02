@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, provide, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, provide, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useUie } from './useUie'
+import { recordPerfMark } from '@/lib/perfFreezeProbe'
 import type { PersistedCardInstance } from '../engine/types'
 
 const { t } = useI18n()
@@ -18,9 +19,47 @@ const component = computed(() => uie.componentFor(props.instance.descriptorId))
 
 // Presets include unopened tabs. Mount their content on first activation, then
 // keep it alive when hidden so editors, terminals and card-local state survive.
+// Defer dynamic false -> true mounts by one animation frame so heavy panels
+// (e.g. GitPanel / Monaco) never block the tab-bar switch & transition paint.
 const activated = ref(props.active)
-watch(() => props.active, (active) => {
-  if (active) activated.value = true
+let activationRafId: number | null = null
+
+function cancelPendingActivation() {
+  if (activationRafId !== null && typeof cancelAnimationFrame === 'function') {
+    cancelAnimationFrame(activationRafId)
+    activationRafId = null
+  }
+}
+
+watch(
+  () => props.active,
+  (active) => {
+    if (!active) {
+      cancelPendingActivation()
+      return
+    }
+    recordPerfMark('card:activate', props.instance.descriptorId)
+    if (activated.value) return
+    if (typeof requestAnimationFrame !== 'function') {
+      activated.value = true
+      return
+    }
+    cancelPendingActivation()
+    recordPerfMark('card:defer-mount', props.instance.descriptorId)
+    activationRafId = requestAnimationFrame(() => {
+      activationRafId = null
+      if (props.active) {
+        const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now()
+        activated.value = true
+        const dt = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0
+        recordPerfMark('card:mounted', props.instance.descriptorId, dt)
+      }
+    })
+  },
+)
+
+onBeforeUnmount(() => {
+  cancelPendingActivation()
 })
 
 // Provide card context via inject so the card content can read its instance id,

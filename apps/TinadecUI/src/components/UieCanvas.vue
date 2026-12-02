@@ -4,6 +4,7 @@ import UieColumn from './UieColumn.vue'
 import { useUie } from './useUie'
 import FloatingChatPip from '@/components/chat/FloatingChatPip.vue'
 import { useFeaturePanelMaximize } from '@/composables/useFeaturePanelMaximize'
+import { recordPerfMark, recordResizeCallback } from '@/lib/perfFreezeProbe'
 import { flattenDock } from '../engine/constraints'
 import type {
   ColumnGeometry,
@@ -37,6 +38,9 @@ const isHomeMaximized = computed(() => {
   const rightGeom = uie.geometry.value.columns.right
   if (!rightCol || rightCol.collapsed || !centerGeom || !rightGeom) return false
   return true
+})
+watch(isHomeMaximized, (val) => {
+  recordPerfMark('maximize:change', val ? 'maximized' : 'restored')
 })
 
 const maximizedRect = computed(() => {
@@ -128,7 +132,10 @@ function measure() {
 onMounted(() => {
   measure()
   if (typeof ResizeObserver !== 'undefined') {
-    observer = new ResizeObserver(() => measure())
+    observer = new ResizeObserver(() => {
+      recordResizeCallback('UieCanvas')
+      measure()
+    })
     if (canvasRef.value) observer.observe(canvasRef.value)
   }
   window.addEventListener('resize', measure)

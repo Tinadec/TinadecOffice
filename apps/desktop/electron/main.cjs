@@ -320,6 +320,26 @@ async function createWindow() {
   attachExternalLinkGuards(win.webContents);
   attachWindowFullScreenEvents(win);
 
+  win.on('unresponsive', () => {
+    console.error('[electron] main window unresponsive (renderer thread stalled)');
+  });
+  win.on('responsive', () => {
+    console.info('[electron] main window responsive again');
+  });
+  win.webContents.on('render-process-gone', (_event, details) => {
+    console.error('[electron] main renderer gone:', details);
+  });
+  win.webContents.on('console-message', (eventOrLevel, legacyLevel, legacyMessage, legacyLine, legacySourceId) => {
+    const isObj = eventOrLevel && typeof eventOrLevel === 'object' && 'level' in eventOrLevel;
+    const level = isObj ? eventOrLevel.level : legacyLevel;
+    const message = isObj ? eventOrLevel.message : legacyMessage;
+    const line = isObj ? eventOrLevel.lineNumber : legacyLine;
+    const sourceId = isObj ? eventOrLevel.sourceId : legacySourceId;
+    if (level === 'error' || level === 3) {
+      console.error(`[renderer-error] ${sourceId || 'unknown'}:${line ?? 0} ${message}`);
+    }
+  });
+
   mainWindow = win;
 
   // Closing the window hides it while the preference is on: a run that is mid-flight keeps going,

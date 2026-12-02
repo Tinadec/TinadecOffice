@@ -1,4 +1,5 @@
 import { onMounted, onUnmounted, ref, computed, watch, type Ref } from 'vue'
+import { recordResizeCallback } from '@/lib/perfFreezeProbe'
 
 /**
  * Tracks the width and height of a DOM element using ResizeObserver,
@@ -35,6 +36,7 @@ export function useElementSize(target: Ref<HTMLElement | null>) {
     if (!target.value) return
 
     observer = new ResizeObserver((entries) => {
+      recordResizeCallback('useElementSize')
       const entry = entries[entries.length - 1]
       if (!entry) return
       pendingW = entry.contentRect.width
@@ -89,7 +91,10 @@ export function useResponsiveMode(target: Ref<HTMLElement | null>) {
     width,
     (w) => {
       if (w === 0) {
-        mode.value = 'normal'
+        // Before first measurement, assume normal; once measured, keep the last
+        // visible mode while hidden (display: none) so tab switches never thrash
+        // responsive layouts or mount heavy split views inside a 0x0 container.
+        if (!measuredOnce) mode.value = 'normal'
         return
       }
       if (!measuredOnce) {
@@ -197,7 +202,10 @@ export function useChatResponsiveMode(target: Ref<HTMLElement | null>) {
     width,
     (w) => {
       if (w === 0) {
-        mode.value = 'normal'
+        // Before first measurement, assume normal; once measured, keep the last
+        // visible mode while hidden (display: none) so tab switches never thrash
+        // responsive layouts or mount heavy split views inside a 0x0 container.
+        if (!measuredOnce) mode.value = 'normal'
         return
       }
       if (!measuredOnce) {

@@ -1654,6 +1654,9 @@ button.agent-topology-node:hover,
   background: transparent;
   flex-shrink: 0;
   overflow: hidden;
+  /* Isolate tab-pill expand/shrink layout work so it never triggers reflow
+     inside .uie-stack-body (e.g. GitPanel / Monaco DiffEditor). */
+  contain: layout style;
 }
 
 .browser-tab-strip {
@@ -1667,6 +1670,7 @@ button.agent-topology-node:hover,
   scrollbar-width: none;
   -ms-overflow-style: none;
   overscroll-behavior-x: contain;
+  contain: layout style;
 }
 
 .browser-tab-strip::-webkit-scrollbar {
@@ -1737,10 +1741,9 @@ button.agent-topology-node:hover,
   cursor: pointer;
   white-space: nowrap;
   transition:
-    max-width var(--duration-panel, 240ms) var(--ease-spring-soft, cubic-bezier(0.16, 1, 0.3, 1)),
-    min-width var(--duration-panel, 240ms) var(--ease-spring-soft, cubic-bezier(0.16, 1, 0.3, 1)),
-    padding var(--duration-panel, 240ms) var(--ease-spring-soft, cubic-bezier(0.16, 1, 0.3, 1)),
-    gap var(--duration-panel, 240ms) var(--ease-spring-soft, cubic-bezier(0.16, 1, 0.3, 1)),
+    max-width var(--duration-pop, 180ms) var(--ease-snappy, cubic-bezier(0.2, 0, 0, 1)),
+    padding var(--duration-pop, 180ms) var(--ease-snappy, cubic-bezier(0.2, 0, 0, 1)),
+    gap var(--duration-pop, 180ms) var(--ease-snappy, cubic-bezier(0.2, 0, 0, 1)),
     background-color var(--duration-tap, 120ms) var(--ease-snappy, cubic-bezier(0.2, 0, 0, 1)),
     border-color var(--duration-tap, 120ms) var(--ease-snappy, cubic-bezier(0.2, 0, 0, 1)),
     color var(--duration-tap, 120ms) var(--ease-snappy, cubic-bezier(0.2, 0, 0, 1)),

@@ -259,6 +259,20 @@ describe('useElementSize & responsive hysteresis', () => {
     await nextTick()
     expect(exposed!.mode.value).toBe('normal')
 
+    // Hiding the panel (display: none -> width 0) after measurement preserves the
+    // last visible responsive mode instead of flipping back to normal and mounting
+    // hidden split views (e.g. Git DiffViewer / Monaco) inside a 0x0 container.
+    emitResize(310)
+    flushAllRaf()
+    await nextTick()
+    expect(exposed!.mode.value).toBe('ultra')
+
+    emitResize(0)
+    flushAllRaf()
+    await nextTick()
+    expect(exposed!.mode.value).toBe('ultra')
+    expect(exposed!.isCompact.value).toBe(true)
+
     wrapper.unmount()
   })
 

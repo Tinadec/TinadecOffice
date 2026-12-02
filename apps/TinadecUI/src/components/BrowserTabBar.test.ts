@@ -307,11 +307,12 @@ describe('BrowserTabBar structure, scroll isolation, and glass-safe styles', () 
     // Zero thin scrollbar anywhere in .browser-tab-* styling.
     expect(tabBarCss).not.toMatch(/scrollbar-width\s*:\s*thin/)
 
-    // Outer .browser-tab-bar never scrolls.
+    // Outer .browser-tab-bar never scrolls and isolates layout work.
     const barRule = extractCssRule(tabBarCss, '.browser-tab-bar')
     expect(barRule).toMatch(/display\s*:\s*flex/)
     expect(barRule).toMatch(/align-items\s*:\s*center/)
     expect(barRule).toMatch(/overflow\s*:\s*hidden/)
+    expect(barRule).toMatch(/contain\s*:\s*layout\s+style/)
     expect(barRule).not.toMatch(/overflow-x\s*:\s*auto/)
 
     // Scrollable .browser-tab-strip hides all native scrollbars across Chromium/Firefox.
@@ -321,6 +322,7 @@ describe('BrowserTabBar structure, scroll isolation, and glass-safe styles', () 
     expect(stripRule).toMatch(/overflow-x\s*:\s*auto/)
     expect(stripRule).toMatch(/overflow-y\s*:\s*hidden/)
     expect(stripRule).toMatch(/scrollbar-width\s*:\s*none/)
+    expect(stripRule).toMatch(/contain\s*:\s*layout\s+style/)
     expect(stripRule).not.toMatch(/transform\s*:/)
 
     const stripWebkitScrollbar = extractCssRule(tabBarCss, '.browser-tab-strip::-webkit-scrollbar')

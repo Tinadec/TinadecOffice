@@ -29,6 +29,7 @@ import { useCardTitle } from './cardTitle'
 import { TooltipContent, TooltipPortal, TooltipProvider, TooltipRoot, TooltipTrigger } from 'reka-ui'
 import { useDetachedTabs } from '@/composables/useDetachedTabs'
 import { useDockDrag, type DockDropTarget } from '@/composables/useDockDrag'
+import { recordPerfMark } from '@/lib/perfFreezeProbe'
 import { catalogEntriesForPage } from './cards/home/featureCatalog'
 import type { PersistedCardInstance, UiePageId, UieSlotId } from '../engine/types'
 
@@ -154,6 +155,7 @@ function onStripTransitionEnd(event: TransitionEvent) {
   if (event.propertyName !== 'max-width') return
   const target = event.target as HTMLElement | null
   if (!target?.classList.contains('browser-tab')) return
+  recordPerfMark('tab:transition-end', target.getAttribute('title') ?? undefined)
   updateOverflowState()
   if (pendingRevealAfterExpand && target.classList.contains('active')) {
     pendingRevealAfterExpand = false
@@ -192,7 +194,8 @@ function scrollActiveTabIntoView() {
 
 watch(
   () => props.activeTabId,
-  () => {
+  (nextId) => {
+    recordPerfMark('tab:active-changed', nextId ?? 'null')
     pendingRevealAfterExpand = true
     void nextTick(() => {
       scrollActiveTabIntoView()
@@ -322,6 +325,7 @@ function onTabContextMenu(event: MouseEvent, instance: PersistedCardInstance) {
 function onTabClick(event: MouseEvent, instanceId: string) {
   // Suppress activation when the drag threshold was crossed (click follows drag).
   if (dockDrag.isDraggingTab(instanceId)) return
+  recordPerfMark('tab:click', instanceId)
   emit('activate', instanceId)
 }
 
@@ -561,10 +565,9 @@ onUnmounted(() => {
   background: transparent;
   color: var(--text-muted);
   transition:
-    max-width var(--duration-panel, 240ms) var(--ease-spring-soft, cubic-bezier(0.16, 1, 0.3, 1)),
-    min-width var(--duration-panel, 240ms) var(--ease-spring-soft, cubic-bezier(0.16, 1, 0.3, 1)),
-    padding var(--duration-panel, 240ms) var(--ease-spring-soft, cubic-bezier(0.16, 1, 0.3, 1)),
-    gap var(--duration-panel, 240ms) var(--ease-spring-soft, cubic-bezier(0.16, 1, 0.3, 1)),
+    max-width var(--duration-pop, 180ms) var(--ease-snappy, cubic-bezier(0.2, 0, 0, 1)),
+    padding var(--duration-pop, 180ms) var(--ease-snappy, cubic-bezier(0.2, 0, 0, 1)),
+    gap var(--duration-pop, 180ms) var(--ease-snappy, cubic-bezier(0.2, 0, 0, 1)),
     background-color var(--duration-tap, 120ms) var(--ease-snappy, cubic-bezier(0.2, 0, 0, 1)),
     border-color var(--duration-tap, 120ms) var(--ease-snappy, cubic-bezier(0.2, 0, 0, 1)),
     color var(--duration-tap, 120ms) var(--ease-snappy, cubic-bezier(0.2, 0, 0, 1)),

@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { Columns2, Rows3 } from '@lucide/vue'
 import { useMonacoDiff } from '@/composables/useMonacoDiff'
 import { parseUnifiedDiff } from '@/gitDiffParser'
+import { recordPerfMark } from '@/lib/perfFreezeProbe'
 import { detectLanguage, reconstructFromHunks, summarizeEntries, type DiffFileEntry } from './diffUtils'
 
 type DiffEditor = editor.IDiffEditor
@@ -62,6 +63,8 @@ const ready = ref(false)
 const fileMenuOpen = ref(false)
 const sideBySide = ref(true)
 let disposed = false
+let mountPendingOnVisible = false
+let visibilityObserver: ResizeObserver | null = null
 
 const multiFile = computed(() => Array.isArray(props.files) && props.files.length > 0)
 
@@ -126,6 +129,27 @@ function resolveOriginalModified(entry: DiffFileEntry): { original: string; modi
 
 async function mountEditor() {
   if (disposed || !containerRef.value) return
+  const rect = containerRef.value.getBoundingClientRect()
+  if (rect.width === 0 || rect.height === 0) {
+    // Never initialize Monaco DiffEditor inside a hidden (display: none) 0x0 container;
+    // wait until the container actually becomes visible.
+    if (!mountPendingOnVisible && typeof ResizeObserver !== 'undefined') {
+      mountPendingOnVisible = true
+      recordPerfMark('diff:mount-deferred')
+      visibilityObserver = new ResizeObserver((entries) => {
+        const latest = entries[entries.length - 1]
+        if (!latest) return
+        if (latest.contentRect.width > 0 && latest.contentRect.height > 0) {
+          visibilityObserver?.disconnect()
+          visibilityObserver = null
+          mountPendingOnVisible = false
+          void mountEditor()
+        }
+      })
+      visibilityObserver.observe(containerRef.value)
+    }
+    return
+  }
   const entry = currentEntry.value
   const { original, modified } = entry ? resolveOriginalModified(entry) : { original: '', modified: '' }
   if (editorRef.value) {
@@ -133,9 +157,13 @@ async function mountEditor() {
     return
   }
   ready.value = false
+  const mountStart = typeof performance !== 'undefined' ? performance.now() : Date.now()
+  recordPerfMark('diff:mount-start', `${Math.round(rect.width)}x${Math.round(rect.height)}`)
   const editor = await createDiffEditor(containerRef.value, original, modified, resolvedLanguage.value, {
     renderSideBySide: sideBySide.value,
   })
+  const mountElapsed = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - mountStart
+  recordPerfMark('diff:mount-done', undefined, mountElapsed)
   if (disposed) {
     disposeDiffEditor(editor)
     return
@@ -178,6 +206,9 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   disposed = true
+  mountPendingOnVisible = false
+  visibilityObserver?.disconnect()
+  visibilityObserver = null
   disposeDiffEditor(editorRef.value)
   editorRef.value = null
 })

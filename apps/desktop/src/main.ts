@@ -13,6 +13,7 @@ import { installPreviewShimIfNeeded } from './lib/previewShim'
 import { homeController } from './controllers/HomeController'
 import { auth } from './lib/auth'
 import { installRendererErrorFallback } from './lib/rendererErrorFallback'
+import { installPerfFreezeProbe } from './lib/perfFreezeProbe'
 import './styles.css'
 import { installCodeFont } from '@/lib/codeFont'
 installCodeFont()
@@ -105,6 +106,7 @@ useDynamicPalette()
 // a silent solid-color window. Installed before mount so render errors during
 // boot are also caught.
 const report = installRendererErrorFallback(app)
+installPerfFreezeProbe()
 try {
   app.mount('#app')
   // The main process restores the saved login during this first call; without it the sidebar
