@@ -128,14 +128,14 @@ export function useResponsiveMode(target: Ref<HTMLElement | null>) {
  *   bar padding/gaps ≈ 110px.
  * - Each tab WITH a visible label ≈ 120px (icon 14 + gap 5 + label ~50-70 +
  *   close btn 16 + padding 18 + margin).
- * - Each tab icon-only ≈ 38px (icon 14 + padding 18 + gap).
  *
- * Modes:
+ * Modes (Chrome-like tab behavior):
  * - **full**: All tabs show their labels.
- * - **active-only**: Only the active tab shows its label; others are icon-only.
- * - **hidden**: All tabs are icon-only (not enough room even for one label).
+ * - **active-only**: Inactive tabs stay folded as icon-only pills; clicking
+ *   any folded tab activates and smoothly expands it while keeping the tab
+ *   strip scrollable rather than collapsing the active tab too.
  */
-export type TabLabelMode = 'full' | 'active-only' | 'hidden'
+export type TabLabelMode = 'full' | 'active-only'
 
 export function useTabLabelMode(
   panelWidth: Ref<number>,
@@ -145,9 +145,8 @@ export function useTabLabelMode(
   // Fixed elements that always occupy space in the tab bar
   const FIXED_ELEMENTS_WIDTH = 110
 
-  // Estimated width per tab
+  // Estimated width per tab with full label
   const TAB_WITH_LABEL = 120
-  const TAB_ICON_ONLY = 38
 
   return computed<TabLabelMode>(() => {
     const w = panelWidth.value
@@ -164,19 +163,8 @@ export function useTabLabelMode(
       return 'full'
     }
 
-    // Can all tabs fit as icon-only, with room for one label?
-    const iconOnlyWidth = (totalTabs - 1) * TAB_ICON_ONLY + TAB_WITH_LABEL
-    if (iconOnlyWidth <= available) {
-      return 'active-only'
-    }
-
-    // Can all tabs fit as icon-only at least?
-    if (totalTabs * TAB_ICON_ONLY <= available) {
-      return 'hidden'
-    }
-
-    // Even icon-only doesn't fit — still use hidden (tab bar will scroll)
-    return 'hidden'
+    // Otherwise fold inactive tabs to icon-only while keeping the active tab expanded.
+    return 'active-only'
   })
 }
 

@@ -117,7 +117,6 @@ const stackClass = computed(() => ({
   // UIE-specific responsive hooks; styles.css has matching .uie-stack selectors.
   'mode-compact': isFeaturePanel.value && isCompact.value,
   'mode-ultra': isFeaturePanel.value && responsiveMode.value === 'ultra',
-  'tab-labels-hidden': isFeaturePanel.value && tabLabelMode.value === 'hidden',
   'tab-labels-active-only': isFeaturePanel.value && tabLabelMode.value === 'active-only',
 }))
 
@@ -196,11 +195,21 @@ function openFeature(descriptorId: string) {
 // ---- Dock drag source (shared with BrowserTabBar + split panes) ----
 const dockDrag = useDockDrag()
 
+function preventMiddleMouseDown(event: MouseEvent) {
+  if (event.button === 1) {
+    event.preventDefault()
+  }
+}
+
 /**
  * Start an in-window dock drag from a tab. Only the main pane supports
  * floating-window detach; split panes stay in-window (split/merge only).
  */
 function startDockDrag(event: MouseEvent, instance: PersistedCardInstance) {
+  if (event.button === 1) {
+    event.preventDefault()
+    return
+  }
   if (event.button !== 0) return
   if (instance.id === homeInstance.value?.id) return
   const target = event.target as HTMLElement
@@ -405,6 +414,7 @@ onUnmounted(() => {
         :class="{ active: stack.activeTabId === inst.id }"
         :title="cardTitle(inst)"
         @click="activate(inst.id)"
+        @mousedown="preventMiddleMouseDown"
         @auxclick="closeOnAuxClick($event, inst)"
       >
         <span class="browser-tab-label">{{ cardTitle(inst) }}</span>

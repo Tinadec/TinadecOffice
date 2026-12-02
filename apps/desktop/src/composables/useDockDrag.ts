@@ -116,11 +116,17 @@ export function useDockDrag() {
     }
     document.addEventListener('mousemove', onDragMouseMove)
     document.addEventListener('mouseup', onDragMouseUp)
+    window.addEventListener('blur', cancel)
   }
 
   function onDragMouseMove(event: MouseEvent): void {
     const state = dragState.value
     if (!state || state.detachTriggered) return
+    // Recover cleanly if mouseup was missed (e.g. released over a webview/iframe or outside window).
+    if ((event.buttons & 1) === 0) {
+      onDragMouseUp()
+      return
+    }
 
     if (!state.dragging) {
       const dx = Math.abs(event.clientX - state.startX)
@@ -176,6 +182,7 @@ export function useDockDrag() {
           dragState.value = null
           document.removeEventListener('mousemove', onDragMouseMove)
           document.removeEventListener('mouseup', onDragMouseUp)
+          window.removeEventListener('blur', cancel)
           const opts = pendingOpts
           pendingOpts = null
           opts?.onDetach(tabId)
@@ -199,6 +206,7 @@ export function useDockDrag() {
     const target = state?.dragging ? dropTarget.value : null
     document.removeEventListener('mousemove', onDragMouseMove)
     document.removeEventListener('mouseup', onDragMouseUp)
+    window.removeEventListener('blur', cancel)
     stopCursorPolling()
     const opts = pendingOpts
     const tabId = state?.tabId ?? ''
@@ -211,6 +219,7 @@ export function useDockDrag() {
   function cancel(): void {
     document.removeEventListener('mousemove', onDragMouseMove)
     document.removeEventListener('mouseup', onDragMouseUp)
+    window.removeEventListener('blur', cancel)
     stopCursorPolling()
     pendingOpts = null
     dragState.value = null

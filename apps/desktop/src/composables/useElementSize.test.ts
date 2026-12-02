@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick, ref } from 'vue'
 import { mount } from '@vue/test-utils'
-import { useChatResponsiveMode, useElementSize, useResponsiveMode } from './useElementSize'
+import { useChatResponsiveMode, useElementSize, useResponsiveMode, useTabLabelMode } from './useElementSize'
 
 type ObserverCallback = (entries: ResizeObserverEntry[]) => void
 
@@ -260,5 +260,31 @@ describe('useElementSize & responsive hysteresis', () => {
     expect(exposed!.mode.value).toBe('normal')
 
     wrapper.unmount()
+  })
+
+  it('useTabLabelMode keeps active tab expanded (active-only) instead of collapsing all tabs to hidden', () => {
+    const width = ref(0)
+    const tabCount = ref(9)
+    const detachedCount = ref(0)
+    const mode = useTabLabelMode(width, tabCount, detachedCount)
+
+    // Unmeasured defaults to full
+    expect(mode.value).toBe('full')
+
+    // Default 420px right panel with 9 tabs folds inactive tabs while keeping active expanded
+    width.value = 420
+    expect(mode.value).toBe('active-only')
+
+    // Ultra-narrow 260px panel with multiple tabs also stays active-only (never 'hidden')
+    width.value = 260
+    tabCount.value = 4
+    detachedCount.value = 2
+    expect(mode.value).toBe('active-only')
+
+    // When tabs fit comfortably (e.g. 2 tabs at 420px: 2 * 120 <= 310), show all labels
+    width.value = 420
+    tabCount.value = 2
+    detachedCount.value = 0
+    expect(mode.value).toBe('full')
   })
 })

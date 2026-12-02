@@ -11,8 +11,8 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 const tabBarPath = path.resolve(here, 'BrowserTabBar.vue')
 const stylesPath = path.resolve(here, '../../../desktop/src/styles.css')
 
-const tabBarSource = readFileSync(tabBarPath, 'utf8')
-const stylesSource = readFileSync(stylesPath, 'utf8')
+const tabBarSource = readFileSync(tabBarPath, 'utf8').replace(/\r\n/g, '\n')
+const stylesSource = readFileSync(stylesPath, 'utf8').replace(/\r\n/g, '\n')
 const parsedSfc = parse(tabBarSource, { filename: 'BrowserTabBar.vue' })
 
 const PassthroughSlot = defineComponent({
@@ -50,7 +50,7 @@ function compileTabBarTemplateRender() {
 
 function extractCssRule(css: string, selector: string): string {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const re = new RegExp(`${escaped}\\s*\\{([^}]*)\\}`)
+  const re = new RegExp(`(?:^|\\n)${escaped}\\s*\\{([^}]*)\\}`)
   const match = css.match(re)
   if (!match) {
     throw new Error(`CSS rule not found for selector: ${selector}`)
@@ -79,8 +79,11 @@ describe('BrowserTabBar structure, scroll isolation, and glass-safe styles', () 
     const menuOpen = ref(false)
     const activeTabId = ref(featureInstances[14]!.id)
     const onStripWheel = vi.fn()
+    const onStripTransitionEnd = vi.fn()
     const updateOverflowState = vi.fn()
     const onTabBarDblClick = vi.fn()
+    const onTabAuxClick = vi.fn()
+    const onHomeAuxClick = vi.fn()
 
     const Host = defineComponent({
       name: 'BrowserTabBarTemplateHost',
@@ -125,11 +128,13 @@ describe('BrowserTabBar structure, scroll isolation, and glass-safe styles', () 
           emit: vi.fn(),
           onTabBarDblClick,
           onStripWheel,
+          onStripTransitionEnd,
           updateOverflowState,
-          onHomeAuxClick: vi.fn(),
+          onHomeMouseDown: vi.fn(),
+          onHomeAuxClick,
           onTabClick: vi.fn(),
           onTabMouseDown: vi.fn(),
-          onTabAuxClick: vi.fn(),
+          onTabAuxClick,
           onTabContextMenu: vi.fn(),
           toggleMenu: vi.fn(),
           onSelect: vi.fn(),
@@ -199,6 +204,17 @@ describe('BrowserTabBar structure, scroll isolation, and glass-safe styles', () 
       tabStrip.dispatchEvent(new WheelEvent('wheel', { deltaY: 120, cancelable: true }))
       expect(onStripWheel).toHaveBeenCalledTimes(1)
 
+      // Transitionend listener is wired on .browser-tab-strip to re-sync overflow after expand/shrink.
+      tabStrip.dispatchEvent(new Event('transitionend'))
+      expect(onStripTransitionEnd).toHaveBeenCalledTimes(1)
+
+      // Middle-click (auxclick) handlers remain wired on both inactive feature tabs and pinned Home.
+      const featureTabs = tabStrip.querySelectorAll<HTMLButtonElement>('.browser-tab:not(.browser-tab-home):not(.browser-tab-detached)')
+      featureTabs[0]!.dispatchEvent(new MouseEvent('auxclick', { button: 1, bubbles: true }))
+      expect(onTabAuxClick).toHaveBeenCalledTimes(1)
+      tabStrip.querySelector('.browser-tab-home')!.dispatchEvent(new MouseEvent('auxclick', { button: 1, bubbles: true }))
+      expect(onHomeAuxClick).toHaveBeenCalledTimes(1)
+
       // Double-click on the tab bar still reaches onTabBarDblClick.
       tabBar!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
       expect(onTabBarDblClick).toHaveBeenCalledTimes(1)
@@ -222,8 +238,62 @@ describe('BrowserTabBar structure, scroll isolation, and glass-safe styles', () 
     expect(script).toContain('() => props.activeTabId')
 
     expect(script).toContain('function updateOverflowState()')
+    expect(script).toContain('function onStripTransitionEnd(event: TransitionEvent)')
+    expect(script).toContain("if (event.propertyName !== 'max-width') return")
+    expect(script).toContain('function ensureTabHorizontallyVisible(tabEl: HTMLElement)')
+    expect(script).toContain('if (event.button === 1) {\n    event.preventDefault()')
     expect(script).toContain('new ResizeObserver')
     expect(script).toContain('stripResizeObserver?.disconnect()')
+  })
+
+  it('uses Chrome-style smooth expand/shrink transitions without hover close overlay on folded tabs', () => {
+    const tabBarSectionStart = stylesSource.indexOf('/* ===== Browser-style floating tab bar ===== */')
+    const previewSectionStart = stylesSource.indexOf('/* ===== Responsive: Preview browser toolbar ===== */')
+    const tabBarCss = stylesSource.slice(tabBarSectionStart, previewSectionStart)
+
+    // Never show an absolute hover close overlay on collapsed tabs.
+    expect(tabBarCss).not.toContain('tab-labels-hidden')
+    expect(tabBarCss).not.toMatch(/\.browser-tab(?::not\(\.active\))?:hover\s+\.browser-tab-close\s*\{[^}]*position\s*:\s*absolute/)
+
+    // Folded inactive tabs keep width: 0 / opacity: 0 / pointer-events: none even when hovered,
+    // and avoid display: none so expand/collapse animates smoothly.
+    const activeOnlyLabelRule = extractCssRule(
+      tabBarCss,
+      '.uie-stack.tab-labels-active-only .browser-tab:not(.active) .browser-tab-label',
+    )
+    expect(activeOnlyLabelRule).toMatch(/max-width\s*:\s*0/)
+    expect(activeOnlyLabelRule).toMatch(/opacity\s*:\s*0/)
+    expect(activeOnlyLabelRule).not.toMatch(/display\s*:\s*none/)
+
+    const activeOnlyCloseRule = extractCssRule(
+      tabBarCss,
+      '.uie-stack.tab-labels-active-only .browser-tab:not(.active) .browser-tab-close,\n.uie-stack.tab-labels-active-only .browser-tab:not(.active):hover .browser-tab-close,\n.uie-stack.tab-labels-active-only .browser-tab:not(.active):focus-within .browser-tab-close,\n.uie-stack.tab-labels-active-only .browser-tab:not(.active) .browser-tab-detach,\n.uie-stack.tab-labels-active-only .browser-tab:not(.active):hover .browser-tab-detach,\n.uie-stack.tab-labels-active-only .browser-tab:not(.active):focus-within .browser-tab-detach',
+    )
+    expect(activeOnlyCloseRule).toMatch(/width\s*:\s*0/)
+    expect(activeOnlyCloseRule).toMatch(/opacity\s*:\s*0/)
+    expect(activeOnlyCloseRule).toMatch(/pointer-events\s*:\s*none/)
+    expect(activeOnlyCloseRule).not.toMatch(/display\s*:\s*none/)
+
+    // Both styles.css and BrowserTabBar.vue scoped styles transition layout dimensions smoothly.
+    const tabRule = extractCssRule(tabBarCss, '.browser-tab')
+    expect(tabRule).toMatch(/transition\s*:[^;]*max-width/)
+    expect(tabRule).toMatch(/transition\s*:[^;]*padding/)
+    expect(tabRule).toMatch(/transition\s*:[^;]*gap/)
+
+    const scopedStyle = parsedSfc.descriptor.styles[0]?.content ?? ''
+    const scopedTabRule = extractCssRule(scopedStyle, '.browser-tab')
+    expect(scopedTabRule).toMatch(/transition\s*:[^;]*max-width/)
+    expect(scopedTabRule).toMatch(/transition\s*:[^;]*padding/)
+    expect(scopedTabRule).toMatch(/transition\s*:[^;]*gap/)
+
+    // Ultra-compact mode keeps active tab expanded (120px cap) while folding inactive tabs to 28px.
+    const ultraTabRule = extractCssRule(tabBarCss, '.uie-stack.mode-ultra .browser-tab')
+    expect(ultraTabRule).toMatch(/max-width\s*:\s*120px/)
+    const ultraInactiveRule = extractCssRule(
+      tabBarCss,
+      '.uie-stack.mode-ultra.tab-labels-active-only .browser-tab:not(.active)',
+    )
+    expect(ultraInactiveRule).toMatch(/max-width\s*:\s*28px/)
   })
 
   it('removes scrollbar-width: thin and configures overflow-hidden bar, scrollbar-free strip, glass-safe mask-image, and pinned actions in styles.css', () => {

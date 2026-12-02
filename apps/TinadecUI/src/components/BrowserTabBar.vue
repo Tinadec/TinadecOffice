@@ -148,6 +148,32 @@ function onStripWheel(event: WheelEvent) {
   }
 }
 
+let pendingRevealAfterExpand = false
+
+function onStripTransitionEnd(event: TransitionEvent) {
+  if (event.propertyName !== 'max-width') return
+  const target = event.target as HTMLElement | null
+  if (!target?.classList.contains('browser-tab')) return
+  updateOverflowState()
+  if (pendingRevealAfterExpand && target.classList.contains('active')) {
+    pendingRevealAfterExpand = false
+    ensureTabHorizontallyVisible(target)
+  }
+}
+
+function ensureTabHorizontallyVisible(tabEl: HTMLElement) {
+  const strip = tabStripRef.value
+  if (!strip) return
+  const stripRect = strip.getBoundingClientRect()
+  const tabRect = tabEl.getBoundingClientRect()
+  if (tabRect.left < stripRect.left) {
+    strip.scrollLeft -= stripRect.left - tabRect.left
+  } else if (tabRect.right > stripRect.right) {
+    strip.scrollLeft += tabRect.right - stripRect.right
+  }
+  updateOverflowState()
+}
+
 function scrollActiveTabIntoView() {
   const el = tabStripRef.value
   if (!el) return
@@ -167,6 +193,7 @@ function scrollActiveTabIntoView() {
 watch(
   () => props.activeTabId,
   () => {
+    pendingRevealAfterExpand = true
     void nextTick(() => {
       scrollActiveTabIntoView()
       updateOverflowState()
@@ -257,6 +284,12 @@ onMounted(() => {
 // when the cursor leaves the main window. The tab bar only seeds the drag and
 // forwards the outcome (detach → floating window; dock drop → split/merge).
 function onTabMouseDown(event: MouseEvent, instance: PersistedCardInstance) {
+  // Prevent Chromium middle-click autoscroll inside the horizontally scrollable
+  // tab strip so auxclick fires reliably and subsequent clicks aren't swallowed.
+  if (event.button === 1) {
+    event.preventDefault()
+    return
+  }
   // Only closable (non-pinned) cards can be torn out.
   if (instance.id === props.homeInstance?.id) return
   if (event.button !== 0) return
@@ -309,6 +342,12 @@ function onTabAuxClick(event: MouseEvent, instance: PersistedCardInstance) {
   emit('close', instance.id)
 }
 
+function onHomeMouseDown(event: MouseEvent) {
+  if (event.button === 1) {
+    event.preventDefault()
+  }
+}
+
 /** Pinned Home is never closable, but still consumes middle-click autoscroll. */
 function onHomeAuxClick(event: MouseEvent) {
   if (event.button !== 1) return
@@ -337,6 +376,7 @@ onUnmounted(() => {
         'has-overflow-right': canScrollRight,
       }"
       @scroll.passive="updateOverflowState"
+      @transitionend="onStripTransitionEnd"
       @wheel="onStripWheel"
     >
       <!-- Pinned Home tab -->
@@ -346,6 +386,7 @@ onUnmounted(() => {
         :class="{ active: activeTabId === homeInstance?.id }"
         :title="t('context.homeTitle')"
         @click="emit('home')"
+        @mousedown="onHomeMouseDown"
         @auxclick="onHomeAuxClick"
       >
         <HomeIcon :size="14" class="browser-tab-icon" />
@@ -520,6 +561,10 @@ onUnmounted(() => {
   background: transparent;
   color: var(--text-muted);
   transition:
+    max-width var(--duration-panel, 240ms) var(--ease-spring-soft, cubic-bezier(0.16, 1, 0.3, 1)),
+    min-width var(--duration-panel, 240ms) var(--ease-spring-soft, cubic-bezier(0.16, 1, 0.3, 1)),
+    padding var(--duration-panel, 240ms) var(--ease-spring-soft, cubic-bezier(0.16, 1, 0.3, 1)),
+    gap var(--duration-panel, 240ms) var(--ease-spring-soft, cubic-bezier(0.16, 1, 0.3, 1)),
     background-color var(--duration-tap, 120ms) var(--ease-snappy, cubic-bezier(0.2, 0, 0, 1)),
     border-color var(--duration-tap, 120ms) var(--ease-snappy, cubic-bezier(0.2, 0, 0, 1)),
     color var(--duration-tap, 120ms) var(--ease-snappy, cubic-bezier(0.2, 0, 0, 1)),
@@ -544,6 +589,8 @@ onUnmounted(() => {
   opacity: 0;
   transform: scale(0.88);
   transition:
+    width var(--duration-panel, 240ms) var(--ease-spring-soft, cubic-bezier(0.16, 1, 0.3, 1)),
+    margin-left var(--duration-panel, 240ms) var(--ease-spring-soft, cubic-bezier(0.16, 1, 0.3, 1)),
     opacity var(--duration-tap, 120ms) var(--ease-snappy, cubic-bezier(0.2, 0, 0, 1)),
     transform var(--duration-tap, 120ms) var(--ease-spring-soft, cubic-bezier(0.16, 1, 0.3, 1)),
     background-color var(--duration-tap, 120ms) var(--ease-snappy, cubic-bezier(0.2, 0, 0, 1)),
@@ -684,5 +731,22 @@ onUnmounted(() => {
   .browser-tab-collapse:active {
     transform: none;
   }
+}
+
+:global([data-reduced-motion='true']) .browser-tab,
+:global([data-reduced-motion='true']) .browser-tab-close,
+:global([data-reduced-motion='true']) .browser-tab-detach,
+:global([data-reduced-motion='true']) .browser-tab-add,
+:global([data-reduced-motion='true']) .browser-tab-collapse,
+:global([data-reduced-motion='true']) .feature-panel-menu-item,
+:global([data-reduced-motion='true']) .feature-panel-menu-icon {
+  transition: none;
+}
+
+:global([data-reduced-motion='true']) .browser-tab-close,
+:global([data-reduced-motion='true']) .browser-tab-detach,
+:global([data-reduced-motion='true']) .browser-tab-add:active,
+:global([data-reduced-motion='true']) .browser-tab-collapse:active {
+  transform: none;
 }
 </style>

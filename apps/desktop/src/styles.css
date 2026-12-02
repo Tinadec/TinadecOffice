@@ -1725,7 +1725,7 @@ button.agent-topology-node:hover,
   gap: 5px;
   max-width: 140px;
   /* P0: Never let a tab shrink below icon size.
-     Icon(14) + padding(18) = 32px absolute minimum. */
+     Icon(14) + padding(16) + border(2) = 32px absolute minimum. */
   min-width: 32px;
   padding: 5px 8px 5px 10px;
   font-size: 12px;
@@ -1736,7 +1736,15 @@ button.agent-topology-node:hover,
   border-radius: 7px;
   cursor: pointer;
   white-space: nowrap;
-  transition: background 0.15s, border-color 0.15s, color 0.15s, box-shadow 0.15s;
+  transition:
+    max-width var(--duration-panel, 240ms) var(--ease-spring-soft, cubic-bezier(0.16, 1, 0.3, 1)),
+    min-width var(--duration-panel, 240ms) var(--ease-spring-soft, cubic-bezier(0.16, 1, 0.3, 1)),
+    padding var(--duration-panel, 240ms) var(--ease-spring-soft, cubic-bezier(0.16, 1, 0.3, 1)),
+    gap var(--duration-panel, 240ms) var(--ease-spring-soft, cubic-bezier(0.16, 1, 0.3, 1)),
+    background-color var(--duration-tap, 120ms) var(--ease-snappy, cubic-bezier(0.2, 0, 0, 1)),
+    border-color var(--duration-tap, 120ms) var(--ease-snappy, cubic-bezier(0.2, 0, 0, 1)),
+    color var(--duration-tap, 120ms) var(--ease-snappy, cubic-bezier(0.2, 0, 0, 1)),
+    box-shadow var(--duration-tap, 120ms) var(--ease-snappy, cubic-bezier(0.2, 0, 0, 1));
   position: relative;
   overflow: hidden;
 }
@@ -1761,9 +1769,14 @@ button.agent-topology-node:hover,
 
 .browser-tab-label {
   min-width: 0;
+  max-width: 110px;
+  opacity: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   flex-shrink: 1;
+  transition:
+    max-width var(--duration-panel, 240ms) var(--ease-spring-soft, cubic-bezier(0.16, 1, 0.3, 1)),
+    opacity var(--duration-pop, 180ms) var(--ease-snappy, cubic-bezier(0.2, 0, 0, 1));
 }
 
 .browser-tab-close {
@@ -1775,7 +1788,14 @@ button.agent-topology-node:hover,
   border-radius: 4px;
   color: var(--text-muted);
   flex-shrink: 0;
-  transition: background 0.12s, color 0.12s;
+  overflow: hidden;
+  transition:
+    width var(--duration-panel, 240ms) var(--ease-spring-soft, cubic-bezier(0.16, 1, 0.3, 1)),
+    margin-left var(--duration-panel, 240ms) var(--ease-spring-soft, cubic-bezier(0.16, 1, 0.3, 1)),
+    opacity var(--duration-tap, 120ms) var(--ease-snappy, cubic-bezier(0.2, 0, 0, 1)),
+    transform var(--duration-tap, 120ms) var(--ease-spring-soft, cubic-bezier(0.16, 1, 0.3, 1)),
+    background-color 0.12s,
+    color 0.12s;
 }
 
 .browser-tab-close:hover {
@@ -1796,8 +1816,15 @@ button.agent-topology-node:hover,
   border-radius: 4px;
   cursor: pointer;
   flex-shrink: 0;
+  overflow: hidden;
   opacity: 0;
-  transition: background 0.12s, color 0.12s, opacity 0.12s;
+  transition:
+    width var(--duration-panel, 240ms) var(--ease-spring-soft, cubic-bezier(0.16, 1, 0.3, 1)),
+    margin-left var(--duration-panel, 240ms) var(--ease-spring-soft, cubic-bezier(0.16, 1, 0.3, 1)),
+    background-color 0.12s,
+    color 0.12s,
+    opacity 0.12s,
+    transform var(--duration-tap, 120ms) var(--ease-spring-soft, cubic-bezier(0.16, 1, 0.3, 1));
 }
 
 .browser-tab:hover .browser-tab-detach {
@@ -1818,7 +1845,13 @@ button.agent-topology-node:hover,
   pointer-events: auto;
   border-style: dashed;
   border-color: var(--border-muted);
-  transition: opacity 0.15s, background 0.15s;
+  transition:
+    max-width var(--duration-panel, 240ms) var(--ease-spring-soft, cubic-bezier(0.16, 1, 0.3, 1)),
+    min-width var(--duration-panel, 240ms) var(--ease-spring-soft, cubic-bezier(0.16, 1, 0.3, 1)),
+    padding var(--duration-panel, 240ms) var(--ease-spring-soft, cubic-bezier(0.16, 1, 0.3, 1)),
+    gap var(--duration-panel, 240ms) var(--ease-spring-soft, cubic-bezier(0.16, 1, 0.3, 1)),
+    opacity 0.15s,
+    background-color 0.15s;
 }
 
 .browser-tab-detached:hover {
@@ -1827,8 +1860,13 @@ button.agent-topology-node:hover,
 }
 
 .browser-tab-detached-icon {
+  width: 10px;
   flex-shrink: 0;
+  overflow: hidden;
   opacity: 0.6;
+  transition:
+    width var(--duration-panel, 240ms) var(--ease-spring-soft, cubic-bezier(0.16, 1, 0.3, 1)),
+    opacity var(--duration-pop, 180ms) var(--ease-snappy, cubic-bezier(0.2, 0, 0, 1));
 }
 
 .browser-tab-detached:hover .browser-tab-detached-icon {
@@ -1910,61 +1948,42 @@ button.agent-topology-node:hover,
    below, which dynamically calculate based on tab count + panel width. */
 
 /* ===== Smart tab label visibility (dynamic, not fixed breakpoint) ===== */
-/* tab-labels-hidden: Not enough space for any label — icon-only mode. */
-.uie-stack.tab-labels-hidden .browser-tab-label {
-  display: none;
-}
-
-.uie-stack.tab-labels-hidden .browser-tab {
-  max-width: 36px;
-  padding: 5px;
-  justify-content: center;
-}
-
-.uie-stack.tab-labels-hidden .browser-tab-home {
-  max-width: 36px;
-}
-
-/* Hide close/detach buttons in icon-only; show on hover */
-.uie-stack.tab-labels-hidden .browser-tab-close,
-.uie-stack.tab-labels-hidden .browser-tab-detach {
-  display: none;
-}
-
-.uie-stack.tab-labels-hidden .browser-tab:hover .browser-tab-close {
-  display: grid;
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  background: var(--surface-hover);
-}
-
-/* tab-labels-active-only: Enough space for the active tab's label only */
-.uie-stack.tab-labels-active-only .browser-tab:not(.active) .browser-tab-label {
-  display: none;
-}
-
+/* tab-labels-active-only: Inactive tabs fold smoothly into icon-only pills without
+   hover-revealed close overlays; clicking a folded tab activates and expands it. */
 .uie-stack.tab-labels-active-only .browser-tab:not(.active) {
-  max-width: 36px;
-  padding: 5px;
-  justify-content: center;
+  max-width: 32px;
+  min-width: 32px;
+  padding: 5px 8px;
+  gap: 0;
+}
+
+.uie-stack.tab-labels-active-only .browser-tab:not(.active) .browser-tab-label {
+  max-width: 0;
+  opacity: 0;
+  pointer-events: none;
 }
 
 .uie-stack.tab-labels-active-only .browser-tab:not(.active) .browser-tab-close,
-.uie-stack.tab-labels-active-only .browser-tab:not(.active) .browser-tab-detach {
-  display: none;
+.uie-stack.tab-labels-active-only .browser-tab:not(.active):hover .browser-tab-close,
+.uie-stack.tab-labels-active-only .browser-tab:not(.active):focus-within .browser-tab-close,
+.uie-stack.tab-labels-active-only .browser-tab:not(.active) .browser-tab-detach,
+.uie-stack.tab-labels-active-only .browser-tab:not(.active):hover .browser-tab-detach,
+.uie-stack.tab-labels-active-only .browser-tab:not(.active):focus-within .browser-tab-detach {
+  width: 0;
+  margin-left: 0;
+  opacity: 0;
+  transform: scale(0.75);
+  pointer-events: none;
 }
 
-.uie-stack.tab-labels-active-only .browser-tab:not(.active):hover .browser-tab-close {
-  display: grid;
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  background: var(--surface-hover);
+.uie-stack.tab-labels-active-only .browser-tab-detached .browser-tab-detached-icon {
+  width: 0;
+  opacity: 0;
 }
 
 /* ===== Responsive: Ultra-compact mode (panel width < 340px) ===== */
-/* Strategy: Tighten tab & action dimensions while keeping pinned actions accessible. */
+/* Strategy: Tighten tab & action dimensions while keeping the active tab expanded
+   (up to 120px) and pinned actions accessible. */
 .uie-stack.mode-ultra .browser-tab-bar {
   padding: 4px;
   gap: 2px;
@@ -1975,9 +1994,27 @@ button.agent-topology-node:hover,
 }
 
 .uie-stack.mode-ultra .browser-tab {
-  max-width: 30px;
+  max-width: 120px;
+  min-width: 32px;
+  padding: 5px 7px 5px 8px;
+  gap: 4px;
+}
+
+.uie-stack.mode-ultra.tab-labels-active-only .browser-tab:not(.active) {
+  max-width: 28px;
   min-width: 28px;
-  padding: 5px 4px;
+  padding: 5px 6px;
+  gap: 0;
+}
+
+.uie-stack.mode-ultra .browser-tab .browser-tab-detach,
+.uie-stack.mode-ultra .browser-tab:hover .browser-tab-detach,
+.uie-stack.mode-ultra .browser-tab:focus-within .browser-tab-detach {
+  width: 0;
+  margin-left: 0;
+  opacity: 0;
+  transform: scale(0.75);
+  pointer-events: none;
 }
 
 .uie-stack.mode-ultra .browser-tab-add,
@@ -1986,6 +2023,24 @@ button.agent-topology-node:hover,
   height: 24px;
   min-width: 24px;
   min-height: 24px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .browser-tab,
+  .browser-tab-label,
+  .browser-tab-close,
+  .browser-tab-detach,
+  .browser-tab-detached-icon {
+    transition: none;
+  }
+}
+
+[data-reduced-motion='true'] .browser-tab,
+[data-reduced-motion='true'] .browser-tab-label,
+[data-reduced-motion='true'] .browser-tab-close,
+[data-reduced-motion='true'] .browser-tab-detach,
+[data-reduced-motion='true'] .browser-tab-detached-icon {
+  transition: none;
 }
 
 /* ===== Responsive: Preview browser toolbar ===== */
