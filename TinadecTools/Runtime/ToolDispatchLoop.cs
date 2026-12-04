@@ -18,7 +18,7 @@ namespace TinadecTools.Runtime;
 /// </summary>
 internal static class ToolDispatchLoop
 {
-    private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
+    private static readonly Logger Logger = LogManager.GetLogger(typeof(ToolDispatchLoop).FullName!);
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> MutatingGates = new(StringComparer.OrdinalIgnoreCase);
 
     public static async Task RunAsync(TextReader input, TextWriter output, CancellationToken cancellationToken = default)

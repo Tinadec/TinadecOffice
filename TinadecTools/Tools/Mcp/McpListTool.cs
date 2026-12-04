@@ -5,7 +5,7 @@ namespace TinadecTools.Tools.Mcp;
 
 public static class McpListTool
 {
-    private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
+    private static readonly Logger Logger = LogManager.GetLogger(typeof(McpListTool).FullName!);
 
     [ToolFunction("mcp_list", Description = "List the configured MCP servers and their status, so you know which server names mcp_search and mcp_invoke can target.")]
     public static async ValueTask<McpListResponse> HandleAsync(McpListParams args, CancellationToken cancellationToken)

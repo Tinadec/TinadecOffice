@@ -476,7 +476,6 @@ async function stageTools(target, toolsExe, dotnetCacheEnv, ripgrepTask) {
 			target.rid,
 			"--self-contained",
 			"true",
-			"-p:PublishAot=false",
 			"-p:PublishSingleFile=true",
 			"-o",
 			output,

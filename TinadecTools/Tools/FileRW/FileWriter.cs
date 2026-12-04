@@ -104,7 +104,7 @@ internal partial class FileWriterJsonContext : JsonSerializerContext { }
 
 public static class FileWriter
 {
-    private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
+    private static readonly Logger Logger = LogManager.GetLogger(typeof(FileWriter).FullName!);
 
     [ToolFunction("replace_lines", RequiresApproval = true,
         Description = "Replace a contiguous 1-based line range (start_row..end_row) with the same number of new lines. Each content item is {content, hash}, where hash is the line_hash that read_file returned for the line being replaced, copied verbatim (e.g. \"12|ab34...\"). A stale hash is rejected before anything is written - re-read and retry. To change the number of lines, use insert_line or delete_line. Approval-gated.")]

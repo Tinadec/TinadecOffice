@@ -19,7 +19,7 @@ internal interface IBrowserBridge
 /// </summary>
 internal sealed class BrowserBridgeClient : IBrowserBridge
 {
-    private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
+    private static readonly Logger Logger = LogManager.GetLogger(typeof(BrowserBridgeClient).FullName!);
     private static readonly TimeSpan EndpointTtl = TimeSpan.FromSeconds(2);
 
     private readonly HttpClient _http;

@@ -5,7 +5,7 @@ namespace TinadecTools.Tools.Mcp;
 
 public static class McpInvokeTool
 {
-    private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
+    private static readonly Logger Logger = LogManager.GetLogger(typeof(McpInvokeTool).FullName!);
 
     // Approving an MCP call is a human control gate, not an implicit claim that
     // the call mutates THIS workspace (an MCP server is an external surface).

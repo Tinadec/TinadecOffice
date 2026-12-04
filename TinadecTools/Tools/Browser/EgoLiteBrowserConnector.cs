@@ -118,7 +118,7 @@ public sealed class EgoLiteBrowserConnector : IBrowserConnector
     public const string MacOsDefaultBundleHelper =
         "/Applications/ego lite.app/Contents/Frameworks/ego Framework.framework/Versions/Current/Helpers/ego-browser";
 
-    private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
+    private static readonly Logger Logger = LogManager.GetLogger(typeof(EgoLiteBrowserConnector).FullName!);
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
     private static readonly Regex RefMarkerPattern = new(
         @"\[ref=(\d+)\b",

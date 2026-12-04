@@ -236,7 +236,7 @@ public static class BrowserToolRegistration
         "wait_for_url, wait_for_text, handle_dialog, extract) under ONE approval and ONE turn, enforcing BrowserNavigationPolicy on every goto step " +
         "and ending with a compact snapshot plus optional multimodal screenshot.";
 
-    private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
+    private static readonly Logger Logger = LogManager.GetLogger(typeof(BrowserToolRegistration).FullName!);
     private static int _registered;
 
     public static void Register()

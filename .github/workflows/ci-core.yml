@@ -14,6 +14,8 @@ on:
       - 'scripts/setup-bubblewrap.mjs'
       - 'scripts/ripgrep-pin.mjs'
       - 'scripts/setup-ripgrep.mjs'
+      - 'scripts/aot-readiness.mjs'
+      - 'scripts/aot-readiness.test.mjs'
       - '.github/workflows/ci-core.yml'
   workflow_dispatch:
     inputs:
@@ -252,6 +254,90 @@ jobs:
           --no-restore
           --filter "FullyQualifiedName~PostgreSqlStorageTests|FullyQualifiedName~PostgreSqlScopeValidationTests|FullyQualifiedName~PostgreSqlMultiFolderWorkspaceTests"
           -m:1
+
+  tools-aot:
+    name: TinadecTools Native AOT (${{ matrix.rid }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            rid: win-x64
+          - os: ubuntu-24.04
+            rid: linux-x64
+          - os: macos-15
+            rid: osx-arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 11.0.100
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/*.fsproj', 'Directory.Build.props', 'global.json') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-
+
+      # Native AOT on Linux links through clang and needs the zlib headers. The hosted image is
+      # not documented to carry both, so install them here rather than learn it from a red run.
+      - name: Install Native AOT toolchain (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang zlib1g-dev
+
+      # No -p:PublishAot here: TinadecTools.csproj declares it, and a global property would
+      # also reach the netstandard2.0 analyzer project, which rejects AOT outright.
+      - name: Publish TinadecTools
+        run: dotnet publish TinadecTools/TinadecTools.csproj -c Release -r ${{ matrix.rid }} -o aot-out
+
+      # A publish that succeeds can still produce a binary that dies on startup, so the gate
+      # also asks it for the tool manifest. The first stdout line must be the JSON response:
+      # console logging belongs on stderr, and anything else on stdout corrupts the protocol.
+      - name: Ask the Native AOT binary for its manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd aot-out
+          exe=./TinadecTools
+          [ -x "$exe" ] || exe=./TinadecTools.exe
+          printf '%s\n' '{"tool_id":"#manifest","session_id":"ci","toolcall_id":1,"approved":false,"params":{}}' | "$exe" > response.json
+          head -n 1 response.json | grep -q '"success":true'
+
+  core-aot-readiness:
+    name: Core Native AOT Readiness Report
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 11.0.100
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/*.fsproj', 'Directory.Build.props', 'global.json') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-
+
+      - name: Build Core with AOT and trim analyzers
+        run: node scripts/aot-readiness.mjs --solution TinadecCore/TinadecCore.slnx --out aot-readiness
+
+      - name: Upload readiness report
+        uses: actions/upload-artifact@v7
+        with:
+          name: core-aot-readiness
+          path: aot-readiness/
+          if-no-files-found: error
 
   docker:
     name: Core API Docker Image

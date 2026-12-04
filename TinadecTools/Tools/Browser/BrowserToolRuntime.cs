@@ -18,7 +18,7 @@ internal enum TaskSpaceControlState
 /// </summary>
 internal sealed partial class BrowserToolRuntime
 {
-    private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
+    private static readonly Logger Logger = LogManager.GetLogger(typeof(BrowserToolRuntime).FullName!);
     private static readonly Lazy<BrowserToolRuntime> LazyDefault = new(
         () => new BrowserToolRuntime(new BrowserBridgeClient(), new BrowserNavigationPolicy()),
         LazyThreadSafetyMode.ExecutionAndPublication);

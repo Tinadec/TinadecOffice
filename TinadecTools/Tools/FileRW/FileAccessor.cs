@@ -39,7 +39,7 @@ internal class FileAccessor : IDisposable
     private readonly SafeFileHandle _handle;
     private readonly bool _canWrite;
     private readonly CancellationToken _cancellationToken;
-    private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
+    private static readonly Logger Logger = LogManager.GetLogger(typeof(FileAccessor).FullName!);
     private static readonly UTF8Encoding Utf8NoBom = new(false);
     private const int StreamBufferSize = 128 * 1024;
 

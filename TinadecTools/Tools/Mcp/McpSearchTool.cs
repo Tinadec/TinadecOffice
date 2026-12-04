@@ -6,7 +6,7 @@ namespace TinadecTools.Tools.Mcp;
 
 public static class McpSearchTool
 {
-    private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
+    private static readonly Logger Logger = LogManager.GetLogger(typeof(McpSearchTool).FullName!);
 
     [ToolFunction("mcp_search", Description = "Search the tool catalog of the configured MCP servers (external integrations). An empty result always carries a reason plus config_path and per-server failures — read them instead of guessing a server or tool id. Built-in workspace tools (ls, file_search, read_file, git_status) work without any MCP server.")]
     public static async ValueTask<McpSearchResponse> HandleAsync(McpSearchParams args, CancellationToken cancellationToken)

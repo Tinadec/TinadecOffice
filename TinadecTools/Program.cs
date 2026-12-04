@@ -24,6 +24,9 @@ if (OperatingSystem.IsWindows() && WindowsSandboxRunner.IsRunnerMode(args))
 if (OperatingSystem.IsLinux() && TinadecTools.Runtime.Sandbox.Posix.LinuxSandboxLauncher.IsMode(args))
     return TinadecTools.Runtime.Sandbox.Posix.LinuxSandboxLauncher.Run(args);
 
+// Console logging has to reach stderr before anything creates a logger; see ConsoleLogRedirect.
+ConsoleLogRedirect.Apply();
+
 // The wire protocol is BOM-free UTF-8; without this, a zh-CN Windows console
 // defaults stdin/stdout to GBK and Core cannot deserialize the JSON lines.
 Console.InputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
