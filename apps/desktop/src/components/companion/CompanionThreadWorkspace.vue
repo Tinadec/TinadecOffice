@@ -1,28 +1,36 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
-  Check,
   Hand,
+  Hash,
+  MessageSquare,
+  MessageSquarePlus,
+  PanelLeft,
   Pause,
   Play,
-  Send,
   Settings,
-  ShieldAlert,
   Sparkles,
   UserPlus,
-  Volume2,
-  VolumeX,
-  Wrench,
   X,
 } from '@lucide/vue'
 import { UiButton } from '@/components/ui'
-import AgentPetAvatar from '@/components/pets/AgentPetAvatar.vue'
-import CompanionWorkSessionCard from './CompanionWorkSessionCard.vue'
+import CompanionAvatar from './CompanionAvatar.vue'
+import CompanionComposer, { type CompanionComposerSubmitPayload } from './CompanionComposer.vue'
+import CompanionMessageStream, { type CompanionStreamProposalItem } from './CompanionMessageStream.vue'
+import type { CompanionMirroredTopicRef } from './CompanionMessageItem.vue'
+import type { CompanionMentionCandidate } from './companionMentions'
 import { useNotifications } from '@/composables/useNotifications'
-import { formatClock } from '@/lib/conversation/format'
+import { useCompanionChatLayout } from '@/composables/useCompanionChatLayout'
+import {
+  useCompanionTopicView,
+  type CompanionTopicSummaryView,
+} from '@/composables/useCompanionTopicView'
+import { COMPANION_TOPIC_UPDATED_EVENT } from '@/events/companionEventTypes'
 import {
   companionApi,
+  companionStreamSupported,
+  subscribeCompanionFeed,
   type CompanionConnectedWorkSession,
   type CompanionConversation,
   type CompanionMandate,
@@ -32,11 +40,18 @@ import {
   type CompanionSummary,
 } from '@/lib/companionApi'
 import {
+  applyTopicSummaryToMessage,
+  applyTopicUpdatedNoticeToMessages,
+  companionTopicApi,
+  extractTopicSummary,
+  type CompanionTopicMessage,
+  type CompanionTopicSummaryDto,
+} from '@/lib/companionTopicApi'
+import {
   activeCompanions,
   activity,
   autonomousCompanions,
   dismissProposalNotice,
-  getWorkSessionById,
   liveProposals,
   liveWorkSessions,
   maxBotHopDepth,
@@ -47,9 +62,13 @@ import {
   streamingTurns,
   workSessionBackflows,
   workSessionsByCompanion,
-  type CompanionLiveToolCall,
 } from '@/lib/companionStore'
-import { avatarKindOf, type AvatarKind } from '@/pets/avatarKind'
+import {
+  buildMessageWorkSessionMap,
+  extractToolCallWorkSessions,
+  formatQuotedMessage,
+  resolveWorkSessionCard,
+} from '@/lib/companionMessageMeta'
 
 const props = defineProps<{
   companion: CompanionSummary | null
@@ -59,13 +78,17 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'edit-companion': [companionId: string]
+  'stop': [conversationId: string]
 }>()
 
-const { t, locale } = useI18n()
+const { t, te, locale } = useI18n()
 const { notify } = useNotifications()
 
+const streamRef = ref<InstanceType<typeof CompanionMessageStream> | null>(null)
+const composerRef = ref<InstanceType<typeof CompanionComposer> | null>(null)
+
 const activeConversation = ref<CompanionConversation | null>(null)
-const messages = ref<CompanionMessage[]>([])
+const messages = ref<CompanionTopicMessage[]>([])
 const trackedRuns = ref<Record<string, CompanionRun>>({})
 const mandates = ref<CompanionMandate[]>([])
 const recruitments = ref<CompanionRecruitment[]>([])
@@ -77,20 +100,45 @@ const inviteTargetId = ref('')
 const inviteShareHistory = ref(false)
 const hopBlockedNotice = ref<{ depth: number; limit: number } | null>(null)
 const voiceEnabled = ref(false)
-const logRef = ref<HTMLElement | null>(null)
+
+// Explicit named-topic creation state (Plan C: explicit topic from composer toolbar)
+const newTopicMode = ref(false)
+const newTopicTitle = ref('')
+const openingTopicMsgId = ref<string | null>(null)
 
 let loadSeq = 0
 let lastSeq = 0
 let lastSpokenId: string | null = null
+let unsubscribeTopicFeed: (() => void) | null = null
 
 const live2dSlugsList = computed(() => [...(props.live2dSlugs ?? [])])
 const speechAvailable = computed(
   () => typeof window !== 'undefined' && typeof window.speechSynthesis !== 'undefined' && typeof SpeechSynthesisUtterance !== 'undefined',
 )
 
-function kindOf(slug: string | null | undefined): AvatarKind {
-  return avatarKindOf(slug, live2dSlugsList.value) ?? 'sprite'
+function label(key: string, zh: string, en: string): string {
+  if (te(key)) return t(key)
+  return locale.value.startsWith('zh') ? zh : en
 }
+
+// Per-conversation dual chat layout (`bubble` default for DM, `compact` default for Group)
+const layoutScopeId = computed(() =>
+  activeConversation.value?.id
+    ?? props.conversationId
+    ?? (props.companion?.id ? `dm:${props.companion.id}` : ''),
+)
+const conversationKind = computed<'private' | 'group'>(() =>
+  activeConversation.value?.kind === 'group' ? 'group' : 'private',
+)
+const { layout: chatLayout, toggleLayout } = useCompanionChatLayout(layoutScopeId, conversationKind)
+
+// Shared topic drawer / focus panel controller
+const {
+  activeTopic,
+  openDrawer: openTopicDrawer,
+  lastTopicSummaryEvent,
+  lastMirroredMessageEvent,
+} = useCompanionTopicView()
 
 function speakText(text: string) {
   if (!voiceEnabled.value || !speechAvailable.value || !text.trim()) return
@@ -110,8 +158,7 @@ function toggleVoice() {
 
 async function scrollToBottom() {
   await nextTick()
-  const el = logRef.value
-  if (el) el.scrollTop = el.scrollHeight
+  await streamRef.value?.scrollToBottom()
 }
 
 async function loadThread() {
@@ -126,6 +173,8 @@ async function loadThread() {
   const seq = ++loadSeq
   loading.value = true
   hopBlockedNotice.value = null
+  newTopicMode.value = false
+  newTopicTitle.value = ''
   try {
     const conv = convId
       ? await companionApi.getConversation(convId)
@@ -138,7 +187,7 @@ async function loadThread() {
       companionApi.listRecruitments().catch(() => [] as CompanionRecruitment[]),
     ])
     if (seq !== loadSeq) return
-    messages.value = msgList ?? []
+    messages.value = (msgList ?? []) as CompanionTopicMessage[]
     lastSeq = messages.value.reduce((max, row) => Math.max(max, row.seq), 0)
     mandates.value = botMandates ?? []
     recruitments.value = allRecruits ?? []
@@ -162,8 +211,8 @@ async function catchUpMessages() {
     const fresh = await companionApi.listMessages(conv.id, lastSeq || undefined, 200)
     if (!fresh.length || activeConversation.value?.id !== conv.id) return
     const known = new Set(messages.value.map((m) => m.id))
-    const appended: CompanionMessage[] = []
-    for (const row of fresh) {
+    const appended: CompanionTopicMessage[] = []
+    for (const row of fresh as CompanionTopicMessage[]) {
       if (!known.has(row.id)) {
         appended.push(row)
         messages.value.push(row)
@@ -195,20 +244,59 @@ watch(() => activeLiveTurns.value.map((turn) => turn.body).join('\u0000'), () =>
   void scrollToBottom()
 })
 
+// Sync topic summary updates emitted from CompanionTopicPanel (drawer or focus mode)
+watch(lastTopicSummaryEvent, (evt) => {
+  if (!evt) return
+  applySummaryUpdate(evt.summary)
+})
+
+// Append mirrored messages sent from CompanionTopicPanel (`also_send_to_main: true`)
+watch(lastMirroredMessageEvent, (evt) => {
+  if (!evt) return
+  const msg = evt.message
+  if (activeConversation.value?.id !== msg.conversation_id) return
+  if (!messages.value.some((m) => m.id === msg.id)) {
+    messages.value = [...messages.value, msg]
+    lastSeq = Math.max(lastSeq, msg.seq)
+    void scrollToBottom()
+  }
+})
+
+function applySummaryUpdate(summary: CompanionTopicSummaryDto) {
+  const convId = activeConversation.value?.id
+  if (!convId) return
+  if (summary.parent_conversation_id && summary.parent_conversation_id !== convId) return
+  const rootId = summary.root_message_id
+  if (!rootId) return
+  let changed = false
+  const next = messages.value.map((msg) => {
+    if (msg.id !== rootId) return msg
+    changed = true
+    return applyTopicSummaryToMessage(msg, summary)
+  })
+  if (changed) messages.value = next
+}
+
+onMounted(() => {
+  if (companionStreamSupported()) {
+    unsubscribeTopicFeed = subscribeCompanionFeed((notice) => {
+      if (notice.type !== COMPANION_TOPIC_UPDATED_EVENT || !notice.topicUpdated) return
+      const convId = activeConversation.value?.id
+      if (!convId || notice.topicUpdated.parentConversationId !== convId) return
+      messages.value = applyTopicUpdatedNoticeToMessages(messages.value, notice.topicUpdated)
+      if (notice.topicUpdated.mirroredMessageId) {
+        void catchUpMessages()
+      }
+    })
+  }
+})
+
 const orderedMessages = computed(() => [...messages.value].sort((a, b) => a.seq - b.seq))
 
-const pendingProposals = computed(() => {
+const pendingProposals = computed<CompanionStreamProposalItem[]>(() => {
   const botId = props.companion?.id
-  const items: Array<{
-    key: string
-    kind: 'mandate' | 'recruitment'
-    id: string
-    companionId: string
-    revision: number
-    title: string
-    summary: string
-    dispatchedSessionId?: string | null
-  }> = []
+  const convId = activeConversation.value?.id ?? null
+  const items: CompanionStreamProposalItem[] = []
   const seen = new Set<string>()
   for (const m of mandates.value) {
     if (m.status !== 'proposed') continue
@@ -240,6 +328,7 @@ const pendingProposals = computed(() => {
   }
   for (const live of liveProposals.value) {
     if (live.status !== 'proposed') continue
+    if (live.conversationId && convId && live.conversationId !== convId) continue
     if (botId && live.companionId && live.companionId !== botId) continue
     const key = `${live.kind}:${live.proposalId}`
     if (seen.has(key)) continue
@@ -256,17 +345,6 @@ const pendingProposals = computed(() => {
   return items
 })
 
-const WORK_SESSION_TOOL_NAMES = new Set([
-  'companion_create_session',
-  'companion_dispatch',
-  'companion_steer_run',
-  'companion_cancel_run',
-  'companion_read_run',
-  'companion_session_detail',
-  'companion_side_question',
-  'companion_list_approvals',
-])
-
 const WORK_SESSION_ACTIVITY_KINDS = new Set([
   'work_session_backflow',
   'companion_dispatched',
@@ -274,112 +352,22 @@ const WORK_SESSION_ACTIVITY_KINDS = new Set([
   'companion_session_created',
 ])
 
-interface ParsedSessionHint {
-  sessionId: string
-  runId: string | null
-  title: string | null
-  status: string | null
-}
-
-function extractWorkSessionHints(text: string | null | undefined): ParsedSessionHint[] {
-  if (!text) return []
-  const hints: ParsedSessionHint[] = []
-  const seen = new Set<string>()
-  const idPatterns = [
-    /["']?\bsession_id["']?\s*[=:]\s*["']?([0-9a-fA-F-]{8,64}|[A-Za-z0-9_-]{6,64})["']?/g,
-    /["']?\bsessionId["']?\s*[=:]\s*["']?([0-9a-fA-F-]{8,64}|[A-Za-z0-9_-]{6,64})["']?/g,
-  ]
-  const runMatch = text.match(/["']?\brun_id["']?\s*[=:]\s*["']?([0-9a-fA-F-]{8,64}|[A-Za-z0-9_-]{6,64})["']?/)
-    ?? text.match(/["']?\brunId["']?\s*[=:]\s*["']?([0-9a-fA-F-]{8,64}|[A-Za-z0-9_-]{6,64})["']?/)
-  const titleMatch = text.match(/会话「([^」]+)」/)
-    ?? text.match(/"(?:session_title|title)"\s*:\s*"([^"]+)"/)
-  let inferredStatus: string | null = null
-  if (text.includes('浏览器人工接管') || text.includes('browser_handoff')) inferredStatus = 'browser_handoff'
-  else if (text.includes('待审批') || text.includes('awaiting_approval')) inferredStatus = 'awaiting_approval'
-  else if (text.includes('执行失败') || text.includes('回流 · 失败')) inferredStatus = 'failed'
-  else if (text.includes('已完成')) inferredStatus = 'completed'
-
-  for (const pattern of idPatterns) {
-    for (const match of text.matchAll(pattern)) {
-      const sessionId = match[1]?.trim()
-      if (!sessionId || seen.has(sessionId)) continue
-      seen.add(sessionId)
-      hints.push({
-        sessionId,
-        runId: runMatch?.[1]?.trim() ?? null,
-        title: titleMatch?.[1]?.trim() ?? null,
-        status: inferredStatus,
-      })
-    }
-  }
-  return hints
-}
-
-function resolveWorkSessionCard(
-  sessionId: string,
-  fallback?: { runId?: string | null; title?: string | null; status?: string | null; projectName?: string | null; modeName?: string | null; summary?: string | null },
-): CompanionConnectedWorkSession {
-  const cached = liveWorkSessions.value[sessionId] ?? getWorkSessionById(sessionId)
-  if (cached) return cached
-  return {
-    session_id: sessionId,
-    title: fallback?.title || t('companionCenter.chat.dispatchCardTitle'),
-    project_id: null,
-    project_name: fallback?.projectName ?? null,
-    mode_name: fallback?.modeName ?? null,
-    latest_run_id: fallback?.runId ?? null,
-    latest_run_status: fallback?.status ?? 'running',
-    latest_run_summary: fallback?.summary ?? null,
-    plan_summary: null,
-    plan_progress: null,
-    pending_approvals: [],
-  }
-}
-
-function toolCallWorkSessions(toolCalls: CompanionLiveToolCall[]): CompanionConnectedWorkSession[] {
-  const seen = new Set<string>()
-  const cards: CompanionConnectedWorkSession[] = []
-  for (const call of toolCalls) {
-    if (!WORK_SESSION_TOOL_NAMES.has(call.toolName)) continue
-    const hints = [
-      ...extractWorkSessionHints(call.resultPreview),
-      ...extractWorkSessionHints(call.argumentsPreview),
-    ]
-    for (const hint of hints) {
-      if (seen.has(hint.sessionId)) continue
-      seen.add(hint.sessionId)
-      cards.push(resolveWorkSessionCard(hint.sessionId, {
-        runId: hint.runId,
-        title: hint.title,
-        status: hint.status ?? (call.status === 'failed' ? 'failed' : 'running'),
-      }))
-    }
-  }
-  return cards
-}
-
-/** Map each message id -> inline work-session cards (keeping each session_id on the newest message that mentions it). */
 const messageWorkSessionMap = computed<Record<string, CompanionConnectedWorkSession[]>>(() => {
-  // Touch reactive maps so cards refresh immediately when SSE or listWorkSessions updates them.
   void liveWorkSessions.value
   void workSessionsByCompanion.value
-  const latestMsgBySession = new Map<string, { msgId: string; hint: ParsedSessionHint }>()
-  for (const msg of orderedMessages.value) {
-    if (msg.author_kind !== 'system' && msg.author_kind !== 'companion') continue
-    for (const hint of extractWorkSessionHints(msg.body)) {
-      latestMsgBySession.set(hint.sessionId, { msgId: msg.id, hint })
-    }
+  return buildMessageWorkSessionMap(orderedMessages.value, t('companionCenter.chat.dispatchCardTitle'))
+})
+
+const liveTurnWorkSessions = computed<Record<string, CompanionConnectedWorkSession[]>>(() => {
+  void liveWorkSessions.value
+  void workSessionsByCompanion.value
+  const map: Record<string, CompanionConnectedWorkSession[]> = {}
+  const fallbackTitle = t('companionCenter.chat.dispatchCardTitle')
+  for (const turn of activeLiveTurns.value) {
+    const cards = extractToolCallWorkSessions(turn.toolCalls, fallbackTitle)
+    if (cards.length) map[turn.runId] = cards
   }
-  const byMsg: Record<string, CompanionConnectedWorkSession[]> = {}
-  for (const { msgId, hint } of latestMsgBySession.values()) {
-    const card = resolveWorkSessionCard(hint.sessionId, {
-      runId: hint.runId,
-      title: hint.title,
-      status: hint.status,
-    })
-    ;(byMsg[msgId] ??= []).push(card)
-  }
-  return byMsg
+  return map
 })
 
 const inlineRenderedSessionIds = computed(() => {
@@ -387,8 +375,8 @@ const inlineRenderedSessionIds = computed(() => {
   for (const cards of Object.values(messageWorkSessionMap.value)) {
     for (const card of cards) ids.add(card.session_id)
   }
-  for (const turn of activeLiveTurns.value) {
-    for (const card of toolCallWorkSessions(turn.toolCalls)) ids.add(card.session_id)
+  for (const cards of Object.values(liveTurnWorkSessions.value)) {
+    for (const card of cards) ids.add(card.session_id)
   }
   return ids
 })
@@ -400,6 +388,7 @@ const topWorkSessionCards = computed<CompanionConnectedWorkSession[]>(() => {
   const botId = props.companion?.id ?? null
   const cards: CompanionConnectedWorkSession[] = []
   const seen = new Set<string>(inlineRenderedSessionIds.value)
+  const fallbackTitle = t('companionCenter.chat.dispatchCardTitle')
 
   const pushUnique = (
     sessionId: string,
@@ -407,10 +396,9 @@ const topWorkSessionCards = computed<CompanionConnectedWorkSession[]>(() => {
   ) => {
     if (!sessionId || seen.has(sessionId)) return
     seen.add(sessionId)
-    cards.push(resolveWorkSessionCard(sessionId, fallback))
+    cards.push(resolveWorkSessionCard(sessionId, fallbackTitle, fallback))
   }
 
-  // 1. Live SSE backflow events for this conversation (or urgent awaiting_approval / browser_handoff for this companion).
   for (const backflow of workSessionBackflows.value) {
     const matchesConv = Boolean(convId && backflow.conversationId === convId)
     const matchesBot = Boolean(botId && backflow.companionId === botId)
@@ -420,13 +408,11 @@ const topWorkSessionCards = computed<CompanionConnectedWorkSession[]>(() => {
     }
   }
 
-  // 2. Sessions dispatched directly from runs triggered in this thread.
   for (const run of Object.values(trackedRuns.value)) {
     if (!run.dispatched_session_id) continue
     pushUnique(run.dispatched_session_id, { runId: run.id, status: run.status })
   }
 
-  // 3. Durable work-session activities for this thread/companion with active or urgent state.
   for (const row of activity.value) {
     if (!WORK_SESSION_ACTIVITY_KINDS.has(row.kind)) continue
     const matchesConv = Boolean(convId && row.conversation_id === convId)
@@ -452,6 +438,59 @@ function onWorkSessionMutated() {
   if (props.companion?.id) void refreshWorkSessions(props.companion.id)
 }
 
+const isGroupConversation = computed(() => activeConversation.value?.kind === 'group')
+
+const companionById = computed(() => {
+  const map = new Map<string, CompanionSummary>()
+  for (const bot of activeCompanions.value) map.set(bot.id, bot)
+  if (props.companion) map.set(props.companion.id, props.companion)
+  return map
+})
+
+/** Active companion members participating in the current conversation. */
+const conversationCompanions = computed<CompanionSummary[]>(() => {
+  const members = activeConversation.value?.members ?? []
+  const result: CompanionSummary[] = []
+  const seen = new Set<string>()
+  for (const member of members) {
+    if (member.member_kind !== 'companion' || member.status !== 'active' || !member.companion_id) continue
+    if (seen.has(member.companion_id)) continue
+    seen.add(member.companion_id)
+    const known = companionById.value.get(member.companion_id)
+    if (known) {
+      result.push(known)
+    } else {
+      result.push({
+        id: member.companion_id,
+        name: member.name || t('companion.title'),
+        role: 'autonomous',
+        status: 'active',
+      } as CompanionSummary)
+    }
+  }
+  if (!result.length && props.companion) result.push(props.companion)
+  return result
+})
+
+/** Group `@Bot` mention candidates passed into CompanionComposer. */
+const groupMentionCandidates = computed<CompanionMentionCandidate[]>(() => {
+  if (!isGroupConversation.value) return []
+  return conversationCompanions.value.map((bot) => ({
+    id: bot.id,
+    name: bot.name,
+    avatar: bot.avatar ?? null,
+    tagline: bot.tagline ?? null,
+  }))
+})
+
+const headerAvatars = computed(() => {
+  if (isGroupConversation.value && conversationCompanions.value.length > 1) {
+    return conversationCompanions.value.slice(0, 3)
+  }
+  const single = props.companion ?? conversationCompanions.value[0] ?? null
+  return single ? [single] : []
+})
+
 const inviteCandidates = computed(() => {
   const memberIds = new Set(
     (activeConversation.value?.members ?? [])
@@ -469,15 +508,19 @@ const threadTitle = computed(() => {
 
 const threadPaused = computed(() => activeConversation.value?.autonomy_paused === true)
 const activeSpeaking = computed(() => Boolean(props.companion && stageCues.value[props.companion.id]?.speaking))
+const canStopStreaming = computed(() => activeLiveTurns.value.length > 0 || activeSpeaking.value)
 
-function authorName(msg: CompanionMessage): string {
-  if (msg.author_kind === 'user') return t('companion.chat.you')
-  if (msg.author_kind === 'system') return t('companion.chat.system')
-  return msg.author_name ?? activeCompanions.value.find((c) => c.id === msg.author_companion_id)?.name ?? props.companion?.name ?? t('companion.title')
+function toggleNewTopicMode() {
+  newTopicMode.value = !newTopicMode.value
+  if (!newTopicMode.value) {
+    newTopicTitle.value = ''
+  } else {
+    composerRef.value?.focus()
+  }
 }
 
-async function send() {
-  const body = draft.value.trim()
+async function handleComposerSubmit(payload: CompanionComposerSubmitPayload) {
+  const body = payload.body.trim()
   const conv = activeConversation.value
   if (!body || !conv || sending.value) return
   sending.value = true
@@ -486,13 +529,61 @@ async function send() {
     const idempotencyKey = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
       ? crypto.randomUUID()
       : undefined
+
+    // Explicit topic creation flow (Flow b: "发起新话题")
+    if (newTopicMode.value) {
+      const title = newTopicTitle.value.trim() || null
+      const res = await companionTopicApi.startTopic(conv.id, {
+        title,
+        body,
+        ...(payload.addressedTo.length ? { addressed_to: payload.addressedTo } : {}),
+        channel_kind: 'desktop_chat',
+      }, idempotencyKey)
+      draft.value = ''
+      newTopicMode.value = false
+      newTopicTitle.value = ''
+      if (res.root_message) {
+        const idx = messages.value.findIndex((m) => m.id === res.root_message.id)
+        if (idx >= 0) {
+          messages.value = messages.value.map((m, i) => (i === idx ? res.root_message : m))
+        } else {
+          messages.value = [...messages.value, res.root_message]
+          lastSeq = Math.max(lastSeq, res.root_message.seq)
+        }
+      }
+      for (const run of res.runs ?? []) {
+        trackedRuns.value = { ...trackedRuns.value, [run.id]: run }
+      }
+      const capped = (res.skipped_runs ?? []).find((item) => item.reason === 'hop_depth_limit')
+      if (capped) {
+        hopBlockedNotice.value = { depth: maxBotHopDepth.value, limit: maxBotHopDepth.value }
+      }
+      const startedTopicId = typeof res.topic?.id === 'string' ? res.topic.id : ''
+      const startedTopicTitle = typeof res.topic?.title === 'string' ? res.topic.title : title
+      if (startedTopicId) {
+        openTopicDrawer({
+          topicId: startedTopicId,
+          parentConversationId: conv.id,
+          parentConversationKind: conversationKind.value,
+          rootMessageId: res.root_message?.id ?? res.topic.root_message_id ?? '',
+          title: startedTopicTitle,
+          rootMessage: res.root_message ?? null,
+          mentionCandidates: groupMentionCandidates.value,
+        })
+      }
+      await scrollToBottom()
+      return
+    }
+
+    // Standard zero-friction main conversation message
     const res = await companionApi.sendMessage(conv.id, {
       body,
+      ...(payload.addressedTo.length ? { addressed_to: payload.addressedTo } : {}),
       channel_kind: 'desktop_chat',
     }, idempotencyKey)
     draft.value = ''
     if (res.message && !messages.value.some((m) => m.id === res.message.id)) {
-      messages.value.push(res.message)
+      messages.value.push(res.message as CompanionTopicMessage)
       lastSeq = Math.max(lastSeq, res.message.seq)
     }
     for (const run of res.runs ?? []) {
@@ -510,13 +601,125 @@ async function send() {
   }
 }
 
-function onComposerKeydown(event: KeyboardEvent) {
-  if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return
-  event.preventDefault()
-  void send()
+async function handleReplyInTopic(msg: CompanionMessage) {
+  const conv = activeConversation.value
+  if (!conv) return
+  const existing = extractTopicSummary(msg)
+  if (existing) {
+    openTopicDrawer({
+      topicId: existing.topic_id,
+      parentConversationId: conv.id,
+      parentConversationKind: conversationKind.value,
+      rootMessageId: msg.id,
+      title: existing.topic_title,
+      rootMessage: msg,
+      mentionCandidates: groupMentionCandidates.value,
+    })
+    return
+  }
+  if (openingTopicMsgId.value === msg.id) return
+  openingTopicMsgId.value = msg.id
+  try {
+    const res = await companionTopicApi.ensureTopicFromMessage(conv.id, msg.id)
+    if (res.root_message) {
+      messages.value = messages.value.map((row) => (row.id === msg.id ? res.root_message : row))
+    }
+    const ensuredTopicId = typeof res.topic?.id === 'string' ? res.topic.id : ''
+    const ensuredTopicTitle = typeof res.topic?.title === 'string' ? res.topic.title : null
+    if (ensuredTopicId) {
+      openTopicDrawer({
+        topicId: ensuredTopicId,
+        parentConversationId: conv.id,
+        parentConversationKind: conversationKind.value,
+        rootMessageId: msg.id,
+        title: ensuredTopicTitle,
+        rootMessage: res.root_message ?? msg,
+        mentionCandidates: groupMentionCandidates.value,
+      })
+    }
+  } catch (error) {
+    notify.error(error)
+  } finally {
+    if (openingTopicMsgId.value === msg.id) openingTopicMsgId.value = null
+  }
 }
 
-async function decideProposal(item: (typeof pendingProposals.value)[number], decision: 'approved' | 'denied') {
+function handleOpenTopicSummary(summary: CompanionTopicSummaryView) {
+  const conv = activeConversation.value
+  if (!conv) return
+  const rootMsg = messages.value.find((m) => m.id === summary.rootMessageId) ?? null
+  openTopicDrawer({
+    topicId: summary.topicId,
+    parentConversationId: conv.id,
+    parentConversationKind: conversationKind.value,
+    rootMessageId: summary.rootMessageId,
+    title: summary.title,
+    rootMessage: rootMsg,
+    mentionCandidates: groupMentionCandidates.value,
+  })
+}
+
+function handleOpenMirroredTopic(refItem: CompanionMirroredTopicRef) {
+  const conv = activeConversation.value
+  if (!conv) return
+  const rootMsg = messages.value.find((m) => extractTopicSummary(m)?.topic_id === refItem.topicId) ?? null
+  openTopicDrawer({
+    topicId: refItem.topicId,
+    parentConversationId: conv.id,
+    parentConversationKind: conversationKind.value,
+    rootMessageId: rootMsg?.id ?? refItem.rootMessageId ?? '',
+    title: refItem.title,
+    rootMessage: rootMsg,
+    mentionCandidates: groupMentionCandidates.value,
+  })
+}
+
+function handleQuoteMessage(payload: { message: CompanionMessage; authorName: string }) {
+  const snippet = formatQuotedMessage(payload.authorName, payload.message.body)
+  if (!snippet) return
+  if (composerRef.value?.insertText) {
+    composerRef.value.insertText(snippet)
+  } else {
+    draft.value = draft.value ? `${draft.value}\n${snippet}` : snippet
+  }
+  composerRef.value?.focus()
+}
+
+function handleStopStreaming() {
+  if (speechAvailable.value) {
+    try { window.speechSynthesis.cancel() } catch { /* ignore */ }
+  }
+  const convId = activeConversation.value?.id
+  if (convId) {
+    const nextTurns = { ...streamingTurns.value }
+    let turnsChanged = false
+    const speakingBotIds = new Set<string>()
+    for (const [runId, turn] of Object.entries(nextTurns)) {
+      if (turn.conversationId === convId) {
+        if (turn.companionId) speakingBotIds.add(turn.companionId)
+        delete nextTurns[runId]
+        turnsChanged = true
+      }
+    }
+    if (turnsChanged) streamingTurns.value = nextTurns
+    if (props.companion?.id) speakingBotIds.add(props.companion.id)
+    if (speakingBotIds.size) {
+      const nextCues = { ...stageCues.value }
+      let cuesChanged = false
+      for (const botId of speakingBotIds) {
+        if (nextCues[botId]?.speaking) {
+          nextCues[botId] = { ...nextCues[botId]!, speaking: false, updatedAt: Date.now() }
+          cuesChanged = true
+        }
+      }
+      if (cuesChanged) stageCues.value = nextCues
+    }
+    emit('stop', convId)
+  }
+}
+
+async function decideProposal(payload: { item: CompanionStreamProposalItem; decision: 'approved' | 'denied' }) {
+  const { item, decision } = payload
   try {
     if (item.kind === 'mandate') {
       await companionApi.decideMandate(item.companionId, item.id, item.revision, decision)
@@ -569,6 +772,8 @@ async function confirmInvite() {
 }
 
 onBeforeUnmount(() => {
+  unsubscribeTopicFeed?.()
+  unsubscribeTopicFeed = null
   if (speechAvailable.value) {
     try { window.speechSynthesis.cancel() } catch { /* ignore */ }
   }
@@ -585,12 +790,28 @@ onBeforeUnmount(() => {
     <template v-else>
       <header class="thread-header">
         <div class="thread-header-left">
-          <AgentPetAvatar
-            v-if="companion"
-            :pet-slug="companion.avatar ?? ''"
-            :avatar-kind="kindOf(companion.avatar)"
+          <div
+            v-if="headerAvatars.length > 1"
+            class="thread-header-avatar-cluster"
+            data-testid="thread-header-avatar-cluster"
+          >
+            <CompanionAvatar
+              v-for="bot in headerAvatars"
+              :key="bot.id"
+              :companion="bot"
+              :live2d-ids="live2dSlugsList"
+              :size="24"
+              class="thread-cluster-avatar"
+              data-testid="thread-header-avatar"
+            />
+          </div>
+          <CompanionAvatar
+            v-else-if="headerAvatars.length === 1"
+            :companion="headerAvatars[0]"
+            :live2d-ids="live2dSlugsList"
             :size="32"
             :alt="threadTitle"
+            data-testid="thread-header-avatar"
           />
           <div class="thread-title-group">
             <div class="thread-title-row">
@@ -605,17 +826,23 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="thread-header-actions">
+          <!-- Dual chat layout switcher (IM Bubble <-> Discord Workbench Compact) -->
           <button
             type="button"
-            class="thread-icon-btn"
-            :title="speechAvailable ? t(voiceEnabled ? 'companionCenter.chat.voiceOn' : 'companionCenter.chat.voiceOff') : t('companionCenter.chat.voiceUnsupported')"
-            :disabled="!speechAvailable"
-            data-testid="companion-voice-toggle"
-            @click="toggleVoice"
+            class="thread-layout-toggle"
+            :class="`is-${chatLayout}`"
+            :title="chatLayout === 'bubble'
+              ? label('companionCenter.chat.switchToCompact', '切换为工作台紧凑模式', 'Switch to compact workbench layout')
+              : label('companionCenter.chat.switchToBubble', '切换为气泡对话模式', 'Switch to IM bubble layout')"
+            :data-chat-style="chatLayout"
+            data-testid="companion-chat-layout-toggle"
+            @click="toggleLayout"
           >
-            <Volume2 v-if="voiceEnabled" :size="15" aria-hidden="true" />
-            <VolumeX v-else :size="15" aria-hidden="true" />
+            <MessageSquare v-if="chatLayout === 'bubble'" :size="13" aria-hidden="true" />
+            <PanelLeft v-else :size="13" aria-hidden="true" />
+            <span>{{ chatLayout === 'bubble' ? label('companionCenter.chat.layoutBubble', '气泡', 'Bubble') : label('companionCenter.chat.layoutCompact', '紧凑', 'Compact') }}</span>
           </button>
+
           <button
             v-if="companion"
             type="button"
@@ -672,115 +899,91 @@ onBeforeUnmount(() => {
         </button>
       </form>
 
-      <!-- Pending inline autonomy proposals & live engineering work-session cards -->
-      <div v-if="pendingProposals.length || topWorkSessionCards.length" class="thread-inline-cards" data-testid="companion-thread-work-sessions">
-        <div v-for="proposal in pendingProposals" :key="proposal.key" class="inline-proposal-card" data-testid="companion-proposal-card">
-          <ShieldAlert :size="15" class="proposal-icon" aria-hidden="true" />
-          <div class="inline-card-copy">
-            <strong>{{ t('companionCenter.chat.proposalTitle') }} · {{ proposal.title }}</strong>
-            <p>{{ proposal.summary }}</p>
-          </div>
-          <div class="inline-card-actions">
-            <UiButton size="sm" variant="default" data-testid="proposal-approve-btn" @click="decideProposal(proposal, 'approved')">
-              <Check :size="13" aria-hidden="true" />
-              <span>{{ t('companionCenter.chat.approve') }}</span>
-            </UiButton>
-            <UiButton size="sm" variant="outline" data-testid="proposal-deny-btn" @click="decideProposal(proposal, 'denied')">
-              <X :size="13" aria-hidden="true" />
-              <span>{{ t('companionCenter.chat.deny') }}</span>
-            </UiButton>
-          </div>
-        </div>
+      <!-- Dual-layout message stream with Markdown, avatars, business cards, and Feishu-style topics -->
+      <CompanionMessageStream
+        ref="streamRef"
+        :messages="orderedMessages"
+        :live-turns="activeLiveTurns"
+        :layout="chatLayout"
+        :loading="loading"
+        :companions="activeCompanions"
+        :active-companion="companion"
+        :message-work-session-map="messageWorkSessionMap"
+        :live-turn-work-sessions="liveTurnWorkSessions"
+        :pending-proposals="pendingProposals"
+        :top-work-session-cards="topWorkSessionCards"
+        :hop-blocked-notice="hopBlockedNotice"
+        :active-topic-id="activeTopic?.topicId ?? null"
+        :live2d-slugs="live2dSlugsList"
+        @reply-in-topic="handleReplyInTopic"
+        @open-topic="handleOpenTopicSummary"
+        @open-mirrored-topic="handleOpenMirroredTopic"
+        @quote="handleQuoteMessage"
+        @decide-proposal="decideProposal"
+        @approval-decided="onWorkSessionMutated"
+        @run-cancelled="onWorkSessionMutated"
+        @browser-takeover="onWorkSessionMutated"
+      />
 
-        <CompanionWorkSessionCard
-          v-for="ws in topWorkSessionCards"
-          :key="ws.session_id"
-          :session="ws"
-          compact
-          @approval-decided="onWorkSessionMutated"
-          @run-cancelled="onWorkSessionMutated"
-          @browser-takeover="onWorkSessionMutated"
-        />
-      </div>
-
-      <div ref="logRef" class="thread-messages" role="log" aria-live="polite" data-testid="companion-message-log">
-        <p v-if="loading" class="thread-status">{{ t('companion.chat.loading') }}</p>
-        <p v-else-if="!orderedMessages.length && !activeLiveTurns.length" class="thread-status">{{ t('companion.chat.noMessages') }}</p>
-
-        <article
-          v-for="msg in orderedMessages"
-          :key="msg.id"
-          class="thread-bubble"
-          :class="`is-${msg.author_kind}`"
-          data-testid="companion-message-row"
-        >
-          <header class="bubble-meta">
-            <strong>{{ authorName(msg) }}</strong>
-            <time v-if="msg.created_at">{{ formatClock(msg.created_at, locale) }}</time>
-          </header>
-          <p class="bubble-body">{{ msg.body }}</p>
-          <div v-if="messageWorkSessionMap[msg.id]?.length" class="bubble-work-sessions">
-            <CompanionWorkSessionCard
-              v-for="ws in messageWorkSessionMap[msg.id]"
-              :key="ws.session_id"
-              :session="ws"
-              compact
-              @approval-decided="onWorkSessionMutated"
-              @run-cancelled="onWorkSessionMutated"
-              @browser-takeover="onWorkSessionMutated"
-            />
-          </div>
-        </article>
-
-        <!-- Real-time SSE streamed assistant replies + tool call badges -->
-        <article
-          v-for="turn in activeLiveTurns"
-          :key="turn.runId"
-          class="thread-bubble is-companion is-streaming"
-          data-testid="companion-streaming-bubble"
-        >
-          <header class="bubble-meta">
-            <strong>{{ companion?.name ?? t('companion.title') }}</strong>
-            <span class="streaming-badge">{{ t('companionCenter.chat.streaming') }}</span>
-          </header>
-          <div v-if="turn.toolCalls.length" class="streaming-tools">
-            <span v-for="call in turn.toolCalls" :key="call.callId" class="streaming-tool-pill" :class="`is-${call.status}`">
-              <Wrench :size="11" aria-hidden="true" />
-              <span>{{ t('companionCenter.chat.toolCalling', { tool: call.toolName }) }} ({{ call.status }})</span>
-            </span>
-          </div>
-          <div v-if="toolCallWorkSessions(turn.toolCalls).length" class="bubble-work-sessions">
-            <CompanionWorkSessionCard
-              v-for="ws in toolCallWorkSessions(turn.toolCalls)"
-              :key="ws.session_id"
-              :session="ws"
-              compact
-              @approval-decided="onWorkSessionMutated"
-              @run-cancelled="onWorkSessionMutated"
-              @browser-takeover="onWorkSessionMutated"
-            />
-          </div>
-          <p v-if="turn.body" class="bubble-body">{{ turn.body }}</p>
-        </article>
-
-        <p v-if="hopBlockedNotice" class="thread-hop-notice" role="status" data-testid="companion-hop-notice">
-          {{ t('companionCenter.chat.hopBlocked', hopBlockedNotice) }}
-        </p>
-      </div>
-
-      <form class="thread-composer" data-testid="companion-thread-form" @submit.prevent="send">
-        <textarea
+      <!-- Decoupled Composer aligned with ComposerBar.vue + explicit "发起新话题" entry -->
+      <footer class="thread-composer-dock" data-testid="companion-thread-composer">
+        <CompanionComposer
+          ref="composerRef"
           v-model="draft"
-          class="thread-input"
-          rows="2"
-          :placeholder="t('companionCenter.chat.placeholder', { name: threadTitle })"
-          @keydown="onComposerKeydown"
-        />
-        <UiButton type="submit" size="sm" :disabled="!draft.trim() || sending || !activeConversation" data-testid="companion-send-btn">
-          <Send :size="14" aria-hidden="true" />
-          <span>{{ t('companion.chat.send') }}</span>
-        </UiButton>
-      </form>
+          :placeholder="newTopicMode
+            ? label('companionCenter.topic.newTopicBodyPlaceholder', '输入新话题的首条内容…', 'Write the opening message for this topic...')
+            : t('companionCenter.chat.placeholder', { name: threadTitle })"
+          :disabled="!activeConversation"
+          :busy="sending"
+          :can-stop="canStopStreaming"
+          :mention-candidates="groupMentionCandidates"
+          :live2d-ids="live2dSlugsList"
+          :show-voice-toggle="true"
+          :voice-enabled="voiceEnabled"
+          :voice-supported="speechAvailable"
+          @submit="handleComposerSubmit"
+          @stop="handleStopStreaming"
+          @toggle-voice="toggleVoice"
+        >
+          <template v-if="newTopicMode" #header>
+            <div class="new-topic-header-bar" data-testid="companion-new-topic-bar">
+              <Hash :size="13" class="new-topic-icon" aria-hidden="true" />
+              <input
+                v-model="newTopicTitle"
+                type="text"
+                class="new-topic-title-input"
+                :placeholder="label('companionCenter.topic.titleOptionalPlaceholder', '话题标题（可选）…', 'Topic title (optional)...')"
+                data-testid="companion-new-topic-title"
+                @keydown.esc.prevent="toggleNewTopicMode"
+              />
+              <button
+                type="button"
+                class="new-topic-cancel-btn"
+                :title="label('common.cancel', '取消新话题', 'Cancel new topic')"
+                data-testid="companion-new-topic-cancel"
+                @click="toggleNewTopicMode"
+              >
+                <X :size="13" aria-hidden="true" />
+              </button>
+            </div>
+          </template>
+
+          <template #toolbar-left>
+            <button
+              type="button"
+              class="composer-topic-trigger"
+              :class="{ 'is-active': newTopicMode }"
+              :disabled="!activeConversation"
+              :title="label('companionCenter.topic.startNewTopicTooltip', '发起新话题（可填标题）', 'Start a new topic (optional title)')"
+              data-testid="companion-start-topic-toggle"
+              @click="toggleNewTopicMode"
+            >
+              <MessageSquarePlus :size="13" aria-hidden="true" />
+              <span>{{ label('companionCenter.topic.startNewTopic', '新话题', 'New topic') }}</span>
+            </button>
+          </template>
+        </CompanionComposer>
+      </footer>
     </template>
   </main>
 </template>
@@ -801,6 +1004,16 @@ onBeforeUnmount(() => {
   padding: 12px 16px; border-bottom: 1px solid var(--border-muted);
 }
 .thread-header-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
+.thread-header-avatar-cluster {
+  display: inline-flex; align-items: center; flex-shrink: 0;
+}
+.thread-cluster-avatar {
+  border-radius: 999px;
+  box-shadow: 0 0 0 2px var(--surface-section);
+}
+.thread-cluster-avatar + .thread-cluster-avatar {
+  margin-left: -7px;
+}
 .thread-title-group { min-width: 0; flex: 1; }
 .thread-title-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .thread-title-row h2 {
@@ -828,6 +1041,26 @@ onBeforeUnmount(() => {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .thread-header-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.thread-layout-toggle {
+  display: inline-flex; align-items: center; gap: 5px;
+  height: 28px; padding: 0 9px; margin-right: 2px;
+  border-radius: var(--radius-control, 6px);
+  border: 1px solid var(--border-muted);
+  background: var(--surface-raised);
+  color: var(--text-secondary);
+  font: inherit; font-size: 11.5px; font-weight: 500;
+  white-space: nowrap; flex-shrink: 0; cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+.thread-layout-toggle:hover {
+  background: var(--surface-hover, var(--surface-raised));
+  color: var(--text-primary);
+  border-color: color-mix(in srgb, var(--accent-primary) 32%, var(--border-muted));
+}
+.thread-layout-toggle:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent-primary) 65%, transparent);
+  outline-offset: 1px;
+}
 .thread-icon-btn {
   display: inline-flex; align-items: center; justify-content: center;
   width: 28px; height: 28px; flex-shrink: 0; white-space: nowrap;
@@ -860,90 +1093,107 @@ onBeforeUnmount(() => {
   display: inline-flex; align-items: center; gap: 5px;
   white-space: nowrap; flex-shrink: 0; font-size: 12px; cursor: pointer;
 }
+.thread-check input[type="checkbox"] {
+  width: 14px; height: 14px; min-width: 14px; min-height: 0;
+  margin: 0; padding: 0; flex-shrink: 0;
+  border: none; border-radius: 3px; background: transparent; box-shadow: none;
+  appearance: auto; accent-color: var(--accent-primary); cursor: pointer;
+}
+.thread-check input[type="checkbox"]:focus {
+  border-color: transparent; box-shadow: none;
+}
 .thread-check input:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--accent-primary) 65%, transparent);
   outline-offset: 1px;
 }
-.thread-invite-bar :deep(button[type="submit"]),
-.inline-card-actions :deep(button),
-.inline-dispatch-card :deep(button) {
+.thread-invite-bar :deep(button[type="submit"]) {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   height: 28px; padding: 0 10px; border-radius: var(--radius-control, 6px);
   font-size: 12px; white-space: nowrap; flex-shrink: 0;
 }
-.thread-inline-cards { display: flex; flex-direction: column; gap: 6px; padding: 10px 16px 0; }
-.inline-proposal-card, .inline-dispatch-card {
-  display: flex; align-items: center; gap: 10px; padding: 8px 12px;
-  border-radius: var(--radius-card, 10px); border: 1px solid var(--border-card);
-  background: var(--surface-raised); font-size: 12px; min-width: 0;
+.thread-composer-dock {
+  padding: 10px 14px 12px;
+  background: transparent;
 }
-.proposal-icon { color: var(--accent-warning, #eab308); flex-shrink: 0; }
-.inline-card-copy { flex: 1; min-width: 0; }
-.inline-card-copy strong {
-  display: block; min-width: 0;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+.new-topic-header-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border-muted);
+  background: color-mix(in srgb, var(--accent-primary) 7%, transparent);
 }
-.inline-card-copy p { margin: 2px 0 0; font-size: 11px; color: var(--text-muted); overflow-wrap: anywhere; }
-.inline-card-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
-.thread-messages {
-  flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px;
-  display: flex; flex-direction: column; gap: 10px;
+.new-topic-icon {
+  color: var(--accent-primary);
+  flex-shrink: 0;
 }
-.thread-status, .thread-hop-notice {
-  margin: 0; font-size: 12px; color: var(--text-muted); text-align: center; padding: 6px 10px;
-  font-variant-numeric: tabular-nums;
+.new-topic-title-input {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  outline: none;
 }
-.thread-hop-notice {
-  border-radius: var(--radius-control, 8px);
-  border: 1px solid color-mix(in srgb, var(--accent-warning, #eab308) 28%, transparent);
-  background: color-mix(in srgb, var(--accent-warning, #eab308) 10%, transparent);
+.new-topic-title-input:focus {
+  border-color: transparent;
+  box-shadow: none;
 }
-.thread-bubble {
-  max-width: 82%; padding: 9px 12px; border-radius: var(--radius-card, 10px);
-  border: 1px solid var(--border-muted); background: var(--surface-raised);
+.new-topic-title-input::placeholder {
+  color: var(--text-muted);
+  font-weight: 400;
 }
-.thread-bubble.is-user {
-  align-self: flex-end;
-  background: color-mix(in srgb, var(--accent-primary) 13%, var(--surface-raised));
-  border-color: color-mix(in srgb, var(--accent-primary) 28%, var(--border-muted));
+.new-topic-cancel-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
 }
-.thread-bubble.is-companion { align-self: flex-start; }
-.thread-bubble.is-system { align-self: center; font-size: 12px; opacity: 0.85; }
-.bubble-meta {
-  display: flex; align-items: center; gap: 8px; min-width: 0;
-  font-size: 11px; color: var(--text-muted); margin-bottom: 4px;
+.new-topic-cancel-btn:hover {
+  background: var(--surface-hover, var(--surface-raised));
+  color: var(--text-primary);
 }
-.bubble-meta strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bubble-meta time { flex-shrink: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.streaming-badge { color: var(--accent-primary); font-weight: 600; white-space: nowrap; flex-shrink: 0; }
-.streaming-tools { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 6px; }
-.streaming-tool-pill {
-  display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--accent-primary) 24%, transparent);
-  background: color-mix(in srgb, var(--accent-primary) 12%, transparent);
-  color: var(--accent-primary); font-size: 11px; white-space: nowrap; flex-shrink: 0;
+.composer-topic-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--radius-control, 6px);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
 }
-.bubble-body { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.5; }
-.bubble-work-sessions {
-  display: flex; flex-direction: column; gap: 6px; margin-top: 8px; min-width: 0;
+.composer-topic-trigger:hover:not(:disabled) {
+  background: var(--surface-hover, var(--surface-raised));
+  color: var(--text-primary);
 }
-.thread-composer {
-  display: flex; align-items: flex-end; gap: 8px; padding: 10px 14px;
-  border-top: 1px solid var(--border-muted); background: color-mix(in srgb, var(--surface-raised) 50%, transparent);
+.composer-topic-trigger.is-active {
+  background: color-mix(in srgb, var(--accent-primary) 13%, transparent);
+  border-color: color-mix(in srgb, var(--accent-primary) 30%, transparent);
+  color: var(--accent-primary);
 }
-.thread-composer :deep(button[type="submit"]) {
-  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  height: 32px; padding: 0 12px; border-radius: var(--radius-control, 8px);
-  font-size: 12px; font-weight: 600; white-space: nowrap; flex-shrink: 0;
-}
-.thread-input {
-  flex: 1; min-width: 0; resize: none; padding: 8px 10px;
-  border: 1px solid var(--border-card); border-radius: var(--radius-control, 8px);
-  background: var(--surface-input, var(--surface-raised)); color: var(--text-primary); font: inherit; font-size: 13px;
-}
-.thread-input:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent-primary) 65%, transparent);
-  outline-offset: 1px;
-  border-color: var(--accent-primary);
+.composer-topic-trigger:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 </style>

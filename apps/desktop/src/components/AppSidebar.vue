@@ -63,25 +63,36 @@ const { t, te, locale } = useI18n()
 const { confirm } = useNotifications()
 const { isElectronMac, isFullScreen } = usePlatform()
 
-const props = defineProps<{
-  projects: ProjectDto[]
-  sessions: SessionDto[]
-  selectedProjectId: string | null
-  selectedSessionId: string | null
-  busy: boolean
+const props = withDefaults(defineProps<{
+  projects?: ProjectDto[]
+  sessions?: SessionDto[]
+  selectedProjectId?: string | null
+  selectedSessionId?: string | null
+  busy?: boolean
   collapsed?: boolean
   spaceActive?: boolean
   /** The companion centre is the third destination of the view menu; active while its page is open. */
   companionCenterActive?: boolean
   /**
    * The companion centre mounts this same sidebar, with the same brand header and the same footer
-   * (profile + the three shell buttons). Only the work-domain middle — new chat, market, the
-   * workspace/session list — is replaced by companion navigation.
+   * (profile + the three shell buttons). Only the work-domain middle — new chat, board, the
+   * workspace/session list — is replaced by the `#companion-body` slot (or companion navigation).
    */
   companionDomain?: boolean
   panelStyle?: Record<string, string>
   panelDataAttrs?: Record<string, string>
   workspaceLoadStates?: Record<string, WorkspaceLoadState>
+}>(), {
+  projects: () => [],
+  sessions: () => [],
+  selectedProjectId: null,
+  selectedSessionId: null,
+  busy: false,
+})
+
+defineSlots<{
+  /** Custom middle content for Companion mode (e.g. CompanionContactsRail) sharing the exact AppSidebar topbar & footer shell. */
+  'companion-body'?: (props: { collapsed: boolean }) => unknown
 }>()
 
 const emit = defineEmits<{
@@ -110,7 +121,11 @@ const emit = defineEmits<{
 }>()
 
 const list = useWorkspaceList()
-watch(() => [freeWorkspaceKey, ...props.projects.map(selectionKey)], keys => list.reconcile(keys), { immediate: true })
+watch(
+  () => (props.companionDomain ? null : [freeWorkspaceKey, ...props.projects.map(selectionKey)]),
+  keys => { if (keys) list.reconcile(keys) },
+  { immediate: true },
+)
 const draggedWorkspace = ref<string | null>(null)
 const dragOverKey = ref<string | null>(null)
 const dragOverAfter = ref(false)
@@ -435,16 +450,17 @@ const activityCandidates = computed<ActivityCandidate[]>(() => {
 })
 const { runs: activityRuns, refresh: refreshActivity } = useRecentActivity(
   () => activityCandidates.value,
-  { enabled: () => activityEnabled.value },
+  { enabled: () => !props.companionDomain && activityEnabled.value },
 )
 watch(activityEnabled, enabled => {
+  if (props.companionDomain) return
   syncActivityClock(enabled)
   if (enabled) void refreshActivity()
 })
 // A view restored from the local record is already on at mount: without this it would sit on
 // "状态未知" until the next session change moved the roster signature.
 onMounted(() => {
-  if (!activityEnabled.value) return
+  if (props.companionDomain || !activityEnabled.value) return
   syncActivityClock(true)
   void refreshActivity()
 })
@@ -782,6 +798,7 @@ function restoreSidebarScrollTop() {
 }
 
 onMounted(() => {
+  if (props.companionDomain) return
   // An option that is already on when the window opens still needs its first read; the clock
   // only exists while the view does.
   syncActivityClock(list.state.value.activity)
@@ -792,7 +809,7 @@ onMounted(() => {
   window.addEventListener('tinadec:board-summary-changed', onBoardSummaryEvent)
 })
 watch(() => props.busy, (busy, wasBusy) => {
-  if (!wasBusy || busy) return
+  if (props.companionDomain || !wasBusy || busy) return
   // A finished run is exactly what turns one activity card from "进行中" into its outcome.
   void refreshActivity()
 })
@@ -950,9 +967,17 @@ watch([displayName, () => props.collapsed], async () => {
       </UiButton>
     </nav>
 
-    <!-- Companion domain: the same chrome, none of the work-domain middle. These entries change
-         what the centre shows; they never touch the work session or the selected project. -->
-    <nav v-if="companionDomain" class="sidebar-nav sidebar-nav-companion" :aria-label="t('sidebar.companionNav')">
+    <!-- Companion domain: the same chrome (topbar + footer), none of the work-domain middle.
+         When the host supplies `#companion-body`, it owns the scrollable middle region; otherwise
+         fall back to the compact companion navigation shortcuts. -->
+    <div
+      v-if="companionDomain && $slots['companion-body']"
+      class="sidebar-companion-body"
+      data-testid="sidebar-companion-body"
+    >
+      <slot name="companion-body" :collapsed="Boolean(collapsed)" />
+    </div>
+    <nav v-else-if="companionDomain" class="sidebar-nav sidebar-nav-companion" :aria-label="t('sidebar.companionNav')">
       <UiButton
         variant="ghost"
         size="sm"
@@ -1574,6 +1599,14 @@ watch([displayName, () => props.collapsed], async () => {
 }
 .peer-mounted-row.is-offline .sidebar-list-item-text {
   color: var(--text-secondary);
+}
+.sidebar-companion-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
 }
 .peer-mounted-main {
   min-width: 0;

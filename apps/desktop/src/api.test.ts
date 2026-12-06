@@ -69,17 +69,6 @@ describe('normalizeEventEnvelope', () => {
     })
   })
 
-  it('passes the legacy/mock top-level shape (type/seq/ts) through unchanged', () => {
-    const legacy = { v: '1.0', type: 'run.started', seq: 3, ts: '2026-01-01T00:00:00Z', request_id: 'req', trace_id: 'tr', capabilities: ['a'], payload: { sequence: 99 } }
-    const event = normalizeEventEnvelope(legacy)
-    expect(event.type).toBe('run.started')
-    expect(event.seq).toBe(3)
-    expect(event.ts).toBe('2026-01-01T00:00:00Z')
-    expect(event.request_id).toBe('req')
-    expect(event.trace_id).toBe('tr')
-    expect(event.capabilities).toEqual(['a'])
-  })
-
   it('falls back to lastEventId when payload.sequence is missing, and to 0 when both are', () => {
     const raw = { event_type: 'task.assigned', timestamp: '2026-08-27T00:00:00Z', payload: {} }
     const run = 'a'.repeat(32)

@@ -34,6 +34,7 @@ import {
 } from '@/composables/useTerminalSource'
 import { useHostAccess } from '@/lib/hostAccess'
 import { resolveWebGatewayBase } from '@/lib/hostConnection'
+import { currentEndpointScope, resolveEndpointHttpUrl } from '@/lib/endpointScope'
 
 // ---- Types ----
 
@@ -227,7 +228,13 @@ async function loadShells(): Promise<void> {
   }
   if (!isElectronTerminalAvailable() && isWebTerminalAvailable()) {
     try {
-      const res = await fetch(`${resolveWebGatewayBase()}/api/v1/web-terminal/shells`, {
+      const gatewayBase = resolveWebGatewayBase()
+      const endpoint = currentEndpointScope()
+      const shellsUrl = resolveEndpointHttpUrl('/api/v1/web-terminal/shells', {
+        endpoint,
+        gatewayBase,
+      })
+      const res = await fetch(shellsUrl, {
         credentials: 'include',
         headers: { accept: 'application/json' },
       })
@@ -306,6 +313,7 @@ async function createTerminalInstance(
       const webSource = createWebTerminalSource({
         shellId,
         cwd: plainText(options.cwd),
+        endpoint: currentEndpointScope(),
         onReady: (meta) => {
           const target = terminalInstances.value.find((entry) => entry.id === id)
           if (!target) return

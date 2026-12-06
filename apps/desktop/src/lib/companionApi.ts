@@ -10,6 +10,7 @@ import {
   COMPANION_SETTINGS_EVENT,
   COMPANION_STAGE_CUE_EVENT,
   COMPANION_TOOL_CALL_EVENT,
+  COMPANION_TOPIC_UPDATED_EVENT,
   COMPANION_WORK_SESSION_EVENT,
   isCompanionEventBroadcast,
   type CompanionEventBroadcast,
@@ -17,6 +18,8 @@ import {
   type CompanionEventPayload,
   type CompanionEventType,
   type CompanionHeartbeatPayload,
+  type CompanionTopicParticipantNotice,
+  type CompanionTopicUpdatedNotice,
   type CompanionWorkSessionApprovalNotice,
   type CompanionWorkSessionNotice,
 } from '@/events/companionEventTypes'
@@ -246,6 +249,7 @@ export interface CompanionMessagePostInput {
   idempotency_key?: string
   channel_kind?: CompanionChannelKind
   thread_key?: string | null
+  also_send_to_main?: boolean
 }
 
 export interface CompanionSettingsPatchInput {
@@ -377,6 +381,16 @@ export interface CompanionAvatar {
   created_at: string
 }
 
+export interface CompanionAvatarImage {
+  id: string
+  file_name: string
+  content_type: string
+  size_bytes: number
+  url: string
+  avatar_value: string
+  created_at: string
+}
+
 export interface CompanionLive2dSdkStatus {
   ready: boolean
   installed?: boolean
@@ -456,6 +470,14 @@ export const companionApi = {
   live2dSdkScriptUrl: () => `${gatewayUrl}/api/v1/companion-avatars/sdk/live2dcubismcore.min.js`,
   companionAvatarAssetUrl: (avatarId: string, relativePath: string) =>
     `${gatewayUrl}/api/v1/companion-avatars/${encodeURIComponent(avatarId)}/assets/${relativePath.split('/').filter(Boolean).map(encodeURIComponent).join('/')}`,
+  uploadCompanionAvatarImage: (input: { file_name?: string; content_type?: string; content_base64: string }) =>
+    request<CompanionAvatarImage>('/api/v1/companion-avatars/images', {
+      method: 'POST', body: JSON.stringify(input),
+    }),
+  deleteCompanionAvatarImage: (imageId: string) =>
+    request<void>(`/api/v1/companion-avatars/images/${encodeURIComponent(imageId)}`, { method: 'DELETE' }),
+  companionAvatarImageUrl: (imageId: string) =>
+    `${gatewayUrl}/api/v1/companion-avatars/images/${encodeURIComponent(imageId)}`,
 
   listCompanions: (includeArchived?: boolean) =>
     request<CompanionSummary[]>(`/api/v1/companions${query({ include_archived: includeArchived })}`),
@@ -800,6 +822,40 @@ function noticeOf(type: CompanionEventType, payload: CompanionEventPayload, curs
       base.workSession = ws
     } else {
       base.workSession = null
+    }
+  } else if (type === COMPANION_TOPIC_UPDATED_EVENT) {
+    const parentConversationId = asNonEmptyString(payload.parent_conversation_id)
+    const rootMessageId = asNonEmptyString(payload.root_message_id)
+    const topicId = asNonEmptyString(payload.topic_id) ?? base.conversationId
+    if (parentConversationId && rootMessageId && topicId) {
+      const rawParticipants = Array.isArray(payload.participant_companions) ? payload.participant_companions : []
+      const participantCompanions: CompanionTopicParticipantNotice[] = rawParticipants
+        .map((item): CompanionTopicParticipantNotice | null => {
+          const rec = asRecord(item)
+          const companionId = asNonEmptyString(rec?.companion_id ?? rec?.id)
+          if (!companionId) return null
+          return {
+            companion_id: companionId,
+            name: asNonEmptyString(rec?.name) ?? '',
+            avatar: asNonEmptyString(rec?.avatar) ?? null,
+          }
+        })
+        .filter((item): item is CompanionTopicParticipantNotice => item !== null)
+      const updated: CompanionTopicUpdatedNotice = {
+        parentConversationId,
+        rootMessageId,
+        topicId,
+        topicTitle: asNonEmptyString(payload.topic_title),
+        replyCount: typeof payload.reply_count === 'number' && Number.isFinite(payload.reply_count) ? payload.reply_count : 0,
+        participantCompanions,
+        lastReplyPreview: asNonEmptyString(payload.last_reply_preview),
+        lastReplyAt: asNonEmptyString(payload.last_reply_at),
+        mirroredMessageId: asNonEmptyString(payload.mirrored_message_id),
+      }
+      base.conversationId = base.conversationId ?? topicId
+      base.topicUpdated = updated
+    } else {
+      base.topicUpdated = null
     }
   }
   return base

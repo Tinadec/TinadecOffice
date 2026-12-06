@@ -23,7 +23,8 @@
 import { ref } from 'vue'
 import i18n from '@/i18n'
 import { assertHostAccess } from './hostAccess'
-import { runStorageId } from './storageScope'
+import { runStorageId, storageHeaders } from './storageScope'
+import { currentEndpointScope, rewriteApiPathForEndpoint, type EndpointInput } from './endpointScope'
 import type { SseChunk } from '@/generated/client'
 
 function gatewayUrl(): string {
@@ -44,6 +45,8 @@ export interface RunStreamOptions {
   autoReconnect?: boolean
   fetchImpl?: typeof fetch
   reconnectDelayMs?: number
+  /** Endpoint is captured when the stream is created so a later UI switch cannot retarget it. */
+  endpoint?: EndpointInput
 }
 
 export interface RunStreamHandle {
@@ -134,7 +137,8 @@ function isTerminal(kind: string): boolean {
  * the Vue composable below only adds component unmount cleanup.
  */
 export function createRunStream(options: RunStreamOptions): RunStreamHandle {
-  const storageId = options.storageId ?? runStorageId(options.runId)
+  const endpointScope = currentEndpointScope(options.endpoint)
+  const storageId = options.storageId ?? runStorageId(options.runId, endpointScope)
   const status = ref<RunStreamStatus>('idle')
   const lastSeq = ref<number | null>(options.cursor == null ? null : Number(options.cursor))
   const error = ref<Error | null>(null)
@@ -187,12 +191,15 @@ export function createRunStream(options: RunStreamOptions): RunStreamHandle {
     abort = connectionAbort
     status.value = attempt === 0 ? 'connecting' : 'reconnecting'
     const search = cursor == null ? '' : `?after_seq=${encodeURIComponent(String(cursor))}`
-    const headers: Record<string, string> = { accept: 'text/event-stream', 'x-tinadec-storage-id': storageId }
-    if (cursor != null) headers['last-event-id'] = String(cursor)
+    const rawPath = `/api/v1/runs/${encodeURIComponent(options.runId)}/stream${search}`
+    const routedPath = rewriteApiPathForEndpoint(rawPath, endpointScope, { gatewayBase: gatewayUrl() })
+    const headers = storageHeaders(rawPath, { storageId, endpointId: endpointScope })
+    headers.set('accept', 'text/event-stream')
+    if (cursor != null) headers.set('last-event-id', String(cursor))
     try {
-      await assertHostAccess(`/api/v1/runs/${encodeURIComponent(options.runId)}/stream`, connectionAbort.signal)
+      await assertHostAccess(routedPath, connectionAbort.signal)
       if (stopped || connectionAbort.signal.aborted) return
-      const response = await fetchImpl(`${gatewayUrl()}/api/v1/runs/${encodeURIComponent(options.runId)}/stream${search}`, {
+      const response = await fetchImpl(`${gatewayUrl()}${routedPath}`, {
         headers,
         signal: connectionAbort.signal,
       })

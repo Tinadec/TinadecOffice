@@ -18,10 +18,11 @@ public sealed class CompanionConversationService(
     IDbContextFactory<CompanionDbContext> dbFactory,
     ITenantContextAccessor tenant,
     ICompanionRuntime runtime,
-    ICompanionChannel? channel = null)
+    ICompanionChannel? channel = null,
+    ICompanionStreamBroker? streamBroker = null)
 {
     private const int DefaultTurnBudget = 6;
-    private readonly ICompanionChannel _channel = channel ?? new CompanionChannelService(dbFactory, runtime);
+    private readonly ICompanionChannel _channel = channel ?? new CompanionChannelService(dbFactory, runtime, streamBroker);
 
     private Guid TenantId => tenant.Current.TenantId;
 
@@ -135,7 +136,7 @@ public sealed class CompanionConversationService(
         var query =
             from conversation in db.Conversations.AsNoTracking()
             join member in db.ConversationMembers.AsNoTracking() on conversation.Id equals member.ConversationId
-            where conversation.TenantId == tenantId && member.TenantId == tenantId
+            where conversation.TenantId == tenantId && conversation.Kind != "topic" && member.TenantId == tenantId
                 && member.MemberKind == "companion" && member.CompanionId == companionId && member.Status == "active"
             select conversation;
         if (!includeGroups) query = query.Where(x => x.Kind == "private");
@@ -158,8 +159,8 @@ public sealed class CompanionConversationService(
     {
         var tenantId = TenantId;
         var wantedKind = TrimToNull(kind)?.ToLowerInvariant();
-        if (wantedKind is not null && wantedKind is not ("private" or "group"))
-            throw Invalid("kind must be 'private' or 'group'.");
+        if (wantedKind is not null && wantedKind is not ("private" or "group" or "topic"))
+            throw Invalid("kind must be 'private', 'group', or 'topic'.");
         var wantedOrigin = TrimToNull(origin)?.ToLowerInvariant();
         if (wantedOrigin is not null && wantedOrigin is not ("user" or "companion"))
             throw Invalid("origin must be 'user' or 'companion'.");
@@ -170,6 +171,7 @@ public sealed class CompanionConversationService(
 
         var query = db.Conversations.AsNoTracking().Where(x => x.TenantId == tenantId);
         if (wantedKind is not null) query = query.Where(x => x.Kind == wantedKind);
+        else query = query.Where(x => x.Kind != "topic");
         if (wantedOrigin == "companion")
         {
             query = query.Where(x => x.Origin == "companion"
@@ -206,7 +208,430 @@ public sealed class CompanionConversationService(
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         var row = await db.Conversations.AsNoTracking()
             .SingleOrDefaultAsync(x => x.Id == conversationId && x.TenantId == tenantId, cancellationToken).ConfigureAwait(false);
-        return row is null ? null : await BuildConversationAsync(db, tenantId, row, cancellationToken).ConfigureAwait(false);
+        return row is null ? null : await BuildConversationAsync(db, tenantId, row, cancellationToken, includeRootMessage: row.Kind == "topic").ConfigureAwait(false);
+    }
+
+    public async Task<object> UpdateTitleAsync(Guid conversationId, string? title, CancellationToken cancellationToken = default)
+    {
+        var tenantId = TenantId;
+        var normalized = TrimToNull(title);
+        if (normalized is { Length: > 256 }) throw Invalid("title must be at most 256 characters.");
+
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var conversation = await db.Conversations
+            .SingleOrDefaultAsync(x => x.Id == conversationId && x.TenantId == tenantId, cancellationToken).ConfigureAwait(false)
+            ?? throw ConversationNotFound();
+
+        if (!string.Equals(conversation.Title, normalized, StringComparison.Ordinal))
+        {
+            var now = DateTimeOffset.UtcNow;
+            conversation.Title = normalized;
+            conversation.Revision++;
+            db.Activities.Add(new CompanionActivityRecord
+            {
+                Id = Guid.NewGuid(),
+                TenantId = tenantId,
+                Kind = conversation.Kind == "topic" ? "topic_updated" : "conversation_updated",
+                CompanionId = null,
+                ConversationId = conversation.Id,
+                Summary = conversation.Kind == "topic"
+                    ? $"更新话题标题为「{normalized ?? "未命名话题"}」"
+                    : $"更新会话标题为「{normalized ?? "会话"}」",
+                PayloadJson = JsonSerializer.Serialize(new
+                {
+                    title = normalized,
+                    parent_conversation_id = conversation.ParentConversationId,
+                    root_message_id = conversation.RootMessageId
+                }),
+                CreatedAt = now
+            });
+            await CompanionActivities.SaveAsync(db, tenantId, cancellationToken).ConfigureAwait(false);
+
+            if (conversation.Kind == "topic")
+            {
+                var summary = await CompanionTopicAggregator.LoadSingleAsync(db, tenantId, conversation, cancellationToken).ConfigureAwait(false);
+                if (summary is not null)
+                    CompanionTopicAggregator.PublishUpdated(streamBroker, tenantId, summary);
+            }
+        }
+
+        return await BuildConversationAsync(db, tenantId, conversation, cancellationToken, includeRootMessage: conversation.Kind == "topic")
+            .ConfigureAwait(false);
+    }
+
+    // ── topics (true context-isolated sub-conversations) ──
+
+    public async Task<object> ListTopicsAsync(Guid parentConversationId, int? limit, CancellationToken cancellationToken = default)
+    {
+        var tenantId = TenantId;
+        var pageSize = Math.Clamp(limit ?? 50, 1, 200);
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var parent = await db.Conversations.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.Id == parentConversationId && x.TenantId == tenantId, cancellationToken).ConfigureAwait(false)
+            ?? throw ConversationNotFound();
+        if (parent.Kind == "topic")
+            throw Invalid("Topics cannot contain nested topics.");
+
+        var rows = await db.Conversations.AsNoTracking()
+            .Where(x => x.TenantId == tenantId && x.Kind == "topic" && x.ParentConversationId == parentConversationId)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var page = rows
+            .OrderByDescending(x => x.LastMessageAt.HasValue)
+            .ThenByDescending(x => x.LastMessageAt ?? x.CreatedAt)
+            .ThenByDescending(x => x.CreatedAt)
+            .Take(pageSize)
+            .ToList();
+        return await BuildConversationsAsync(db, tenantId, page, cancellationToken, includeRootMessage: true).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Flow (a): Idempotently creates or enters the topic sub-conversation anchored to an existing
+    /// message in a private or group conversation.
+    /// </summary>
+    public async Task<object> EnsureTopicFromMessageAsync(
+        Guid parentConversationId, Guid rootMessageId, string? title, CancellationToken cancellationToken = default)
+    {
+        var tenantId = TenantId;
+        var normalizedTitle = TrimToNull(title);
+        if (normalizedTitle is { Length: > 256 }) throw Invalid("title must be at most 256 characters.");
+
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var parent = await db.Conversations.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.Id == parentConversationId && x.TenantId == tenantId, cancellationToken).ConfigureAwait(false)
+            ?? throw ConversationNotFound();
+        if (parent.Kind == "topic")
+            throw Invalid("Cannot create a topic inside another topic.");
+
+        var rootMessage = await db.Messages.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.Id == rootMessageId && x.ConversationId == parentConversationId && x.TenantId == tenantId, cancellationToken)
+            .ConfigureAwait(false)
+            ?? throw new CompanionException("companion_message_not_found", "Root message not found in parent conversation.", 404);
+
+        var parentActiveMembers = await db.ConversationMembers.AsNoTracking()
+            .Where(x => x.TenantId == tenantId && x.ConversationId == parentConversationId && x.Status == "active")
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+        var existing = await db.Conversations
+            .SingleOrDefaultAsync(
+                x => x.TenantId == tenantId && x.Kind == "topic" && x.ParentConversationId == parentConversationId && x.RootMessageId == rootMessageId,
+                cancellationToken).ConfigureAwait(false);
+
+        var created = false;
+        CompanionConversationRecord topic;
+        var now = DateTimeOffset.UtcNow;
+
+        if (existing is not null)
+        {
+            topic = existing;
+            var changed = false;
+            var topicMembers = await db.ConversationMembers
+                .Where(x => x.TenantId == tenantId && x.ConversationId == topic.Id)
+                .ToListAsync(cancellationToken).ConfigureAwait(false);
+            foreach (var pm in parentActiveMembers)
+            {
+                var existingMember = topicMembers.FirstOrDefault(x => x.MemberKind == pm.MemberKind && x.CompanionId == pm.CompanionId);
+                if (existingMember is null)
+                {
+                    db.ConversationMembers.Add(NewMember(tenantId, topic.Id, pm.MemberKind, pm.CompanionId, now));
+                    changed = true;
+                }
+                else if (existingMember.Status != "active")
+                {
+                    existingMember.Status = "active";
+                    existingMember.JoinedAt = now;
+                    changed = true;
+                }
+            }
+            if (normalizedTitle is not null && string.IsNullOrWhiteSpace(topic.Title))
+            {
+                topic.Title = normalizedTitle;
+                topic.Revision++;
+                changed = true;
+            }
+            if (changed)
+                await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            topic = new CompanionConversationRecord
+            {
+                Id = Guid.NewGuid(),
+                TenantId = tenantId,
+                Kind = "topic",
+                Origin = "user",
+                Title = normalizedTitle,
+                ParentConversationId = parentConversationId,
+                RootMessageId = rootMessageId,
+                AutonomyPaused = false,
+                TurnBudget = parent.TurnBudget <= 0 ? DefaultTurnBudget : parent.TurnBudget,
+                Revision = 1,
+                CreatedAt = now,
+                LastMessageAt = null
+            };
+            db.Conversations.Add(topic);
+            foreach (var pm in parentActiveMembers)
+                db.ConversationMembers.Add(NewMember(tenantId, topic.Id, pm.MemberKind, pm.CompanionId, now));
+            db.Activities.Add(new CompanionActivityRecord
+            {
+                Id = Guid.NewGuid(),
+                TenantId = tenantId,
+                Kind = "topic_created",
+                CompanionId = null,
+                ConversationId = parentConversationId,
+                Summary = normalizedTitle is not null ? $"开启话题「{normalizedTitle}」" : "开启消息话题讨论",
+                PayloadJson = JsonSerializer.Serialize(new
+                {
+                    topic_id = topic.Id,
+                    parent_conversation_id = parentConversationId,
+                    root_message_id = rootMessageId,
+                    topic_title = normalizedTitle
+                }),
+                CreatedAt = now
+            });
+            try
+            {
+                await CompanionActivities.SaveAsync(db, tenantId, cancellationToken).ConfigureAwait(false);
+                created = true;
+            }
+            catch (DbUpdateException)
+            {
+                db.ChangeTracker.Clear();
+                topic = await db.Conversations.AsNoTracking()
+                    .SingleOrDefaultAsync(
+                        x => x.TenantId == tenantId && x.Kind == "topic" && x.ParentConversationId == parentConversationId && x.RootMessageId == rootMessageId,
+                        cancellationToken).ConfigureAwait(false)
+                    ?? throw ConversationNotFound();
+            }
+        }
+
+        var summary = await CompanionTopicAggregator.LoadSingleAsync(db, tenantId, topic, cancellationToken).ConfigureAwait(false);
+        if (summary is not null && (created || normalizedTitle is not null))
+            CompanionTopicAggregator.PublishUpdated(streamBroker, tenantId, summary);
+
+        var topicJson = await BuildConversationAsync(db, tenantId, topic, cancellationToken, includeRootMessage: true).ConfigureAwait(false);
+        var rootNames = await LoadCompanionNamesAsync(db, tenantId, [rootMessage.AuthorCompanionId], cancellationToken).ConfigureAwait(false);
+        var rootJson = CompanionContracts.MessageJson(
+            rootMessage,
+            AuthorName(rootMessage, rootNames),
+            CompanionMessages.DeserializeAddressed(rootMessage.AddressedToJson),
+            summary);
+
+        return new
+        {
+            topic = topicJson,
+            root_message = rootJson,
+            created
+        };
+    }
+
+    /// <summary>
+    /// Flow (b): Explicitly starts a new topic in a parent conversation by creating the root message
+    /// in the parent stream, linking a fresh child topic conversation, and enqueueing any addressed
+    /// companion runs strictly inside the topic conversation.
+    /// </summary>
+    public async Task<object> StartTopicAsync(
+        Guid parentConversationId,
+        CompanionTopicStartRequest input,
+        string? headerIdempotencyKey,
+        CancellationToken cancellationToken = default)
+    {
+        var tenantId = TenantId;
+        var body = TrimToNull(input.Body);
+        if (body is null) throw Invalid("body is required.");
+        var normalizedTitle = TrimToNull(input.Title);
+        if (normalizedTitle is { Length: > 256 }) throw Invalid("title must be at most 256 characters.");
+        var channelKind = CompanionChannelService.NormalizeChannelKind(input.ChannelKind);
+        var idempotencyKey = TrimToNull(input.IdempotencyKey) ?? TrimToNull(headerIdempotencyKey);
+        if (idempotencyKey is { Length: > 256 }) throw Invalid("idempotency_key must be at most 256 characters.");
+
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var parent = await db.Conversations
+            .SingleOrDefaultAsync(x => x.Id == parentConversationId && x.TenantId == tenantId, cancellationToken).ConfigureAwait(false)
+            ?? throw ConversationNotFound();
+        if (parent.Kind == "topic")
+            throw Invalid("Cannot start a topic inside another topic.");
+
+        if (idempotencyKey is not null)
+        {
+            var existingRoot = await db.Messages.AsNoTracking().SingleOrDefaultAsync(
+                x => x.TenantId == tenantId && x.ConversationId == parentConversationId && x.IdempotencyKey == idempotencyKey,
+                cancellationToken).ConfigureAwait(false);
+            if (existingRoot is not null)
+            {
+                var existingTopic = await db.Conversations.AsNoTracking().SingleOrDefaultAsync(
+                    x => x.TenantId == tenantId && x.Kind == "topic" && x.ParentConversationId == parentConversationId && x.RootMessageId == existingRoot.Id,
+                    cancellationToken).ConfigureAwait(false);
+                if (existingTopic is not null)
+                {
+                    var dupRuns = await db.Runs.AsNoTracking()
+                        .Where(x => x.TenantId == tenantId && x.ConversationId == existingTopic.Id && x.TriggerMessageId == existingRoot.Id)
+                        .ToListAsync(cancellationToken).ConfigureAwait(false);
+                    var dupSummary = await CompanionTopicAggregator.LoadSingleAsync(db, tenantId, existingTopic, cancellationToken).ConfigureAwait(false);
+                    var dupNames = await LoadCompanionNamesAsync(db, tenantId, [existingRoot.AuthorCompanionId], cancellationToken).ConfigureAwait(false);
+                    return new
+                    {
+                        topic = await BuildConversationAsync(db, tenantId, existingTopic, cancellationToken, includeRootMessage: true).ConfigureAwait(false),
+                        root_message = CompanionContracts.MessageJson(
+                            existingRoot,
+                            AuthorName(existingRoot, dupNames),
+                            CompanionMessages.DeserializeAddressed(existingRoot.AddressedToJson),
+                            dupSummary),
+                        runs = dupRuns.OrderBy(x => x.CreatedAt).Select(CompanionContracts.RunJson).ToList(),
+                        skipped_runs = Array.Empty<object>(),
+                        duplicate = true
+                    };
+                }
+            }
+        }
+
+        var parentActiveMembers = await db.ConversationMembers.AsNoTracking()
+            .Where(x => x.TenantId == tenantId && x.ConversationId == parentConversationId && x.Status == "active")
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var activeCompanionIds = parentActiveMembers
+            .Where(x => x.MemberKind == "companion" && x.CompanionId is not null)
+            .Select(x => x.CompanionId!.Value)
+            .Distinct()
+            .ToList();
+        var companions = await db.Companions.AsNoTracking()
+            .Where(x => x.TenantId == tenantId && activeCompanionIds.Contains(x.Id))
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+        var requested = (input.AddressedTo ?? []).Distinct().ToList();
+        var addressed = requested.Count > 0
+            ? requested
+            : CompanionChannelService.ResolveMentions(body, companions);
+        if (addressed.Any(id => !activeCompanionIds.Contains(id)))
+            throw new CompanionException("companion_not_member", "addressed_to contains a companion that is not an active member of this conversation.", 400);
+        if (addressed.Count == 0 && parent.Kind == "private")
+            addressed = activeCompanionIds;
+
+        var now = DateTimeOffset.UtcNow;
+        var nowMs = now.ToUnixTimeMilliseconds();
+        var rootMessage = await CompanionMessages.AppendAsync(
+            db,
+            tenantId,
+            parentConversationId,
+            "user",
+            null,
+            body,
+            addressed,
+            idempotencyKey,
+            now,
+            cancellationToken).ConfigureAwait(false);
+
+        var topic = new CompanionConversationRecord
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenantId,
+            Kind = "topic",
+            Origin = "user",
+            Title = normalizedTitle,
+            ParentConversationId = parentConversationId,
+            RootMessageId = rootMessage.Id,
+            AutonomyPaused = false,
+            TurnBudget = parent.TurnBudget <= 0 ? DefaultTurnBudget : parent.TurnBudget,
+            Revision = 1,
+            CreatedAt = now,
+            LastMessageAt = null
+        };
+        db.Conversations.Add(topic);
+        foreach (var pm in parentActiveMembers)
+            db.ConversationMembers.Add(NewMember(tenantId, topic.Id, pm.MemberKind, pm.CompanionId, now));
+        parent.LastMessageAt = now;
+
+        var runs = new List<CompanionRunRecord>();
+        var skipped = new List<object>();
+        var threadKey = $"topic:{topic.Id:N}";
+        foreach (var companionId in addressed.Distinct())
+        {
+            var companion = companions.FirstOrDefault(x => x.Id == companionId);
+            if (companion is null)
+            {
+                skipped.Add(Skip(companionId, "companion_not_found"));
+                continue;
+            }
+            if (parent.AutonomyPaused)
+            {
+                skipped.Add(Skip(companionId, "conversation_paused"));
+                continue;
+            }
+            if (companion.Status != "active" || companion.AutonomyPaused)
+            {
+                skipped.Add(Skip(companionId, "companion_paused"));
+                continue;
+            }
+
+            runs.Add(new CompanionRunRecord
+            {
+                Id = Guid.NewGuid(),
+                TenantId = tenantId,
+                CompanionId = companionId,
+                ConversationId = topic.Id,
+                TriggerMessageId = rootMessage.Id,
+                Status = "queued",
+                ChannelKind = channelKind,
+                ThreadKey = threadKey,
+                Depth = 0,
+                AvailableAt = now,
+                AvailableAtUnixMs = nowMs,
+                ConfigRevision = companion.Revision,
+                ConfigSnapshotJson = "{}",
+                LoadedMemoryIdsJson = "[]",
+                LoadedSkillBindingIdsJson = "[]",
+                Rounds = 0,
+                CreatedAt = now
+            });
+        }
+        foreach (var run in runs) db.Runs.Add(run);
+
+        db.Activities.Add(new CompanionActivityRecord
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenantId,
+            Kind = "topic_created",
+            CompanionId = null,
+            ConversationId = parentConversationId,
+            Summary = normalizedTitle is not null ? $"发起新话题「{normalizedTitle}」" : $"发起新话题：{Preview(body, 40)}",
+            PayloadJson = JsonSerializer.Serialize(new
+            {
+                topic_id = topic.Id,
+                parent_conversation_id = parentConversationId,
+                root_message_id = rootMessage.Id,
+                topic_title = normalizedTitle,
+                preview = Preview(body, 80),
+                run_ids = runs.Select(x => x.Id).ToList()
+            }),
+            CreatedAt = now
+        });
+
+        try
+        {
+            await CompanionActivities.SaveAsync(
+                db,
+                tenantId,
+                token => CompanionMessages.SaveAsync(db, rootMessage, tenantId, parentConversationId, token),
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (DbUpdateException)
+        {
+            throw new CompanionException("companion_duplicate_message", "The topic could not be stored without colliding with a concurrent write.", 409);
+        }
+
+        var summary = await CompanionTopicAggregator.LoadSingleAsync(db, tenantId, topic, cancellationToken).ConfigureAwait(false);
+        if (summary is not null)
+            CompanionTopicAggregator.PublishUpdated(streamBroker, tenantId, summary);
+
+        foreach (var run in runs)
+            await runtime.EnqueueAsync(run.Id, cancellationToken).ConfigureAwait(false);
+
+        return new
+        {
+            topic = await BuildConversationAsync(db, tenantId, topic, cancellationToken, includeRootMessage: true).ConfigureAwait(false),
+            root_message = CompanionContracts.MessageJson(rootMessage, "用户", addressed, summary),
+            runs = runs.Select(CompanionContracts.RunJson).ToList(),
+            skipped_runs = skipped,
+            duplicate = false
+        };
     }
 
     // ── membership ──
@@ -226,6 +651,8 @@ public sealed class CompanionConversationService(
         var conversation = await db.Conversations
             .SingleOrDefaultAsync(x => x.Id == conversationId && x.TenantId == tenantId, cancellationToken).ConfigureAwait(false)
             ?? throw ConversationNotFound();
+        if (conversation.Kind == "topic")
+            throw Invalid("Cannot invite directly into a topic; invite into the parent conversation instead.");
         var invited = await db.Companions.AsNoTracking()
             .SingleOrDefaultAsync(x => x.Id == companionId && x.TenantId == tenantId && x.Status == "active", cancellationToken)
             .ConfigureAwait(false) ?? throw CompanionNotFound();
@@ -344,6 +771,31 @@ public sealed class CompanionConversationService(
         {
             db.ConversationMembers.Add(NewMember(tenantId, conversation.Id, "companion", companionId, now));
         }
+        // Keep existing child topics of this group synchronized with the newly active companion.
+        var childTopicIds = await db.Conversations.AsNoTracking()
+            .Where(x => x.TenantId == tenantId && x.Kind == "topic" && x.ParentConversationId == conversation.Id)
+            .Select(x => x.Id)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        if (childTopicIds.Count > 0)
+        {
+            var topicMembers = await db.ConversationMembers
+                .Where(x => x.TenantId == tenantId && childTopicIds.Contains(x.ConversationId)
+                    && x.MemberKind == "companion" && x.CompanionId == companionId)
+                .ToListAsync(cancellationToken).ConfigureAwait(false);
+            var memberByTopic = topicMembers.ToDictionary(x => x.ConversationId);
+            foreach (var topicId in childTopicIds)
+            {
+                if (memberByTopic.TryGetValue(topicId, out var tm))
+                {
+                    tm.Status = "active";
+                    tm.JoinedAt = now;
+                }
+                else
+                {
+                    db.ConversationMembers.Add(NewMember(tenantId, topicId, "companion", companionId, now));
+                }
+            }
+        }
         db.Activities.Add(new CompanionActivityRecord
         {
             Id = Guid.NewGuid(),
@@ -368,6 +820,8 @@ public sealed class CompanionConversationService(
         var conversation = await db.Conversations
             .SingleOrDefaultAsync(x => x.Id == conversationId && x.TenantId == tenantId, cancellationToken).ConfigureAwait(false)
             ?? throw ConversationNotFound();
+        if (conversation.Kind == "topic")
+            throw Invalid("Cannot invite directly into a topic; invite into the parent conversation instead.");
         var member = await db.ConversationMembers.SingleOrDefaultAsync(
             x => x.TenantId == tenantId && x.ConversationId == conversationId
                 && x.MemberKind == "companion" && x.CompanionId == companionId,
@@ -404,6 +858,8 @@ public sealed class CompanionConversationService(
         var conversation = await db.Conversations
             .SingleOrDefaultAsync(x => x.Id == conversationId && x.TenantId == tenantId, cancellationToken).ConfigureAwait(false)
             ?? throw ConversationNotFound();
+        if (conversation.Kind == "topic")
+            throw Invalid("Cannot invite directly into a topic; invite into the parent conversation instead.");
         if (conversation.AutonomyPaused != paused)
         {
             var now = DateTimeOffset.UtcNow;
@@ -439,7 +895,16 @@ public sealed class CompanionConversationService(
             .Take(take)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         var names = await LoadCompanionNamesAsync(db, tenantId, rows.Select(x => x.AuthorCompanionId), cancellationToken).ConfigureAwait(false);
-        return rows.Select(row => CompanionContracts.MessageJson(row, AuthorName(row, names), CompanionMessages.DeserializeAddressed(row.AddressedToJson))).ToList();
+        var topicSummaries = await CompanionTopicAggregator.LoadByRootMessagesAsync(
+            db, tenantId, conversationId, rows.Select(x => x.Id).ToList(), cancellationToken).ConfigureAwait(false);
+        var sourceTopicTitles = await CompanionTopicAggregator.LoadTopicTitlesAsync(
+            db, tenantId, rows.Select(x => x.SourceTopicId), cancellationToken).ConfigureAwait(false);
+        return rows.Select(row => CompanionContracts.MessageJson(
+            row,
+            AuthorName(row, names),
+            CompanionMessages.DeserializeAddressed(row.AddressedToJson),
+            topicSummaries.GetValueOrDefault(row.Id),
+            row.SourceTopicId is { } sourceTopicId ? sourceTopicTitles.GetValueOrDefault(sourceTopicId) : null)).ToList();
     }
 
     /// <summary>
@@ -458,7 +923,8 @@ public sealed class CompanionConversationService(
             Body: input.Body ?? string.Empty,
             AddressedTo: input.AddressedTo,
             HopDepth: 0,
-            IdempotencyKey: idempotencyKey);
+            IdempotencyKey: idempotencyKey,
+            AlsoSendToMain: input.AlsoSendToMain ?? false);
         var result = await _channel.OnInboundMessageAsync(TenantId, envelope, cancellationToken).ConfigureAwait(false);
         return result.Json;
     }
@@ -524,9 +990,9 @@ public sealed class CompanionConversationService(
     // ── helpers ──
 
     private async Task<object> BuildConversationAsync(
-        CompanionDbContext db, Guid tenantId, CompanionConversationRecord row, CancellationToken cancellationToken)
+        CompanionDbContext db, Guid tenantId, CompanionConversationRecord row, CancellationToken cancellationToken, bool includeRootMessage = false)
     {
-        var built = await BuildConversationsAsync(db, tenantId, [row], cancellationToken).ConfigureAwait(false);
+        var built = await BuildConversationsAsync(db, tenantId, [row], cancellationToken, includeRootMessage).ConfigureAwait(false);
         return built[0];
     }
 
@@ -536,7 +1002,7 @@ public sealed class CompanionConversationService(
     /// one request per companion and still could not afford a cross-companion list.
     /// </summary>
     private async Task<List<object>> BuildConversationsAsync(
-        CompanionDbContext db, Guid tenantId, IReadOnlyList<CompanionConversationRecord> rows, CancellationToken cancellationToken)
+        CompanionDbContext db, Guid tenantId, IReadOnlyList<CompanionConversationRecord> rows, CancellationToken cancellationToken, bool includeRootMessage = false)
     {
         if (rows.Count == 0) return [];
         var ids = rows.Select(x => x.Id).ToList();
@@ -566,6 +1032,26 @@ public sealed class CompanionConversationService(
                 .ToListAsync(cancellationToken).ConfigureAwait(false))
                 .ToDictionary(x => (x.ConversationId, x.Seq), x => x.Body);
         var autonomousIds = await AutonomousGroupIdsAsync(db, tenantId, ids, cancellationToken).ConfigureAwait(false);
+        var topicSummaries = await CompanionTopicAggregator.LoadByTopicConversationsAsync(db, tenantId, rows, cancellationToken).ConfigureAwait(false);
+
+        Dictionary<Guid, CompanionMessageRecord> rootMessagesById = [];
+        Dictionary<Guid, string> rootAuthorNames = [];
+        if (includeRootMessage)
+        {
+            var rootIds = rows
+                .Where(x => x.Kind == "topic" && x.RootMessageId.HasValue)
+                .Select(x => x.RootMessageId!.Value)
+                .Distinct()
+                .ToList();
+            if (rootIds.Count > 0)
+            {
+                var rootRows = await db.Messages.AsNoTracking()
+                    .Where(x => x.TenantId == tenantId && rootIds.Contains(x.Id))
+                    .ToListAsync(cancellationToken).ConfigureAwait(false);
+                rootMessagesById = rootRows.ToDictionary(x => x.Id);
+                rootAuthorNames = await LoadCompanionNamesAsync(db, tenantId, rootRows.Select(x => x.AuthorCompanionId), cancellationToken).ConfigureAwait(false);
+            }
+        }
 
         var membersByConversation = members.GroupBy(x => x.ConversationId).ToDictionary(group => group.Key, group => group.ToList());
         var lastSeqByConversation = lastPairs.ToDictionary(x => x.ConversationId, x => x.Seq);
@@ -576,13 +1062,25 @@ public sealed class CompanionConversationService(
             var lastBody = lastSeqByConversation.TryGetValue(row.Id, out var lastSeq)
                 ? lastBodies.GetValueOrDefault((row.Id, lastSeq))
                 : null;
+            var topicSummary = topicSummaries.GetValueOrDefault(row.Id);
+            object? rootMessageJson = null;
+            if (includeRootMessage && row.RootMessageId is { } rootId && rootMessagesById.TryGetValue(rootId, out var rootRow))
+            {
+                rootMessageJson = CompanionContracts.MessageJson(
+                    rootRow,
+                    AuthorName(rootRow, rootAuthorNames),
+                    CompanionMessages.DeserializeAddressed(rootRow.AddressedToJson),
+                    topicSummary);
+            }
             result.Add(CompanionContracts.ConversationJson(
                 row,
                 counts.GetValueOrDefault(row.Id),
                 lastBody is null ? null : Preview(lastBody, 80),
                 conversationMembers.Select(member => CompanionContracts.MemberJson(member, MemberName(member, names))).ToList(),
                 OriginOf(row, autonomousIds),
-                conversationMembers.Any(x => x.MemberKind == "user" && x.Status == "active")));
+                conversationMembers.Any(x => x.MemberKind == "user" && x.Status == "active"),
+                topicSummary,
+                rootMessageJson));
         }
         return result;
     }
@@ -732,7 +1230,9 @@ internal static class CompanionMessages
         IReadOnlyList<Guid> addressedTo,
         string? idempotencyKey,
         DateTimeOffset now,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Guid? sourceTopicId = null,
+        Guid? sourceTopicMessageId = null)
     {
         var row = new CompanionMessageRecord
         {
@@ -745,6 +1245,8 @@ internal static class CompanionMessages
             Body = body,
             AddressedToJson = SerializeAddressed(addressedTo),
             IdempotencyKey = idempotencyKey,
+            SourceTopicId = sourceTopicId,
+            SourceTopicMessageId = sourceTopicMessageId,
             CreatedAt = now
         };
         db.Messages.Add(row);
@@ -770,6 +1272,30 @@ internal static class CompanionMessages
             catch (DbUpdateException) when (attempt < 2)
             {
                 message.Seq = await NextSeqAsync(db, tenantId, conversationId, cancellationToken).ConfigureAwait(false);
+            }
+        }
+    }
+
+    internal static async Task SavePairAsync(
+        CompanionDbContext db,
+        CompanionMessageRecord primary,
+        Guid primaryConversationId,
+        CompanionMessageRecord secondary,
+        Guid secondaryConversationId,
+        Guid tenantId,
+        CancellationToken cancellationToken)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+                return;
+            }
+            catch (DbUpdateException) when (attempt < 2)
+            {
+                primary.Seq = await NextSeqAsync(db, tenantId, primaryConversationId, cancellationToken).ConfigureAwait(false);
+                secondary.Seq = await NextSeqAsync(db, tenantId, secondaryConversationId, cancellationToken).ConfigureAwait(false);
             }
         }
     }

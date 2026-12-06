@@ -36,13 +36,15 @@ public sealed record CompanionEnvelope(
     string Body,
     IReadOnlyList<Guid>? AddressedTo = null,
     int HopDepth = 0,
-    string? IdempotencyKey = null);
+    string? IdempotencyKey = null,
+    bool AlsoSendToMain = false);
 
 public sealed record CompanionChannelPostResult(
     object Json,
     Guid MessageId,
     IReadOnlyList<Guid> RunIds,
-    bool Duplicate);
+    bool Duplicate,
+    Guid? MirroredMessageId = null);
 
 public sealed record CompanionChannelRelayResult(
     IReadOnlyList<Guid> EnqueuedRunIds,

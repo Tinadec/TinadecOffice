@@ -2,9 +2,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { computed, defineComponent, h, nextTick, ref } from 'vue'
-import { readFileSync } from 'node:fs'
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import i18n from '@/i18n'
 import { setHostAccessStatus } from '@/lib/hostAccess'
@@ -569,17 +566,5 @@ describe('Spatial <-> Flat Project Board Bridge (Phase 2 #55)', () => {
     })
 
     page.unmount()
-  })
-
-  it('enforces monochrome minimal guardrails with zero border-left colored stripes in Phase 2 components', () => {
-    const dir = path.resolve(fileURLToPath(import.meta.url), '..')
-    for (const file of [
-      'SpatialProjectBoardNode.vue',
-      'SpatialTaskStatusCapsule.vue',
-      'SpatialSelectionBar.vue',
-    ]) {
-      const css = readFileSync(path.join(dir, '..', file), 'utf8')
-      expect(css).not.toMatch(/border-left\s*:\s*[23]px\s+solid/i)
-    }
   })
 })

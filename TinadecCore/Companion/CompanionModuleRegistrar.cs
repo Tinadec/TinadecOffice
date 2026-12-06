@@ -47,6 +47,7 @@ public sealed class CompanionModuleRegistrar : IModuleRegistrar
                 "companion_settings",
                 "companion_channel",
                 "companion_conversations",
+                "companion_topics",
                 "companion_group_invites",
                 "companion_messages",
                 "companion_runs",

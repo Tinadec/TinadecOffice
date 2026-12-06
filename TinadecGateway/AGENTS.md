@@ -98,7 +98,7 @@ Gateway 自身不执行文件、Git、Shell、PTY 或 MCP 操作，只负责：
 
 ### STREAMING OUTPUT（2026-09-23）
 
-Core run stream 新增 `answer.started/delta/failed` 可替换预览，会话事件新增 `model.output.*` 公开推理投影；网关不解析、不合并、不缓冲任何帧。`runtimeProxy.test.ts` 用尚未关闭的上游流断言首个 `answer.delta` 已能读取。HTTP 路径和 OpenAPI 字段形状不变；本轮 `bun test src` 73/73，GATE_EXIT=0。
+Core run stream 新增 `answer.started/delta/failed` 可替换预览，会话事件新增 `model.output.*` 公开推理投影；网关不解析、不合并、不缓冲任何帧。`runtimeProxy.streaming.test.ts` 用尚未关闭的上游流断言首个 `answer.delta` 已能读取。HTTP 路径和 OpenAPI 字段形状不变；运行 `bun test` 会同时覆盖 `src/` 和 `tests/peers.test.ts`。
 
 
 ### 协议分层

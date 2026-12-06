@@ -16,8 +16,15 @@ import {
   type SpatialRect,
   type SpatialSyncFrame,
 } from '@tinadec/ui'
-import { resolveWebGatewayBase, toWebSocketUrl } from '@/lib/hostConnection'
-import { sessionStorageId } from '@/lib/storageScope'
+import { resolveWebGatewayBase } from '@/lib/hostConnection'
+import { sessionStorageId, storageHeaders } from '@/lib/storageScope'
+import {
+  currentEndpointScope,
+  resolveEndpointSpatialBoardWsUrl,
+  rewriteApiPathForEndpoint,
+  toEndpointId,
+  type EndpointInput,
+} from '@/lib/endpointScope'
 import {
   SPATIAL_WHITEBOARD_DEFAULTS,
   extractMentions,
@@ -76,6 +83,7 @@ export interface UseSpatialBoardSyncOptions {
   webSocketFactory?: (url: string) => WebSocket
   fetchImpl?: typeof fetch
   adapter?: ISpatialSyncAdapter
+  endpoint?: EndpointInput | (() => EndpointInput)
 }
 
 interface PersistedBoardBlob {
@@ -358,6 +366,7 @@ interface WebSocketAdapterOptions {
   onCommentsSnapshot: (pins: SpatialCommentPin[]) => void
   onCommentEvent: (action: string, comment: SpatialCommentPin | null, pinId: string | null) => void
   onStatusChange: (status: SpatialSyncStatus) => void
+  endpoint: EndpointInput
 }
 
 class SpatialWebSocketSyncAdapter implements ISpatialSyncAdapter {
@@ -426,16 +435,18 @@ class SpatialWebSocketSyncAdapter implements ISpatialSyncAdapter {
     if (!fetcher) return
     try {
       const base = resolveWebGatewayBase()
-      const storageId = sessionStorageId(this.opts.sessionId)
+      const storageId = sessionStorageId(this.opts.sessionId, this.opts.endpoint)
+      const rawPath = `/api/v1/sessions/${encodeURIComponent(this.opts.sessionId)}/spatial-board/ops`
+      const routedPath = rewriteApiPathForEndpoint(rawPath, this.opts.endpoint, { gatewayBase: base })
       const response = await fetcher(
-        `${base}/api/v1/sessions/${encodeURIComponent(this.opts.sessionId)}/spatial-board/ops`,
+        `${base}${routedPath}`,
         {
           method: 'POST',
           credentials: 'include',
           headers: {
             'content-type': 'application/json',
             accept: 'application/json',
-            ...(storageId ? { 'x-tinadec-storage-id': storageId } : {}),
+            ...Object.fromEntries(storageHeaders(rawPath, { storageId, endpointId: this.opts.endpoint }).entries()),
           },
           body: JSON.stringify({
             client_id: this.opts.clientId,
@@ -486,15 +497,16 @@ class SpatialWebSocketSyncAdapter implements ISpatialSyncAdapter {
     if (!fetcher) return false
     try {
       const base = resolveWebGatewayBase()
-      const storageId = sessionStorageId(this.opts.sessionId)
+      const storageId = sessionStorageId(this.opts.sessionId, this.opts.endpoint)
+      const rawPath = `/api/v1/sessions/${encodeURIComponent(this.opts.sessionId)}/spatial-board`
       const response = await fetcher(
-        `${base}/api/v1/sessions/${encodeURIComponent(this.opts.sessionId)}/spatial-board`,
+        `${base}${rewriteApiPathForEndpoint(rawPath, this.opts.endpoint, { gatewayBase: base })}`,
         {
           method: 'GET',
           credentials: 'include',
           headers: {
             accept: 'application/json',
-            ...(storageId ? { 'x-tinadec-storage-id': storageId } : {}),
+            ...Object.fromEntries(storageHeaders(rawPath, { storageId, endpointId: this.opts.endpoint }).entries()),
           },
         },
       )
@@ -518,7 +530,7 @@ class SpatialWebSocketSyncAdapter implements ISpatialSyncAdapter {
 
     this.opts.onStatusChange('syncing')
     const base = resolveWebGatewayBase()
-    const storageId = sessionStorageId(this.opts.sessionId)
+    const storageId = sessionStorageId(this.opts.sessionId, this.opts.endpoint)
     const params = new URLSearchParams({
       client_id: this.opts.clientId,
       display_name: this.opts.displayName,
@@ -526,10 +538,12 @@ class SpatialWebSocketSyncAdapter implements ISpatialSyncAdapter {
     })
     if (storageId) params.set('storage_id', storageId)
 
-    const wsUrl = toWebSocketUrl(
-      base,
-      `/api/v1/sessions/${encodeURIComponent(this.opts.sessionId)}/spatial-board/ws?${params.toString()}`,
-    )
+    const wsUrl = resolveEndpointSpatialBoardWsUrl({
+      sessionId: this.opts.sessionId,
+      endpoint: this.opts.endpoint,
+      gatewayBase: base,
+      query: params,
+    })
 
     let socket: WebSocket
     try {
@@ -757,6 +771,9 @@ class SpatialWebSocketSyncAdapter implements ISpatialSyncAdapter {
 export function useSpatialBoardSync(options: UseSpatialBoardSyncOptions) {
   const clientId = createId('client')
   const localColor = options.color || pickCollaboratorColor(clientId)
+  let endpointScope = currentEndpointScope(
+    typeof options.endpoint === 'function' ? options.endpoint() : options.endpoint,
+  )
 
   const doc = shallowRef<SpatialMultiplayerDocument>(
     new SpatialMultiplayerDocument({ sessionId: toValue(options.sessionKey) || 'draft:free', writerId: clientId }),
@@ -892,9 +909,15 @@ export function useSpatialBoardSync(options: UseSpatialBoardSyncOptions) {
     }
   }
 
-  function bindSession(sessionKey: string): void {
+  function bindSession(sessionKey: string, force = false): void {
     const normalized = (sessionKey || 'draft:free').trim() || 'draft:free'
-    if (normalized === currentSessionKey && unsubscribeDoc) return
+    // A peer switch with the same session id must tear down the old socket and
+    // rebuild it against the newly selected device. Without the endpoint in
+    // this identity, the UI silently keeps editing whichever device was active
+    // when the Spatial page first mounted.
+    if (!force && normalized === currentSessionKey && unsubscribeDoc && toEndpointId(endpointScope) === toEndpointId(currentEndpointScope(
+      typeof options.endpoint === 'function' ? options.endpoint() : options.endpoint,
+    ))) return
 
     teardownConnection()
     currentSessionKey = normalized
@@ -928,6 +951,7 @@ export function useSpatialBoardSync(options: UseSpatialBoardSyncOptions) {
     if (isRemoteSessionKey(normalized)) {
       const wsAdapter = new SpatialWebSocketSyncAdapter({
         sessionId: normalized,
+        endpoint: endpointScope,
         clientId,
         displayName: resolvedDisplayName(),
         color: localColor,
@@ -952,9 +976,17 @@ export function useSpatialBoardSync(options: UseSpatialBoardSyncOptions) {
   }
 
   watch(
-    () => toValue(options.sessionKey),
-    (key) => {
-      bindSession(key)
+    [
+      () => toValue(options.sessionKey),
+      () => toEndpointId(currentEndpointScope(
+        typeof options.endpoint === 'function' ? options.endpoint() : options.endpoint,
+      )),
+    ],
+    ([key, endpointId]) => {
+      const nextEndpoint = currentEndpointScope(endpointId)
+      const endpointChanged = toEndpointId(endpointScope) !== toEndpointId(nextEndpoint)
+      endpointScope = nextEndpoint
+      bindSession(key, endpointChanged)
     },
     { immediate: true },
   )
@@ -1587,16 +1619,17 @@ export function useSpatialBoardSync(options: UseSpatialBoardSyncOptions) {
     if (isRemoteSessionKey(currentSessionKey) && fetcher) {
       try {
         const base = resolveWebGatewayBase()
-        const storageId = sessionStorageId(currentSessionKey)
+        const storageId = sessionStorageId(currentSessionKey, endpointScope)
+        const rawPath = `/api/v1/sessions/${encodeURIComponent(currentSessionKey)}/spatial-board/comments`
         const response = await fetcher(
-          `${base}/api/v1/sessions/${encodeURIComponent(currentSessionKey)}/spatial-board/comments`,
+          `${base}${rewriteApiPathForEndpoint(rawPath, endpointScope, { gatewayBase: base })}`,
           {
             method: 'POST',
             credentials: 'include',
             headers: {
               'content-type': 'application/json',
               accept: 'application/json',
-              ...(storageId ? { 'x-tinadec-storage-id': storageId } : {}),
+              ...Object.fromEntries(storageHeaders(rawPath, { storageId, endpointId: endpointScope }).entries()),
             },
             body: JSON.stringify({
               pin_id: pinId,
@@ -1657,16 +1690,17 @@ export function useSpatialBoardSync(options: UseSpatialBoardSyncOptions) {
     if (isRemoteSessionKey(currentSessionKey) && fetcher) {
       try {
         const base = resolveWebGatewayBase()
-        const storageId = sessionStorageId(currentSessionKey)
+        const storageId = sessionStorageId(currentSessionKey, endpointScope)
+        const rawPath = `/api/v1/sessions/${encodeURIComponent(currentSessionKey)}/spatial-board/comments/${encodeURIComponent(pinId)}/replies`
         const response = await fetcher(
-          `${base}/api/v1/sessions/${encodeURIComponent(currentSessionKey)}/spatial-board/comments/${encodeURIComponent(pinId)}/replies`,
+          `${base}${rewriteApiPathForEndpoint(rawPath, endpointScope, { gatewayBase: base })}`,
           {
             method: 'POST',
             credentials: 'include',
             headers: {
               'content-type': 'application/json',
               accept: 'application/json',
-              ...(storageId ? { 'x-tinadec-storage-id': storageId } : {}),
+              ...Object.fromEntries(storageHeaders(rawPath, { storageId, endpointId: endpointScope }).entries()),
             },
             body: JSON.stringify({
               reply_id: replyId,
@@ -1711,16 +1745,17 @@ export function useSpatialBoardSync(options: UseSpatialBoardSyncOptions) {
     if (isRemoteSessionKey(currentSessionKey) && fetcher) {
       try {
         const base = resolveWebGatewayBase()
-        const storageId = sessionStorageId(currentSessionKey)
+        const storageId = sessionStorageId(currentSessionKey, endpointScope)
+        const rawPath = `/api/v1/sessions/${encodeURIComponent(currentSessionKey)}/spatial-board/comments/${encodeURIComponent(pinId)}`
         const response = await fetcher(
-          `${base}/api/v1/sessions/${encodeURIComponent(currentSessionKey)}/spatial-board/comments/${encodeURIComponent(pinId)}`,
+          `${base}${rewriteApiPathForEndpoint(rawPath, endpointScope, { gatewayBase: base })}`,
           {
             method: 'PATCH',
             credentials: 'include',
             headers: {
               'content-type': 'application/json',
               accept: 'application/json',
-              ...(storageId ? { 'x-tinadec-storage-id': storageId } : {}),
+              ...Object.fromEntries(storageHeaders(rawPath, { storageId, endpointId: endpointScope }).entries()),
             },
             body: JSON.stringify({ resolved: nextResolved }),
           },
@@ -1746,15 +1781,16 @@ export function useSpatialBoardSync(options: UseSpatialBoardSyncOptions) {
     if (isRemoteSessionKey(currentSessionKey) && fetcher) {
       try {
         const base = resolveWebGatewayBase()
-        const storageId = sessionStorageId(currentSessionKey)
+        const storageId = sessionStorageId(currentSessionKey, endpointScope)
+        const rawPath = `/api/v1/sessions/${encodeURIComponent(currentSessionKey)}/spatial-board/comments/${encodeURIComponent(pinId)}`
         await fetcher(
-          `${base}/api/v1/sessions/${encodeURIComponent(currentSessionKey)}/spatial-board/comments/${encodeURIComponent(pinId)}`,
+          `${base}${rewriteApiPathForEndpoint(rawPath, endpointScope, { gatewayBase: base })}`,
           {
             method: 'DELETE',
             credentials: 'include',
             headers: {
               accept: 'application/json',
-              ...(storageId ? { 'x-tinadec-storage-id': storageId } : {}),
+              ...Object.fromEntries(storageHeaders(rawPath, { storageId, endpointId: endpointScope }).entries()),
             },
           },
         )

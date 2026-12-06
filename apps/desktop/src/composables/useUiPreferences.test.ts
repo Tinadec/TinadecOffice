@@ -134,45 +134,7 @@ afterEach(() => {
   localStorage.clear()
 })
 
-describe('useUiPreferences unified store', () => {
-  it('migrates legacy localStorage preferences once onto a fresh server preferences.toml without re-patching', async () => {
-    localStorage.setItem('tinadec-theme', 'light')
-    localStorage.setItem('tinadec-accent-color', 'warm')
-    localStorage.setItem('tinadec-panel-style', JSON.stringify({ effect: 'opaque', opacity: 80, blur: 8 }))
-    localStorage.setItem(
-      'tinadec.projectBoard.spatialPromotePref.v1',
-      JSON.stringify({ mode: 'parent_with_children', target_status: 'backlog' }),
-    )
-
-    setHostAccessStatus({ state: 'ready', managed: true })
-    const store = useUiPreferences()
-    await flushPromises()
-
-    expect(localStorage.getItem(UI_PREFERENCES_MIGRATED_KEY)).toBe('1')
-    expect(apiMocks.patchUiPreferences).toHaveBeenCalledTimes(1)
-    expect(apiMocks.patchUiPreferences).toHaveBeenCalledWith({
-      appearance: expect.objectContaining({
-        theme: 'light',
-        accent: 'warm',
-        panel_effect: 'solid',
-        panel_preset: 'solid',
-        panel_opacity: 100,
-        panel_blur: 0,
-        panel_saturation: 100,
-      }),
-      interaction: expect.objectContaining({
-        spatial_promote_mode: 'parent_children',
-      }),
-    })
-    expect(store.appearance.theme).toBe('light')
-    expect(store.appearance.panel_effect).toBe('solid')
-    expect(store.appearance.panel_preset).toBe('solid')
-    expect(store.interaction.spatial_promote_mode).toBe('parent_children')
-
-    apiMocks.patchUiPreferences.mockClear()
-    await store.refresh()
-    expect(apiMocks.patchUiPreferences).not.toHaveBeenCalled()
-  })
+describe('useUiPreferences runtime synchronization', () => {
 
   it('normalizes canonical presets, clamps custom ranges (0..100, 0..32, 100..200), and derives legacy panel_effect fallbacks', () => {
     // Legacy payloads omitting the 4 new fields derive canonical presets

@@ -17,7 +17,8 @@
 
 import type { EventEnvelope } from '@/api'
 import i18n from '@/i18n'
-import { resolveWebGatewayBase, toWebSocketUrl } from '@/lib/hostConnection'
+import { resolveWebGatewayBase } from '@/lib/hostConnection'
+import { resolveEndpointTerminalWsUrl, type EndpointInput } from '@/lib/endpointScope'
 
 export type TerminalSourceKind = 'local' | 'agent'
 
@@ -271,6 +272,7 @@ export interface WebTerminalOptions {
   runId?: string | null
   gatewayBaseUrl?: string
   onReady?: (meta: { shell?: string; title?: string }) => void
+  endpoint?: EndpointInput
 }
 
 /**
@@ -295,7 +297,11 @@ export function createWebTerminalSource(options: WebTerminalOptions = {}): Termi
     }
     const qs = params.toString()
     const base = options.gatewayBaseUrl ?? resolveWebGatewayBase()
-    return toWebSocketUrl(base, qs ? `/ws/terminal?${qs}` : '/ws/terminal')
+    return resolveEndpointTerminalWsUrl({
+      path: qs ? `/ws/terminal?${qs}` : '/ws/terminal',
+      endpoint: options.endpoint,
+      gatewayBase: base,
+    })
   }
 
   function ensureSocket() {

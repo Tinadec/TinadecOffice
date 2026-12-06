@@ -1,6 +1,7 @@
 import i18n from '@/i18n'
 import { ApiError, apiErrorMessage } from './apiError'
 import { readBackendResponse } from './backendRequest'
+import { currentEndpointScope, rewriteApiPathForEndpoint } from './endpointScope'
 import { isElectronHost, resolveWebGatewayBase } from './hostConnection'
 import { invalidateReadCache } from './readCache'
 import {
@@ -90,6 +91,7 @@ export interface TeammateControlStateReceiptDto {
 export interface TeammateControlRequestOptions {
   signal?: AbortSignal
   storageId?: string
+  endpointId?: import('./endpointScope').EndpointInput
 }
 
 export function resolveTeammateControlGatewayUrl(): string {
@@ -275,15 +277,17 @@ export function normalizeControlStateReceipt(
 
 async function requestJson<T>(path: string, init?: StorageRequestOptions): Promise<T> {
   const gatewayUrl = resolveTeammateControlGatewayUrl()
-  const storageId = captureStorageId(path, init)
-  const normalized = normalizeStorageRequest(path, init)
-  const headers = storageHeaders(path, { ...init, storageId })
+  const endpointScope = currentEndpointScope(init?.endpointId)
+  const storageId = captureStorageId(path, { ...init, endpointId: endpointScope })
+  const normalized = normalizeStorageRequest(path, { ...init, endpointId: endpointScope })
+  const routedPath = rewriteApiPathForEndpoint(normalized.path, endpointScope, { gatewayBase: gatewayUrl })
+  const headers = storageHeaders(path, { ...init, storageId, endpointId: endpointScope })
   if (!headers.has('accept')) headers.set('accept', 'application/json')
   if (init?.body && !headers.has('content-type')) headers.set('content-type', 'application/json')
 
   const { response, text } = await readBackendResponse(
-    `${gatewayUrl}${normalized.path}`,
-    path,
+    `${gatewayUrl}${routedPath}`,
+    routedPath,
     {
       ...init,
       body: normalized.body,
@@ -308,7 +312,7 @@ async function requestJson<T>(path: string, init?: StorageRequestOptions): Promi
     throw new ApiError(apiErrorMessage(data, response.statusText), response.status, data, { storageId })
   }
 
-  rememberStorageResult(path, data, storageId)
+  rememberStorageResult(path, data, storageId, endpointScope)
   if (init?.method && init.method !== 'GET' && init.method !== 'HEAD') {
     invalidateReadCache()
   }

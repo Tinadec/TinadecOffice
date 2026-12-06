@@ -6,6 +6,7 @@ import { ExternalLink, FileCode2, Image as ImageIcon } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import { api } from '@/api'
 import { resolveWebGatewayBase } from '@/lib/hostConnection'
+import { resolveEndpointHttpUrl, currentEndpointScope } from '@/lib/endpointScope'
 import { readFileText, type ReadFileDataDto } from '@/lib/workspaceSearch'
 import {
   encodeMediaPathToken,
@@ -74,7 +75,10 @@ const resolvedImageSrc = computed(() => {
   ) {
     return candidate
   }
-  return `${resolveWebGatewayBase()}/api/v1/fs/media?token=${encodeMediaPathToken(candidate)}`
+  return resolveEndpointHttpUrl(
+    `/api/v1/fs/media?token=${encodeMediaPathToken(candidate)}`,
+    { endpoint: currentEndpointScope(), gatewayBase: resolveWebGatewayBase() },
+  )
 })
 
 let fetchVersion = 0

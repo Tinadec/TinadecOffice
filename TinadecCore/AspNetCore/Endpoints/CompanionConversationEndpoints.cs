@@ -17,12 +17,16 @@ public static class CompanionConversationEndpoints
         app.MapPost("/api/v1/companions/{companionId:guid}/conversations", CreateConversation);
 
         app.MapGet("/api/v1/companion-conversations/{conversationId:guid}", GetConversation);
+        app.MapPatch("/api/v1/companion-conversations/{conversationId:guid}", UpdateConversation);
         app.MapGet("/api/v1/companion-conversations", ListAllConversations);
         app.MapPost("/api/v1/companion-conversations/{conversationId:guid}/members", InviteMember);
         app.MapDelete("/api/v1/companion-conversations/{conversationId:guid}/members/{companionId:guid}", LeaveMember);
 
         app.MapGet("/api/v1/companion-conversations/{conversationId:guid}/messages", ListMessages);
         app.MapPost("/api/v1/companion-conversations/{conversationId:guid}/messages", PostMessage);
+        app.MapPost("/api/v1/companion-conversations/{conversationId:guid}/messages/{messageId:guid}/topic", EnsureTopicFromMessage);
+        app.MapGet("/api/v1/companion-conversations/{conversationId:guid}/topics", ListTopics);
+        app.MapPost("/api/v1/companion-conversations/{conversationId:guid}/topics", StartTopic);
         app.MapPost("/api/v1/companion-conversations/{conversationId:guid}/pause", PauseConversation);
 
         app.MapGet("/api/v1/companion-runs/{runId:guid}", GetRun);
@@ -95,6 +99,41 @@ public static class CompanionConversationEndpoints
         {
             var body = await service.GetAsync(conversationId, cancellationToken).ConfigureAwait(false);
             return body is null ? ConversationNotFound() : Ok(body);
+        });
+
+    static Task<IResult> UpdateConversation(
+        Guid conversationId,
+        CompanionConversationPatchRequest? input,
+        CompanionConversationService service,
+        CancellationToken cancellationToken = default) =>
+        Run(async () => Ok(await service.UpdateTitleAsync(conversationId, input?.Title, cancellationToken).ConfigureAwait(false)));
+
+    static Task<IResult> ListTopics(
+        Guid conversationId,
+        CompanionConversationService service,
+        int? limit = null,
+        CancellationToken cancellationToken = default) =>
+        Run(async () => Ok(await service.ListTopicsAsync(conversationId, limit, cancellationToken).ConfigureAwait(false)));
+
+    static Task<IResult> EnsureTopicFromMessage(
+        Guid conversationId,
+        Guid messageId,
+        CompanionTopicEnsureRequest? input,
+        CompanionConversationService service,
+        CancellationToken cancellationToken = default) =>
+        Run(async () => Ok(await service.EnsureTopicFromMessageAsync(conversationId, messageId, input?.Title, cancellationToken).ConfigureAwait(false)));
+
+    static Task<IResult> StartTopic(
+        Guid conversationId,
+        CompanionTopicStartRequest? input,
+        HttpRequest request,
+        CompanionConversationService service,
+        CancellationToken cancellationToken = default) =>
+        Run(async () =>
+        {
+            if (input is null) throw new CompanionException("invalid_request", "A topic body is required.", 400);
+            var headerKey = request.Headers["Idempotency-Key"].FirstOrDefault();
+            return Ok(await service.StartTopicAsync(conversationId, input, headerKey, cancellationToken).ConfigureAwait(false));
         });
 
     /// <summary>

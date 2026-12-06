@@ -11,6 +11,7 @@ import { readBackendResponse } from '@/lib/backendRequest'
 import type { components } from './schema'
 import { ApiError, apiErrorMessage } from '../lib/apiError'
 import { storageHeaders, captureStorageId, rememberStorageResult, normalizeStorageRequest, type StorageRequestOptions } from '../lib/storageScope'
+import { currentEndpointScope, rewriteApiPathForEndpoint } from '../lib/endpointScope'
 
 type Schemas = components['schemas']
 
@@ -100,31 +101,35 @@ function gatewayUrl(): string {
 }
 
 async function req<T>(path: string, init?: StorageRequestOptions): Promise<T> {
-  const storageId = captureStorageId(path, init)
-  const normalized = normalizeStorageRequest(path, init)
-  const url = `${gatewayUrl()}${normalized.path}`
-  const headers = storageHeaders(path, { ...init, storageId })
+  const endpointScope = currentEndpointScope(init?.endpointId)
+  const storageId = captureStorageId(path, { ...init, endpointId: endpointScope })
+  const normalized = normalizeStorageRequest(path, { ...init, endpointId: endpointScope })
+  const routedPath = rewriteApiPathForEndpoint(normalized.path, endpointScope, { gatewayBase: gatewayUrl() })
+  const url = `${gatewayUrl()}${routedPath}`
+  const headers = storageHeaders(path, { ...init, storageId, endpointId: endpointScope })
   headers.set('accept', 'application/json')
   if (init?.body && !headers.has('content-type')) headers.set('content-type', 'application/json')
-  const { response: res, text } = await readBackendResponse(url, path,
+  const { response: res, text } = await readBackendResponse(url, routedPath,
     { ...init, body: normalized.body, headers }, { storageId })
   let data: unknown = null
   if (text) { try { data = JSON.parse(text) } catch { throw new Error(i18n.global.t('errors.invalidServerResponse', { text: text.slice(0, 200) })) } }
   if (!res.ok) {
     throw new ApiError(apiErrorMessage(data, res.statusText), res.status, data, { storageId })
   }
-  rememberStorageResult(path, data, storageId)
+  rememberStorageResult(path, data, storageId, endpointScope)
   return data as T
 }
 
 async function reqWithEtag<T>(path: string, init?: StorageRequestOptions): Promise<T & { etag: string | null }> {
-  const storageId = captureStorageId(path, init)
-  const normalized = normalizeStorageRequest(path, init)
-  const url = `${gatewayUrl()}${normalized.path}`
-  const headers = storageHeaders(path, { ...init, storageId })
+  const endpointScope = currentEndpointScope(init?.endpointId)
+  const storageId = captureStorageId(path, { ...init, endpointId: endpointScope })
+  const normalized = normalizeStorageRequest(path, { ...init, endpointId: endpointScope })
+  const routedPath = rewriteApiPathForEndpoint(normalized.path, endpointScope, { gatewayBase: gatewayUrl() })
+  const url = `${gatewayUrl()}${routedPath}`
+  const headers = storageHeaders(path, { ...init, storageId, endpointId: endpointScope })
   headers.set('accept', 'application/json')
   if (init?.body && !headers.has('content-type')) headers.set('content-type', 'application/json')
-  const { response: res, text } = await readBackendResponse(url, path,
+  const { response: res, text } = await readBackendResponse(url, routedPath,
     { ...init, body: normalized.body, headers }, { storageId })
   let data: unknown = null
   if (text) { try { data = JSON.parse(text) } catch { throw new Error(i18n.global.t('errors.invalidServerResponse', { text: text.slice(0, 200) })) } }
@@ -132,7 +137,7 @@ async function reqWithEtag<T>(path: string, init?: StorageRequestOptions): Promi
     throw new ApiError(apiErrorMessage(data, res.statusText), res.status, data, { storageId })
   }
   const result = data as T
-  rememberStorageResult(path, result, storageId)
+  rememberStorageResult(path, result, storageId, endpointScope)
   // The ETag travels in the response header, not the JSON body, so it is merged
   // into the returned value instead of being a schema component.
   const etag = res.headers.get('etag')

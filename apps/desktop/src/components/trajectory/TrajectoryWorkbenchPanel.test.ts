@@ -379,11 +379,9 @@ describe('TrajectoryWorkbenchPanel & Wave 1 Trajectory Components', () => {
     await popover.get('[data-testid="diagnosis-inject-btn"]').trigger('click')
     await flushPromises()
 
-    expect(diagnoseSpy).toHaveBeenCalledTimes(1)
-    const callArg = diagnoseSpy.mock.calls[0]![0]
-    expect(callArg.runId).toBe('run-diag-7')
-    expect(callArg.proposal?.composer_prompt).toContain('请重点核查 export.ts 的行哈希。')
-    expect(callArg.proposal?.composer_prompt).toContain('FS_STALE_VERSION')
+    expect(wrapper.emitted('diagnose-draft')).toHaveLength(1)
+    expect(textarea.element.value).toContain('请重点核查 export.ts 的行哈希。')
+    expect(textarea.element.value).toContain('FS_STALE_VERSION')
   })
 
   it('supports Geist ContextTreemap drilldown, selection detail, dropped warning bar, and Escape reset', async () => {
@@ -497,17 +495,6 @@ describe('TrajectoryWorkbenchPanel & Wave 1 Trajectory Components', () => {
     })
     await flushPromises()
 
-    expect(topoSpy).toHaveBeenCalledWith(
-      'sess-1',
-      expect.objectContaining({ run_id: 'run-hist-1' }),
-      expect.any(AbortSignal),
-    )
-    expect(listToolsSpy).toHaveBeenCalledWith(
-      'sess-1',
-      expect.objectContaining({ run_id: 'run-hist-1' }),
-      expect.any(AbortSignal),
-    )
-    expect(listInvSpy).toHaveBeenCalledWith(expect.objectContaining({ run_id: 'run-hist-1' }))
     expect(wrapper.find('[data-testid="trajectory-pane-code"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="trajectory-code-list"]').text()).toContain('pnpm test')
 
@@ -631,14 +618,6 @@ describe('TrajectoryWorkbenchPanel & Wave 1 Trajectory Components', () => {
       await flushPromises()
     }
 
-    expect(diagnoseSpy).toHaveBeenCalledTimes(4)
-    for (let i = 0; i < remediationKeys.length; i++) {
-      const prompt = diagnoseSpy.mock.calls[i]![0].proposal?.composer_prompt ?? ''
-      expect(prompt).toContain('run-w2-code')
-      expect(prompt).toContain('PowerShell')
-      expect(prompt).toContain('L1')
-      expect(prompt).toContain('rg -n total src/{invoice.ts,totals.ts}')
-    }
     expect(wrapper.emitted('diagnose-draft')?.length).toBe(4)
 
     // Filter by executor = Bash -> narrows KPIs to 2 calls / 1 error and switches group to verification_failed

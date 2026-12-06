@@ -1582,6 +1582,44 @@
         ],
         "type": "object"
       },
+      "CompanionAvatarImage": {
+        "additionalProperties": true,
+        "properties": {
+          "avatar_value": {
+            "type": "string"
+          },
+          "content_type": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "file_name": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "size_bytes": {
+            "type": "integer"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "file_name",
+          "content_type",
+          "size_bytes",
+          "url",
+          "avatar_value",
+          "created_at"
+        ],
+        "type": "object"
+      },
       "CompanionAvatarList": {
         "items": {
           "$ref": "#/components/schemas/CompanionAvatar"
@@ -1813,7 +1851,8 @@
           "kind": {
             "enum": [
               "private",
-              "group"
+              "group",
+              "topic"
             ],
             "type": "string"
           },
@@ -1823,6 +1862,15 @@
             "type": "string"
           },
           "last_message_preview": {
+            "nullable": true,
+            "type": "string"
+          },
+          "last_reply_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "last_reply_preview": {
             "nullable": true,
             "type": "string"
           },
@@ -1843,6 +1891,30 @@
             "type": "string"
           },
           "parent_conversation_id": {
+            "format": "uuid",
+            "nullable": true,
+            "type": "string"
+          },
+          "participant_companions": {
+            "items": {
+              "$ref": "#/components/schemas/CompanionTopicParticipant"
+            },
+            "type": "array"
+          },
+          "reply_count": {
+            "type": "integer"
+          },
+          "root_message": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompanionMessage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "root_message_id": {
             "format": "uuid",
             "nullable": true,
             "type": "string"
@@ -1986,6 +2058,26 @@
           "last_activity_at",
           "current_activity",
           "autonomy"
+        ],
+        "type": "object"
+      },
+      "CompanionEnsureTopicResult": {
+        "additionalProperties": true,
+        "properties": {
+          "created": {
+            "type": "boolean"
+          },
+          "root_message": {
+            "$ref": "#/components/schemas/CompanionMessage"
+          },
+          "topic": {
+            "$ref": "#/components/schemas/CompanionConversation"
+          }
+        },
+        "required": [
+          "topic",
+          "root_message",
+          "created"
         ],
         "type": "object"
       },
@@ -2212,6 +2304,9 @@
             },
             "type": "array"
           },
+          "also_sent_to_main": {
+            "type": "boolean"
+          },
           "author_companion_id": {
             "format": "uuid",
             "nullable": true,
@@ -2243,9 +2338,65 @@
             "format": "uuid",
             "type": "string"
           },
+          "last_reply_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "last_reply_preview": {
+            "nullable": true,
+            "type": "string"
+          },
+          "mirrored_parent_message_id": {
+            "format": "uuid",
+            "nullable": true,
+            "type": "string"
+          },
+          "participant_companions": {
+            "items": {
+              "$ref": "#/components/schemas/CompanionTopicParticipant"
+            },
+            "type": "array"
+          },
+          "reply_count": {
+            "type": "integer"
+          },
           "seq": {
             "format": "int64",
             "type": "integer"
+          },
+          "source_topic_id": {
+            "format": "uuid",
+            "nullable": true,
+            "type": "string"
+          },
+          "source_topic_message_id": {
+            "format": "uuid",
+            "nullable": true,
+            "type": "string"
+          },
+          "source_topic_title": {
+            "nullable": true,
+            "type": "string"
+          },
+          "topic": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompanionTopicSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "topic_id": {
+            "format": "uuid",
+            "nullable": true,
+            "type": "string"
+          },
+          "topic_title": {
+            "nullable": true,
+            "type": "string"
           }
         },
         "required": [
@@ -2609,6 +2760,16 @@
           "message": {
             "$ref": "#/components/schemas/CompanionMessage"
           },
+          "mirrored_message": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompanionMessage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "runs": {
             "items": {
               "$ref": "#/components/schemas/CompanionRun"
@@ -2634,6 +2795,16 @@
               "type": "object"
             },
             "type": "array"
+          },
+          "topic_summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompanionTopicSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -2736,6 +2907,54 @@
           "$ref": "#/components/schemas/CompanionSkill"
         },
         "type": "array"
+      },
+      "CompanionStartTopicResult": {
+        "additionalProperties": true,
+        "properties": {
+          "duplicate": {
+            "type": "boolean"
+          },
+          "root_message": {
+            "$ref": "#/components/schemas/CompanionMessage"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/CompanionRun"
+            },
+            "type": "array"
+          },
+          "skipped_runs": {
+            "items": {
+              "additionalProperties": true,
+              "properties": {
+                "companion_id": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "companion_id",
+                "reason"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "topic": {
+            "$ref": "#/components/schemas/CompanionConversation"
+          }
+        },
+        "required": [
+          "topic",
+          "root_message",
+          "runs",
+          "skipped_runs",
+          "duplicate"
+        ],
+        "type": "object"
       },
       "CompanionSummary": {
         "additionalProperties": true,
@@ -2917,6 +3136,74 @@
           "$ref": "#/components/schemas/CompanionTodo"
         },
         "type": "array"
+      },
+      "CompanionTopicParticipant": {
+        "additionalProperties": true,
+        "properties": {
+          "avatar": {
+            "nullable": true,
+            "type": "string"
+          },
+          "companion_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "companion_id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "CompanionTopicSummary": {
+        "additionalProperties": true,
+        "properties": {
+          "last_reply_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "last_reply_preview": {
+            "nullable": true,
+            "type": "string"
+          },
+          "parent_conversation_id": {
+            "format": "uuid",
+            "nullable": true,
+            "type": "string"
+          },
+          "participant_companions": {
+            "items": {
+              "$ref": "#/components/schemas/CompanionTopicParticipant"
+            },
+            "type": "array"
+          },
+          "reply_count": {
+            "type": "integer"
+          },
+          "root_message_id": {
+            "format": "uuid",
+            "nullable": true,
+            "type": "string"
+          },
+          "topic_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "topic_title": {
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "topic_id",
+          "reply_count",
+          "participant_companions"
+        ],
+        "type": "object"
       },
       "ConfigurationDocument": {
         "properties": {
@@ -17044,6 +17331,73 @@
         ]
       }
     },
+    "/api/v1/companion-avatars/images": {
+      "post": {
+        "operationId": "postApiV1Companion-avatarsImages",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanionAvatarImage"
+                }
+              }
+            },
+            "description": "Upload a custom raster avatar image for a companion"
+          }
+        },
+        "summary": "Upload a custom raster avatar image for a companion",
+        "tags": [
+          "Companions"
+        ]
+      }
+    },
+    "/api/v1/companion-avatars/images/{imageId}": {
+      "delete": {
+        "operationId": "deleteApiV1Companion-avatarsImagesByImageId",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "imageId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted; Core returned no content."
+          }
+        },
+        "summary": "Delete a custom companion avatar image",
+        "tags": [
+          "Companions"
+        ]
+      },
+      "get": {
+        "operationId": "getApiV1Companion-avatarsImagesByImageId",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "imageId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted; Core returned no content."
+          }
+        },
+        "summary": "Serve a custom companion avatar image",
+        "tags": [
+          "Companions"
+        ]
+      }
+    },
     "/api/v1/companion-avatars/import": {
       "post": {
         "operationId": "postApiV1Companion-avatarsImport",
@@ -17257,6 +17611,35 @@
         "tags": [
           "Companions"
         ]
+      },
+      "patch": {
+        "operationId": "patchApiV1Companion-conversationsByConversationId",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversationId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanionConversation"
+                }
+              }
+            },
+            "description": "Update a companion conversation or topic title"
+          }
+        },
+        "summary": "Update a companion conversation or topic title",
+        "tags": [
+          "Companions"
+        ]
       }
     },
     "/api/v1/companion-conversations/{conversationId}/members": {
@@ -17389,6 +17772,45 @@
         ]
       }
     },
+    "/api/v1/companion-conversations/{conversationId}/messages/{messageId}/topic": {
+      "post": {
+        "operationId": "postApiV1Companion-conversationsByConversationIdMessagesByMessageIdTopic",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversationId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "messageId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanionEnsureTopicResult"
+                }
+              }
+            },
+            "description": "Idempotently create or enter a context-isolated topic anchored to an existing message"
+          }
+        },
+        "summary": "Idempotently create or enter a context-isolated topic anchored to an existing message",
+        "tags": [
+          "Companions"
+        ]
+      }
+    },
     "/api/v1/companion-conversations/{conversationId}/pause": {
       "post": {
         "operationId": "postApiV1Companion-conversationsByConversationIdPause",
@@ -17415,6 +17837,66 @@
           }
         },
         "summary": "Pause or resume a conversation",
+        "tags": [
+          "Companions"
+        ]
+      }
+    },
+    "/api/v1/companion-conversations/{conversationId}/topics": {
+      "get": {
+        "operationId": "getApiV1Companion-conversationsByConversationIdTopics",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversationId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanionConversationList"
+                }
+              }
+            },
+            "description": "List context-isolated child topics under a parent conversation"
+          }
+        },
+        "summary": "List context-isolated child topics under a parent conversation",
+        "tags": [
+          "Companions"
+        ]
+      },
+      "post": {
+        "operationId": "postApiV1Companion-conversationsByConversationIdTopics",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversationId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanionStartTopicResult"
+                }
+              }
+            },
+            "description": "Start a new context-isolated topic directly in a parent conversation (Idempotency-Key)"
+          }
+        },
+        "summary": "Start a new context-isolated topic directly in a parent conversation (Idempotency-Key)",
         "tags": [
           "Companions"
         ]

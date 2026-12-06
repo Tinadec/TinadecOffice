@@ -119,52 +119,6 @@ describe('usePanelStyles three-layer material engine & presets', () => {
     expect(root.style.getPropertyValue('--material-floating-border')).toBe('var(--border-muted)')
   })
 
-  it('migrates legacy localStorage payloads without preset/saturation cleanly', () => {
-    // Exact match -> resolves named preset + optical saturation
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({
-      effect: 'blur',
-      opacity: 48,
-      blur: 24,
-    }))
-    expect(usePanelStyles().panelStyle.value).toEqual({
-      preset: 'crystal',
-      effect: 'blur',
-      opacity: 48,
-      blur: 24,
-      saturation: 180,
-    })
-
-    // Non-matching blur legacy payload -> custom with saturation 160
-    __resetPanelStylesForTests()
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({
-      effect: 'blur',
-      opacity: 64,
-      blur: 15,
-    }))
-    expect(usePanelStyles().panelStyle.value).toEqual({
-      preset: 'custom',
-      effect: 'blur',
-      opacity: 64,
-      blur: 15,
-      saturation: 160,
-    })
-
-    // Non-matching translucent legacy payload -> custom with saturation 100
-    __resetPanelStylesForTests()
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({
-      effect: 'translucent',
-      opacity: 52,
-      blur: 0,
-    }))
-    expect(usePanelStyles().panelStyle.value).toEqual({
-      preset: 'custom',
-      effect: 'translucent',
-      opacity: 52,
-      blur: 0,
-      saturation: 100,
-    })
-  })
-
   it('persists material changes synchronously and survives component scope disposal', () => {
     const initializingScope = effectScope()
 

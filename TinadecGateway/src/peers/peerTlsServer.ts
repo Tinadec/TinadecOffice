@@ -16,6 +16,7 @@ import { toProblemDetails } from '../mappers/errorMapper.js';
 import {
   createAgentTerminalBridgeSession,
   createInteractiveShellSession,
+  detectHostShellProfiles,
   type WsTerminalClient,
   type WsTerminalSession,
 } from '../wsTerminalProxy.js';
@@ -60,6 +61,7 @@ import {
   PeerProviderProxyRuntime,
   PROVIDER_PROXY_COMPLETIONS_PATH,
 } from './peerProviderProxy.js';
+import { createCoreWebSocketBridgeSession } from '../wsCoreProxy.js';
 
 export interface LocalTlsMaterialDto {
   inbound_enabled: boolean;
@@ -1060,6 +1062,21 @@ export class PeerTlsServer {
 
       const trimmedReqPath = reqFrame.path.replace(/\/+$/, '');
       const lowerReqPath = trimmedReqPath.toLowerCase();
+      // Gateway-owned shell discovery must stay on the worker Gateway. It is
+      // not a Core endpoint, but remote desktop clients reach it through the
+      // same authenticated peer HTTP stream before opening `/ws/terminal`.
+      if (reqFrame.method.toUpperCase() === 'GET' && lowerReqPath === '/api/v1/web-terminal/shells') {
+        const outBytes = Buffer.from(JSON.stringify({ shells: detectHostShellProfiles() }), 'utf8');
+        session.connection.sendFrame({
+          type: 'http.res.head',
+          streamId,
+          status: 200,
+          headers: { 'content-type': 'application/json; charset=utf-8' },
+        });
+        session.connection.sendFrame({ type: 'http.res.chunk', streamId }, outBytes);
+        session.connection.sendFrame({ type: 'http.res.end', streamId });
+        return;
+      }
       if (
         lowerReqPath === '/api/v1/peers/internal/devserver-lease' ||
         lowerReqPath.startsWith('/api/v1/peers/internal/devserver-lease/')
@@ -1295,7 +1312,14 @@ export class PeerTlsServer {
     const search = new URLSearchParams(openFrame.query);
     const terminalSessionId = search.get('terminal_session_id')?.trim();
     const runId = search.get('run_id')?.trim();
+    const spatialBoardMatch = /^\/ws\/spatial-board\/([^/]+)$/i.exec(openFrame.path || '');
     let sessionMeta: SessionScopeMetadata | null = null;
+    if (spatialBoardMatch) {
+      const signal = AbortSignal.timeout(5000);
+      const storageId = this.getHeader(openFrame.headers, 'x-tinadec-storage-id');
+      sessionMeta = await this.resolveSessionScopeMetadata(spatialBoardMatch[1]!, signal, storageId);
+      if (session.connection.isClosed) return;
+    }
     if (openFrame.path === '/ws/terminal' && session.controller.policy.role === 'operator' && terminalSessionId && runId) {
       const signal = AbortSignal.timeout(5000);
       const storageId = this.getHeader(openFrame.headers, 'x-tinadec-storage-id');
@@ -1317,7 +1341,7 @@ export class PeerTlsServer {
     const decision = evaluatePeerPolicy({
       kind: 'ws',
       method: 'GET',
-      path: openFrame.path || '/ws/terminal',
+      path: spatialBoardMatch ? '/ws/spatial-board' : (openFrame.path || '/ws/terminal'),
       query: openFrame.query,
       headers: openFrame.headers,
       controller: session.controller,
@@ -1381,7 +1405,19 @@ export class PeerTlsServer {
     const createAgentTerm = this.options.createAgentTerminal ?? createAgentTerminalBridgeSession;
     const createShellTerm = this.options.createInteractiveShell ?? createInteractiveShellSession;
 
-    const termSession = terminalSessionId
+    const termSession = spatialBoardMatch
+      ? createCoreWebSocketBridgeSession({
+          ws: virtualClient,
+          coreUrl: this.options.coreUrl(),
+          path: `/api/v1/sessions/${encodeURIComponent(spatialBoardMatch[1]!)}/spatial-board/ws`,
+          query: openFrame.query,
+          headers: buildSanitizedPeerCoreHeaders(
+            openFrame.headers,
+            session.controller,
+            this.options.hostControlToken?.(),
+          ),
+        })
+      : terminalSessionId
       ? createAgentTerm({
           ws: virtualClient,
           terminalSessionId,

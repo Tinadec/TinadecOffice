@@ -160,6 +160,7 @@ TinadecOffice/
 | [架构](docs/architecture.md) | 技术架构、端口、事件形态 |
 | [启动手册](docs/startup.md) | 本地启动与故障排查 |
 | [安全](docs/security.md) | 安全边界与约束 |
+| [测试整理与场景基线](docs/testing-strategy.zh-CN.md) | 测试分类、清理规则与真实用户旅程 |
 | [TinadecCore 打包与独立部署](docs/tinadec-core-packaging.zh-CN.md) | NuGet 包、API 发布目录与独立交付边界 |
 
 ## 社区

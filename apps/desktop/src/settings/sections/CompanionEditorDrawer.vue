@@ -10,12 +10,11 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Bot, X } from '@lucide/vue'
 import { UiButton } from '@/components/ui'
-import AgentPetAvatar from '@/components/pets/AgentPetAvatar.vue'
-import { useAgentAvatars } from '@/composables/useAgentAvatars'
 import { toErrorState } from '@/composables/useErrorState'
 import { api } from '@/api'
 import { companionApi, type CompanionAvatar, type CompanionDetail } from '@/lib/companionApi'
 import { isCompanionRevisionConflict } from '@/lib/companionConflict'
+import CompanionAvatarPicker from './companion/CompanionAvatarPicker.vue'
 import CompanionEditor from './companion/CompanionEditor.vue'
 
 type EditorTab = 'identity' | 'memory' | 'skills' | 'connections' | 'autonomy'
@@ -35,7 +34,6 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-const { pool: avatarPool } = useAgentAvatars()
 
 const PERSONA_LIMIT_BYTES = 64 * 1024
 
@@ -226,38 +224,12 @@ async function submitCreate(): Promise<void> {
 
           <div class="companion-field">
             <label>{{ t('settings.companions.avatar') }}</label>
-            <div class="companion-avatar-choices" role="radiogroup" :aria-label="t('settings.companions.avatar')">
-              <label class="companion-avatar-choice" :class="{ active: createForm.avatar === '' }">
-                <input v-model="createForm.avatar" type="radio" value="" name="drawer-companion-avatar" />
-                <span class="companion-avatar-choice-face">
-                  <AgentPetAvatar :size="28" :alt="t('settings.companions.avatarDefault')" />
-                </span>
-                <span class="companion-avatar-choice-name">{{ t('settings.companions.avatarDefault') }}</span>
-              </label>
-              <label
-                v-for="pet in avatarPool"
-                :key="pet.slug"
-                class="companion-avatar-choice"
-                :class="{ active: createForm.avatar === pet.slug }"
-              >
-                <input v-model="createForm.avatar" type="radio" :value="pet.slug" name="drawer-companion-avatar" />
-                <span class="companion-avatar-choice-face">
-                  <AgentPetAvatar :pet-slug="pet.slug" :size="28" :alt="pet.displayName" />
-                </span>
-                <span class="companion-avatar-choice-name">{{ pet.displayName }}</span>
-              </label>
-              <label
-                v-for="model in resolvedAvatars"
-                :key="model.id"
-                class="companion-avatar-choice"
-                :class="{ active: createForm.avatar === model.id }"
-                :data-testid="`drawer-avatar-live2d-${model.id}`"
-              >
-                <input v-model="createForm.avatar" type="radio" :value="model.id" name="drawer-companion-avatar" />
-                <span class="companion-avatar-choice-face">Live2D</span>
-                <span class="companion-avatar-choice-name">{{ model.name }}</span>
-              </label>
-            </div>
+            <CompanionAvatarPicker
+              v-model="createForm.avatar"
+              :companion-name="createForm.name"
+              :live2d-avatars="resolvedAvatars"
+              scope="drawer"
+            />
           </div>
 
           <div class="companion-field">

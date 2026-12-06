@@ -12,6 +12,7 @@ public sealed class CompanionStreamBroker : ICompanionStreamBroker, IDisposable
     public const string ProposalEvent = "companion.proposal";
     public const string StageCueEvent = "companion.stage_cue";
     public const string WorkSessionEvent = "companion.work_session";
+    public const string TopicUpdatedEvent = "companion.topic_updated";
 
     private static readonly JsonSerializerOptions SnakeCase = new(JsonSerializerDefaults.Web)
     {
@@ -162,6 +163,33 @@ public sealed class CompanionStreamBroker : ICompanionStreamBroker, IDisposable
         }
 
         PublishEphemeral(tenantId, WorkSessionEvent, merged);
+    }
+
+    public void PublishTopicUpdated(
+        Guid tenantId,
+        Guid parentConversationId,
+        Guid rootMessageId,
+        Guid topicId,
+        string? topicTitle,
+        int replyCount,
+        IReadOnlyList<object> participantCompanions,
+        string? lastReplyPreview,
+        DateTimeOffset? lastReplyAt,
+        Guid? mirroredMessageId = null)
+    {
+        PublishEphemeral(tenantId, TopicUpdatedEvent, new
+        {
+            conversation_id = topicId,
+            parent_conversation_id = parentConversationId,
+            root_message_id = rootMessageId,
+            topic_id = topicId,
+            topic_title = topicTitle,
+            reply_count = replyCount,
+            participant_companions = participantCompanions,
+            last_reply_preview = lastReplyPreview,
+            last_reply_at = lastReplyAt,
+            mirrored_message_id = mirroredMessageId
+        });
     }
 
     public void NotifyActivityCommitted(Guid tenantId) =>

@@ -9,8 +9,10 @@ import {
   peerDeviceIdOf,
   resetEndpointScopeForTests,
   resolveEndpointHttpUrl,
+  resolveEndpointSpatialBoardWsUrl,
   resolveEndpointTerminalWsUrl,
   rewriteApiPathForEndpoint,
+  rewriteSpatialBoardWsPathForEndpoint,
   rewriteTerminalWsPathForEndpoint,
   setActiveEndpoint,
   toEndpointId,
@@ -84,7 +86,7 @@ describe('EndpointScope routing & zero-trust loopback boundary', () => {
     ).toThrow(/Security boundary violation/i)
   })
 
-  it('rewrites business API and terminal WS paths for peers while never rewriting management plane or double-proxying', () => {
+  it('rewrites business API, terminal WS, and spatial board WS paths for peers while never rewriting management plane or double-proxying', () => {
     const peer = { kind: 'peer' as const, deviceId: 'dev/alpha 1' }
     expect(rewriteApiPathForEndpoint('/api/v1/sessions/s1/messages', 'local')).toBe('/api/v1/sessions/s1/messages')
     expect(rewriteApiPathForEndpoint('/api/v1/sessions/s1/messages', peer)).toBe(
@@ -123,6 +125,21 @@ describe('EndpointScope routing & zero-trust loopback boundary', () => {
         gatewayBase: 'http://127.0.0.1:48730',
       }),
     ).toBe('ws://127.0.0.1:48730/ws/peers/dev%2Falpha%201/terminal?cwd=%2Frepo')
+
+    expect(rewriteSpatialBoardWsPathForEndpoint(
+      '/api/v1/sessions/6f8d1f2e-36e9-4a7f-9ed6-00f6c9c65a99/spatial-board/ws?client_id=browser-1',
+      'local',
+    )).toBe('/api/v1/sessions/6f8d1f2e-36e9-4a7f-9ed6-00f6c9c65a99/spatial-board/ws?client_id=browser-1')
+    expect(rewriteSpatialBoardWsPathForEndpoint(
+      '/api/v1/sessions/6f8d1f2e-36e9-4a7f-9ed6-00f6c9c65a99/spatial-board/ws?client_id=browser-1',
+      peer,
+    )).toBe('/ws/peers/dev%2Falpha%201/spatial-board/6f8d1f2e-36e9-4a7f-9ed6-00f6c9c65a99?client_id=browser-1')
+    expect(resolveEndpointSpatialBoardWsUrl({
+      sessionId: '6f8d1f2e-36e9-4a7f-9ed6-00f6c9c65a99',
+      endpoint: peer,
+      gatewayBase: 'http://127.0.0.1:48730',
+      query: { client_id: 'browser-1', display_name: 'Alice' },
+    })).toBe('ws://127.0.0.1:48730/ws/peers/dev%2Falpha%201/spatial-board/6f8d1f2e-36e9-4a7f-9ed6-00f6c9c65a99?client_id=browser-1&display_name=Alice')
   })
 })
 

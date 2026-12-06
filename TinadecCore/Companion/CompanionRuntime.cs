@@ -321,6 +321,10 @@ public sealed class CompanionRuntime : BackgroundService, ICompanionRuntime
             {
                 var startedAt = row.StartedAt ?? DateTimeOffset.UtcNow;
                 row.StartedAt = startedAt;
+                var convMeta = await db.Conversations.AsNoTracking()
+                    .Where(x => x.Id == row.ConversationId && x.TenantId == row.TenantId)
+                    .Select(x => new { x.Kind, x.ParentConversationId, x.RootMessageId })
+                    .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
                 db.Activities.Add(new CompanionActivityRecord
                 {
                     Id = Guid.NewGuid(),
@@ -329,7 +333,14 @@ public sealed class CompanionRuntime : BackgroundService, ICompanionRuntime
                     CompanionId = row.CompanionId,
                     ConversationId = row.ConversationId,
                     Summary = "伙伴开始回复",
-                    PayloadJson = JsonSerializer.Serialize(new { run_id = row.Id, status = "running", hop_depth = row.Depth }),
+                    PayloadJson = JsonSerializer.Serialize(new
+                    {
+                        run_id = row.Id,
+                        status = "running",
+                        hop_depth = row.Depth,
+                        parent_conversation_id = convMeta?.Kind == "topic" ? convMeta.ParentConversationId : null,
+                        root_message_id = convMeta?.Kind == "topic" ? convMeta.RootMessageId : null
+                    }),
                     CreatedAt = startedAt
                 });
                 await CompanionActivities.SaveAsync(db, row.TenantId, cancellationToken).ConfigureAwait(false);
@@ -403,6 +414,12 @@ public sealed class CompanionRuntime : BackgroundService, ICompanionRuntime
 
     private sealed record SelectedCompanionMemory(Guid Id, string Content, string? Kind, DateTimeOffset UpdatedAt);
 
+    private sealed record TopicPromptContext(
+        string ParentKind,
+        string? ParentTitle,
+        string? TopicTitle,
+        CompanionMessageRecord? RootMessage);
+
     private sealed record FrozenPrompt(
         Guid? ProviderId,
         string? ModelName,
@@ -425,12 +442,40 @@ public sealed class CompanionRuntime : BackgroundService, ICompanionRuntime
         if (companion is null)
             throw new RunAbortException("companion_not_found", "Companion not found.", retryable: false);
 
+        var conversation = await db.Conversations.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.Id == row.ConversationId && x.TenantId == row.TenantId, cancellationToken)
+            .ConfigureAwait(false);
+
+        TopicPromptContext? topicContext = null;
+        if (conversation is { Kind: "topic", ParentConversationId: { } parentId })
+        {
+            var parentMeta = await db.Conversations.AsNoTracking()
+                .Where(x => x.Id == parentId && x.TenantId == row.TenantId)
+                .Select(x => new { x.Kind, x.Title })
+                .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+            CompanionMessageRecord? rootMsg = null;
+            if (conversation.RootMessageId is { } rootMsgId)
+            {
+                rootMsg = await db.Messages.AsNoTracking()
+                    .SingleOrDefaultAsync(
+                        x => x.Id == rootMsgId && x.ConversationId == parentId && x.TenantId == row.TenantId,
+                        cancellationToken).ConfigureAwait(false);
+            }
+            topicContext = new TopicPromptContext(
+                ParentKind: parentMeta?.Kind ?? "private",
+                ParentTitle: parentMeta?.Title,
+                TopicTitle: conversation.Title,
+                RootMessage: rootMsg);
+        }
+
         var triggerRow = await db.Messages.AsNoTracking()
             .Where(x => x.Id == row.TriggerMessageId && x.ConversationId == row.ConversationId && x.TenantId == row.TenantId)
             .Select(x => new { x.Body, x.AuthorKind })
             .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-        var triggerBody = triggerRow?.Body ?? string.Empty;
-        var triggerAuthorKind = triggerRow?.AuthorKind ?? "user";
+        var triggerBody = triggerRow?.Body
+            ?? (topicContext?.RootMessage is { } root && root.Id == row.TriggerMessageId ? root.Body : string.Empty);
+        var triggerAuthorKind = triggerRow?.AuthorKind
+            ?? (topicContext?.RootMessage is { } root2 && root2.Id == row.TriggerMessageId ? root2.AuthorKind : "user");
 
         List<SelectedCompanionMemory> memories;
         string? coreCompanionMarkdown = null;
@@ -537,12 +582,12 @@ public sealed class CompanionRuntime : BackgroundService, ICompanionRuntime
         }
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-        var messages = await TranscriptAsync(db, row, cancellationToken).ConfigureAwait(false);
+        var messages = await TranscriptAsync(db, row, topicContext, cancellationToken).ConfigureAwait(false);
         return new FrozenPrompt(
             companion.ModelProviderId,
             companion.ModelName,
             companion.ModelPurpose,
-            Instructions(companion, memories, coreCompanionMarkdown, principalProfileMarkdown, projectMemoryOverviews, skills, todos),
+            Instructions(companion, memories, coreCompanionMarkdown, principalProfileMarkdown, projectMemoryOverviews, skills, todos, topicContext),
             messages,
             triggerBody,
             triggerAuthorKind);
@@ -555,7 +600,8 @@ public sealed class CompanionRuntime : BackgroundService, ICompanionRuntime
         string? principalProfileMarkdown,
         IReadOnlyList<(string ProjectName, string Markdown)> projectMemoryOverviews,
         IReadOnlyList<CompanionSkillBindingRecord> skills,
-        IReadOnlyList<CompanionTodoRecord> openTodos)
+        IReadOnlyList<CompanionTodoRecord> openTodos,
+        TopicPromptContext? topicContext = null)
     {
         var persona = string.IsNullOrWhiteSpace(companion.PersonaDocument) ? DefaultPersona : companion.PersonaDocument.Trim();
         var text = new StringBuilder(persona);
@@ -613,11 +659,23 @@ public sealed class CompanionRuntime : BackgroundService, ICompanionRuntime
             text.AppendLine().AppendLine("可参考的工作手册（仅作说明）：");
             foreach (var skill in withInstructions) text.AppendLine($"- {skill.Name}：{skill.Instructions!.Trim()}");
         }
+        if (topicContext is not null)
+        {
+            var parentKindLabel = topicContext.ParentKind == "group" ? "群聊" : "私聊";
+            var titleSegment = string.IsNullOrWhiteSpace(topicContext.TopicTitle) ? string.Empty : $"，话题标题：「{topicContext.TopicTitle.Trim()}」";
+            var parentTitleSegment = string.IsNullOrWhiteSpace(topicContext.ParentTitle) ? string.Empty : $"，父会话标题：「{topicContext.ParentTitle.Trim()}」";
+            text.AppendLine().AppendLine("### 当前话题上下文隔离边界");
+            text.AppendLine($"- 你当前位于独立的子话题会话中（父会话类型：{parentKindLabel}{parentTitleSegment}{titleSegment}）。");
+            text.AppendLine("- 对话历史严格限定为「话题根消息 + 本话题内部消息」，不包含父会话中其他无关并行消息或其他子话题内容。请聚焦本话题进行回复。");
+        }
         return text.ToString().TrimEnd();
     }
 
     private static async Task<List<ChatMessage>> TranscriptAsync(
-        CompanionDbContext db, CompanionRunRecord run, CancellationToken cancellationToken)
+        CompanionDbContext db,
+        CompanionRunRecord run,
+        TopicPromptContext? topicContext,
+        CancellationToken cancellationToken)
     {
         var rows = (await db.Messages.AsNoTracking()
                 .Where(x => x.TenantId == run.TenantId && x.ConversationId == run.ConversationId)
@@ -632,6 +690,21 @@ public sealed class CompanionRuntime : BackgroundService, ICompanionRuntime
             .ToDictionaryAsync(x => x.Id, x => x.Name, cancellationToken).ConfigureAwait(false);
 
         var messages = new List<ChatMessage>();
+        if (topicContext?.RootMessage is { } root)
+        {
+            var titlePrefix = string.IsNullOrWhiteSpace(topicContext.TopicTitle)
+                ? "[话题根消息]"
+                : $"[话题「{topicContext.TopicTitle.Trim()}」根消息]";
+            messages.Add(root.AuthorKind switch
+            {
+                "system" => new ChatMessage(ChatRole.System, $"系统：{titlePrefix} {root.Body}"),
+                "companion" when root.AuthorCompanionId == run.CompanionId => new ChatMessage(ChatRole.Assistant, $"{titlePrefix} {root.Body}"),
+                "companion" => new ChatMessage(ChatRole.User,
+                    $"{(root.AuthorCompanionId is { } id ? names.GetValueOrDefault(id, "伙伴") : "伙伴")}：{titlePrefix} {root.Body}"),
+                _ => new ChatMessage(ChatRole.User, $"用户：{titlePrefix} {root.Body}")
+            });
+        }
+
         foreach (var row in rows)
         {
             messages.Add(row.AuthorKind switch
@@ -1908,7 +1981,9 @@ public sealed class CompanionRuntime : BackgroundService, ICompanionRuntime
                     run_id = row.Id,
                     reply_message_id = message.Id,
                     hop_depth = row.Depth,
-                    mentioned_companion_ids = peerMentions
+                    mentioned_companion_ids = peerMentions,
+                    parent_conversation_id = conversation.Kind == "topic" ? conversation.ParentConversationId : null,
+                    root_message_id = conversation.Kind == "topic" ? conversation.RootMessageId : null
                 }),
                 CreatedAt = now
             });
@@ -1927,12 +2002,20 @@ public sealed class CompanionRuntime : BackgroundService, ICompanionRuntime
                 return;
             }
             settledRun = row;
+
+            if (conversation.Kind == "topic")
+            {
+                var summary = await CompanionTopicAggregator.LoadSingleAsync(db, row.TenantId, conversation, cancellationToken)
+                    .ConfigureAwait(false);
+                if (summary is not null)
+                    CompanionTopicAggregator.PublishUpdated(_streamBroker, row.TenantId, summary);
+            }
         }
 
         if (peerMentions.Count > 0)
         {
             var channel = _services?.GetService<ICompanionChannel>()
-                ?? new CompanionChannelService(_dbFactory, this);
+                ?? new CompanionChannelService(_dbFactory, this, _streamBroker);
             await channel.OnMentionAsync(settledRun.TenantId, settledRun, message, peerMentions, cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -2025,6 +2108,10 @@ public sealed class CompanionRuntime : BackgroundService, ICompanionRuntime
             .Where(x => x.Id == row.CompanionId && x.TenantId == row.TenantId)
             .Select(x => x.Name)
             .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        var convMeta = await db.Conversations.AsNoTracking()
+            .Where(x => x.Id == row.ConversationId && x.TenantId == row.TenantId)
+            .Select(x => new { x.Kind, x.ParentConversationId, x.RootMessageId })
+            .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
         db.Activities.Add(new CompanionActivityRecord
         {
             Id = Guid.NewGuid(),
@@ -2034,7 +2121,13 @@ public sealed class CompanionRuntime : BackgroundService, ICompanionRuntime
             ConversationId = row.ConversationId,
             Summary = name is null ? $"伙伴运行失败：{code}" : $"伙伴 {name} 运行失败：{code}",
             Detail = Truncate(message, 500),
-            PayloadJson = JsonSerializer.Serialize(new { run_id = row.Id, error_code = code }),
+            PayloadJson = JsonSerializer.Serialize(new
+            {
+                run_id = row.Id,
+                error_code = code,
+                parent_conversation_id = convMeta?.Kind == "topic" ? convMeta.ParentConversationId : null,
+                root_message_id = convMeta?.Kind == "topic" ? convMeta.RootMessageId : null
+            }),
             CreatedAt = now
         });
         await CompanionActivities.SaveAsync(db, row.TenantId, cancellationToken).ConfigureAwait(false);

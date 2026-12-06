@@ -81,11 +81,30 @@ public sealed record CompanionMessagePostRequest(
     IReadOnlyList<Guid>? AddressedTo = null,
     string? ChannelKind = null,
     string? ThreadKey = null,
+    string? IdempotencyKey = null,
+    bool? AlsoSendToMain = null);
+
+public sealed record CompanionTopicEnsureRequest(
+    string? Title = null);
+
+public sealed record CompanionTopicStartRequest(
+    string? Title = null,
+    string? Body = null,
+    IReadOnlyList<Guid>? AddressedTo = null,
+    string? ChannelKind = null,
     string? IdempotencyKey = null);
+
+public sealed record CompanionConversationPatchRequest(
+    string? Title = null);
 
 public sealed record CompanionPauseRequest(bool? Paused = null);
 
 public sealed record CompanionAvatarImportRequest(string? Path = null);
+
+public sealed record CompanionAvatarImageUploadRequest(
+    string? FileName = null,
+    string? ContentType = null,
+    string? ContentBase64 = null);
 
 public sealed record CompanionSdkImportRequest(
     string? Path = null,
@@ -330,9 +349,28 @@ internal static class CompanionContracts
         ["revision"] = row?.Revision ?? 0
     };
 
+    internal static object TopicParticipantJson(CompanionTopicParticipant participant) => new
+    {
+        companion_id = participant.CompanionId,
+        name = participant.Name,
+        avatar = participant.Avatar
+    };
+
+    internal static object TopicSummaryJson(CompanionTopicSummary summary) => new
+    {
+        topic_id = summary.TopicId,
+        parent_conversation_id = summary.ParentConversationId,
+        root_message_id = summary.RootMessageId,
+        topic_title = summary.TopicTitle,
+        reply_count = summary.ReplyCount,
+        participant_companions = summary.ParticipantCompanions.Select(TopicParticipantJson).ToList(),
+        last_reply_preview = summary.LastReplyPreview,
+        last_reply_at = summary.LastReplyAt
+    };
+
     internal static object ConversationJson(
         CompanionConversationRecord row, int messageCount, string? lastMessagePreview, IReadOnlyList<object> members,
-        string origin, bool canOpen) => new
+        string origin, bool canOpen, CompanionTopicSummary? topicSummary = null, object? rootMessage = null) => new
     {
         id = row.Id,
         kind = row.Kind,
@@ -340,12 +378,18 @@ internal static class CompanionContracts
         can_open = canOpen,
         title = row.Title,
         parent_conversation_id = row.ParentConversationId,
+        root_message_id = row.RootMessageId,
         autonomy_paused = row.AutonomyPaused,
         turn_budget = row.TurnBudget,
         created_at = row.CreatedAt,
         last_message_at = row.LastMessageAt,
         last_message_preview = lastMessagePreview,
         message_count = messageCount,
+        reply_count = topicSummary?.ReplyCount ?? (row.Kind == "topic" ? messageCount : 0),
+        participant_companions = (topicSummary?.ParticipantCompanions ?? []).Select(TopicParticipantJson).ToList(),
+        last_reply_preview = topicSummary?.LastReplyPreview ?? (row.Kind == "topic" ? lastMessagePreview : null),
+        last_reply_at = topicSummary?.LastReplyAt ?? (row.Kind == "topic" ? row.LastMessageAt : null),
+        root_message = rootMessage,
         members
     };
 
@@ -358,7 +402,12 @@ internal static class CompanionContracts
         status = row.Status
     };
 
-    internal static object MessageJson(CompanionMessageRecord row, string authorName, IReadOnlyList<Guid> addressedTo) => new
+    internal static object MessageJson(
+        CompanionMessageRecord row,
+        string authorName,
+        IReadOnlyList<Guid> addressedTo,
+        CompanionTopicSummary? topicSummary = null,
+        string? sourceTopicTitle = null) => new
     {
         id = row.Id,
         conversation_id = row.ConversationId,
@@ -368,7 +417,19 @@ internal static class CompanionContracts
         author_name = authorName,
         body = row.Body,
         addressed_to = addressedTo,
-        created_at = row.CreatedAt
+        created_at = row.CreatedAt,
+        topic_id = topicSummary?.TopicId,
+        topic_title = topicSummary?.TopicTitle,
+        reply_count = topicSummary?.ReplyCount ?? 0,
+        participant_companions = (topicSummary?.ParticipantCompanions ?? []).Select(TopicParticipantJson).ToList(),
+        last_reply_preview = topicSummary?.LastReplyPreview,
+        last_reply_at = topicSummary?.LastReplyAt,
+        topic = topicSummary is null ? null : TopicSummaryJson(topicSummary),
+        source_topic_id = row.SourceTopicId,
+        source_topic_title = sourceTopicTitle,
+        source_topic_message_id = row.SourceTopicMessageId,
+        also_sent_to_main = row.MirroredParentMessageId is not null,
+        mirrored_parent_message_id = row.MirroredParentMessageId
     };
 
     internal static object RunJson(CompanionRunRecord row) => new

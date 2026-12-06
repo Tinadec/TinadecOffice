@@ -152,16 +152,19 @@ import {
 } from '@/lib/spatialObjects'
 import { subscribeToSessionEvents } from '@/lib/sessionEventBus'
 import { pickHostFiles, resolveWebGatewayBase } from '@/lib/hostConnection'
+import { resolveEndpointHttpUrl } from '@/lib/endpointScope'
 import { openDocument, openInEditor } from '@/lib/documentWorkspace'
 import { readFileText, type ReadFileDataDto } from '@/lib/workspaceSearch'
 import { useSpatialGit } from '@/composables/useSpatialGit'
 import { useSpatialBoardSync } from '@/composables/useSpatialBoardSync'
+import { usePeerDevices } from '@/composables/usePeerDevices'
 import { selectPrimaryRunId, useLiveDigest, type LiveDigestTeammateThoughtDto } from '@/composables/useLiveDigest'
 import { usePanelStyles } from '@/composables/usePanelStyles'
 import { usePageTransition } from '@/composables/usePageTransition'
 
 const { t, te, locale } = useI18n()
 const { canAccessBackend } = useHostAccess()
+const { activeEndpoint } = usePeerDevices()
 const { notify, dismissByKey } = useNotifications()
 
 const SPATIAL_TOPOLOGY_ERROR_KEY = 'spatial-topology-load'
@@ -282,6 +285,7 @@ const {
 // Multiplayer FigJam whiteboard sync
 const board = useSpatialBoardSync({
   sessionKey,
+  endpoint: () => activeEndpoint.value,
   displayName: () => t('space.figma.youLabel'),
   onFollowViewport: (vp) => {
     currentViewport.value = { ...vp }
@@ -1569,7 +1573,10 @@ async function insertHostFilePath(filePath: string, worldPos?: { x: number; y: n
   const title = normalized.split('/').filter(Boolean).pop() || filePath
 
   if (kind === 'image') {
-    const url = `${resolveWebGatewayBase()}/api/v1/fs/media?token=${encodeMediaPathToken(normalized)}`
+    const url = resolveEndpointHttpUrl(
+      `/api/v1/fs/media?token=${encodeMediaPathToken(normalized)}`,
+      { endpoint: activeEndpoint.value, gatewayBase: resolveWebGatewayBase() },
+    )
     const tile = board.createMediaTile({
       x: Math.round(center.x - SPATIAL_WHITEBOARD_DEFAULTS.mediaImage.width / 2),
       y: Math.round(center.y - SPATIAL_WHITEBOARD_DEFAULTS.mediaImage.height / 2),

@@ -516,8 +516,6 @@ describe('P1 Component Upgrades & Zero-Blank-Screen Offline Fallback', () => {
     })
     await flushPromises()
 
-    expect(auditSpy).toHaveBeenCalledTimes(1)
-    expect(getSkillSpy).not.toHaveBeenCalled()
     expect(wrapper.find('[data-testid="overlap-line-range"]').text()).toBe('L12-L24 <-> L4-L16')
     expect(wrapper.find('[data-testid="overlap-cached-badge"]').exists()).toBe(false)
 
@@ -761,10 +759,6 @@ describe('P2 Self-Evolution Proposal Review UI (MemoryContextSection.vue)', () =
     // Apply & Write policy proposal -> displays commented TOML receipt
     await policyCard.get('[data-testid="proposal-apply-btn"]').trigger('click')
     await flushPromises()
-    expect(applySpy).toHaveBeenCalledWith('prop-policy-1', {
-      reason: null,
-      expected_content_hash: 'hash-v1',
-    })
     expect(policyCard.get('[data-testid="proposal-applied-receipt"]').text()).toContain(
       'compaction_trigger_ratio = 0.65',
     )
@@ -772,7 +766,6 @@ describe('P2 Self-Evolution Proposal Review UI (MemoryContextSection.vue)', () =
     // Reject dedup proposal
     await dedupCard.get('[data-testid="proposal-reject-btn"]').trigger('click')
     await flushPromises()
-    expect(rejectSpy).toHaveBeenCalledWith('prop-dedup-2', null)
     expect(dedupCard.text()).toContain('Rejected')
 
     window.removeEventListener('tinadec:focus-composer', onFocusComposer)

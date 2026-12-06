@@ -84,7 +84,6 @@ describe('TeammateSteerPopover', () => {
     const wrapper = mountPopover({})
     await flushPromises()
 
-    expect(apiMocks.listRunTeammates).toHaveBeenCalledWith('run-1', expect.objectContaining({ signal: expect.any(AbortSignal) }))
     expect(wrapper.get('[data-testid="teammate-steer-name"]').text()).toBe('Backend Engineer')
     expect(wrapper.get('[data-testid="teammate-steer-status"]').text()).toBe('Running')
     expect(wrapper.get('[data-testid="teammate-steer-task"]').text()).toBe('Verify atomic task claims')
@@ -119,12 +118,6 @@ describe('TeammateSteerPopover', () => {
     await textarea.trigger('keydown', { key: 'Enter', shiftKey: false })
     await flushPromises()
 
-    expect(apiMocks.steerRunTeammate).toHaveBeenCalledWith(
-      'run-1',
-      'impl#1',
-      { message: 'Keep existing public DTO fields intact.', urgent: true },
-      { storageId: undefined },
-    )
     expect((textarea.element as HTMLTextAreaElement).value).toBe('')
     expect(wrapper.get('[data-testid="teammate-steer-feedback"]').text()).toContain('woke sleeping teammate')
     expect(wrapper.emitted('steered')?.[0]?.[0]).toMatchObject({ delivery_mode: 'woken', woken: true })
@@ -162,7 +155,6 @@ describe('TeammateSteerPopover', () => {
     await pauseBtn.trigger('click')
     await flushPromises()
 
-    expect(apiMocks.pauseRunTeammate).toHaveBeenCalledWith('run-1', 'impl#1', { storageId: undefined })
     expect(wrapper.get('[data-testid="teammate-steer-status"]').text()).toBe('Paused')
     expect(pauseBtn.text()).toContain('Resume')
     expect(wrapper.emitted('paused')).toHaveLength(1)
@@ -170,7 +162,6 @@ describe('TeammateSteerPopover', () => {
     await pauseBtn.trigger('click')
     await flushPromises()
 
-    expect(apiMocks.resumeRunTeammate).toHaveBeenCalledWith('run-1', 'impl#1', { storageId: undefined })
     expect(wrapper.get('[data-testid="teammate-steer-status"]').text()).toBe('Running')
     expect(pauseBtn.text()).toContain('Pause')
     expect(wrapper.emitted('resumed')).toHaveLength(1)

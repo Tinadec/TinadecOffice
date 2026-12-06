@@ -218,6 +218,47 @@ export function resolveEndpointTerminalWsUrl(options?: {
 }
 
 /**
+ * Rewrites the session-scoped spatial board WebSocket to the local Gateway's
+ * peer tunnel endpoint. Spatial board is a real WebSocket protocol, so it
+ * cannot use the HTTP `/api/v1/peers/:id/proxy/*` route used by snapshots and
+ * REST operations.
+ */
+export function rewriteSpatialBoardWsPathForEndpoint(
+  path: string,
+  endpoint?: EndpointInput,
+  options?: { gatewayBase?: string },
+): string {
+  const relative = extractRelativePath(path, options?.gatewayBase)
+  const parsed = new URL(relative, 'http://tinadec.local')
+  const scope = currentEndpointScope(endpoint)
+  if (scope.kind === 'local') return `${parsed.pathname}${parsed.search}`
+
+  const match = /^\/api\/v1\/sessions\/([^/]+)\/spatial-board\/ws$/i.exec(parsed.pathname)
+  if (!match) return `${parsed.pathname}${parsed.search}`
+  return `/ws/peers/${encodeURIComponent(scope.deviceId)}/spatial-board/${match[1]}${parsed.search}`
+}
+
+export function resolveEndpointSpatialBoardWsUrl(options: {
+  sessionId: string
+  endpoint?: EndpointInput
+  gatewayBase?: string
+  query?: URLSearchParams | Record<string, string | undefined>
+}): string {
+  const base = resolveLocalGatewayBase(options.gatewayBase)
+  const query = new URLSearchParams()
+  if (options.query instanceof URLSearchParams) {
+    for (const [key, value] of options.query.entries()) query.set(key, value)
+  } else if (options.query) {
+    for (const [key, value] of Object.entries(options.query)) {
+      if (value !== undefined) query.set(key, value)
+    }
+  }
+  const rawPath = `/api/v1/sessions/${encodeURIComponent(options.sessionId)}/spatial-board/ws${query.size ? `?${query}` : ''}`
+  const wsPath = rewriteSpatialBoardWsPathForEndpoint(rawPath, options.endpoint, { gatewayBase: base })
+  return toWebSocketUrl(base, wsPath)
+}
+
+/**
  * Builds an endpoint + storage isolated cache key guaranteed to start with `${endpointId}:${storageId}:`.
  */
 export function buildEndpointReadCacheKey(

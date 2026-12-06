@@ -795,6 +795,8 @@ export class PeerClientPool {
   async openTerminalTunnel(
     deviceId: string,
     options: {
+      /** Worker-side multiplexed path. Defaults to the interactive terminal path. */
+      path?: string;
       query?: string;
       headers?: Record<string, string>;
       downstream: WsTerminalClient;
@@ -822,7 +824,7 @@ export class PeerClientPool {
         conn.sendFrame({
           type: 'ws.open',
           streamId,
-          path: '/ws/terminal',
+          path: options.path ?? '/ws/terminal',
           query: options.query ?? '',
           headers: options.headers ?? {},
         });

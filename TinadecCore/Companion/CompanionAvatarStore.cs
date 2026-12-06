@@ -30,6 +30,15 @@ public sealed class CompanionAvatarStore(
     private const int MaxAvatarFiles = 2048;
     private const long MaxAvatarBytes = 256L * 1024 * 1024;
     private const long MaxSdkBytes = 32L * 1024 * 1024;
+    private const long MaxCustomImageBytes = 4L * 1024 * 1024;
+
+    private static readonly (string Extension, string ContentType)[] CustomImageFormats =
+    [
+        (".png", "image/png"),
+        (".jpg", "image/jpeg"),
+        (".webp", "image/webp"),
+        (".gif", "image/gif")
+    ];
 
     private static readonly HashSet<string> ForbiddenModelExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -509,6 +518,152 @@ public sealed class CompanionAvatarStore(
         StorageScopePaths.Contained(
             paths.Root,
             $"{AvatarDirectory}/sdk/tenants/{tenantId:N}".Replace('/', Path.DirectorySeparatorChar));
+
+    // ── Custom Companion Avatar Images ──
+
+    public async Task<object> UploadImageAsync(
+        CompanionAvatarImageUploadRequest input,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(input.ContentBase64))
+            throw new CompanionException("avatar_image_required", "content_base64 is required.", 400);
+
+        byte[] bytes;
+        try
+        {
+            bytes = Convert.FromBase64String(StripDataUrlPrefix(input.ContentBase64));
+        }
+        catch (FormatException)
+        {
+            throw new CompanionException("avatar_image_invalid_base64", "content_base64 is not valid base64.", 400);
+        }
+
+        if (bytes.Length == 0 || bytes.Length > MaxCustomImageBytes)
+            throw new CompanionException("avatar_image_invalid_size", "Avatar image must be between 1 byte and 4 MiB.", 400);
+
+        if (!TryDetectImageFormat(bytes, out var extension, out var contentType))
+        {
+            throw new CompanionException(
+                "avatar_image_unsupported_format",
+                "Only PNG, JPEG, WebP, and GIF raster images are supported for companion avatars.",
+                400);
+        }
+
+        var tenantId = TenantId;
+        var id = Guid.NewGuid();
+        var imageDir = GetTenantImageDirectory(tenantId);
+        Directory.CreateDirectory(imageDir);
+        var destination = StorageScopePaths.Contained(imageDir, $"{id:N}{extension}");
+        await File.WriteAllBytesAsync(destination, bytes, cancellationToken).ConfigureAwait(false);
+
+        var safeFileName = string.IsNullOrWhiteSpace(input.FileName)
+            ? $"avatar{extension}"
+            : Path.GetFileName(input.FileName.Trim());
+        if (string.IsNullOrWhiteSpace(safeFileName)) safeFileName = $"avatar{extension}";
+        if (safeFileName.Length > 128) safeFileName = safeFileName[..128];
+
+        return new
+        {
+            id,
+            file_name = safeFileName,
+            content_type = contentType,
+            size_bytes = (long)bytes.Length,
+            url = $"/api/v1/companion-avatars/images/{id}",
+            avatar_value = $"img:{id}",
+            created_at = DateTimeOffset.UtcNow
+        };
+    }
+
+    public Task<CompanionServedAsset?> OpenImageAsync(Guid imageId, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var imageDir = GetTenantImageDirectory(TenantId);
+        if (!Directory.Exists(imageDir))
+            return Task.FromResult<CompanionServedAsset?>(null);
+
+        foreach (var (extension, contentType) in CustomImageFormats)
+        {
+            var candidate = StorageScopePaths.Contained(imageDir, $"{imageId:N}{extension}");
+            if (!File.Exists(candidate)) continue;
+            if (IsLink(File.GetAttributes(candidate)))
+                throw new CompanionException("avatar_symlink_rejected", "Symbolic links cannot be served.", 400);
+
+            var info = new FileInfo(candidate);
+            var etag = $"\"{info.Length:x}-{info.LastWriteTimeUtc.Ticks:x}\"";
+            var stream = new FileStream(candidate, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, useAsync: true);
+            return Task.FromResult<CompanionServedAsset?>(new CompanionServedAsset(stream, contentType, etag));
+        }
+
+        return Task.FromResult<CompanionServedAsset?>(null);
+    }
+
+    public Task<bool> DeleteImageAsync(Guid imageId, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var imageDir = GetTenantImageDirectory(TenantId);
+        if (!Directory.Exists(imageDir))
+            return Task.FromResult(false);
+
+        var deleted = false;
+        foreach (var (extension, _) in CustomImageFormats)
+        {
+            var candidate = StorageScopePaths.Contained(imageDir, $"{imageId:N}{extension}");
+            if (!File.Exists(candidate)) continue;
+            File.Delete(candidate);
+            deleted = true;
+        }
+        return Task.FromResult(deleted);
+    }
+
+    private string GetTenantImageDirectory(Guid tenantId) =>
+        StorageScopePaths.Contained(
+            paths.Root,
+            $"{AvatarDirectory}/images/tenants/{tenantId:N}".Replace('/', Path.DirectorySeparatorChar));
+
+    private static bool TryDetectImageFormat(byte[] bytes, out string extension, out string contentType)
+    {
+        // PNG: 89 50 4E 47 0D 0A 1A 0A
+        if (bytes.Length >= 8
+            && bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47
+            && bytes[4] == 0x0D && bytes[5] == 0x0A && bytes[6] == 0x1A && bytes[7] == 0x0A)
+        {
+            extension = ".png";
+            contentType = "image/png";
+            return true;
+        }
+
+        // JPEG: FF D8 FF
+        if (bytes.Length >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF)
+        {
+            extension = ".jpg";
+            contentType = "image/jpeg";
+            return true;
+        }
+
+        // GIF87a / GIF89a
+        if (bytes.Length >= 6
+            && bytes[0] == 0x47 && bytes[1] == 0x49 && bytes[2] == 0x46 && bytes[3] == 0x38
+            && (bytes[4] == 0x37 || bytes[4] == 0x39) && bytes[5] == 0x61)
+        {
+            extension = ".gif";
+            contentType = "image/gif";
+            return true;
+        }
+
+        // WebP: RIFF....WEBP
+        if (bytes.Length >= 12
+            && bytes[0] == 0x52 && bytes[1] == 0x49 && bytes[2] == 0x46 && bytes[3] == 0x46
+            && bytes[8] == 0x57 && bytes[9] == 0x45 && bytes[10] == 0x42 && bytes[11] == 0x50)
+        {
+            extension = ".webp";
+            contentType = "image/webp";
+            return true;
+        }
+
+        extension = string.Empty;
+        contentType = string.Empty;
+        return false;
+    }
 
     private static string StripDataUrlPrefix(string raw)
     {

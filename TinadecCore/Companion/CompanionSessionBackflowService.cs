@@ -99,6 +99,21 @@ public sealed class CompanionSessionBackflowService(
             var (commandedTracker, observerCompanionId) = await ResolveTargetCompanionsAsync(transition, cancellationToken).ConfigureAwait(false);
             var primaryCompanionId = commandedTracker?.CompanionId ?? observerCompanionId;
             var primaryConversationId = commandedTracker?.ConversationId;
+            Guid? parentConversationId = null;
+            Guid? rootMessageId = null;
+            if (primaryConversationId is { } convId && convId != Guid.Empty)
+            {
+                await using var metaDb = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+                var convMeta = await metaDb.Conversations.AsNoTracking()
+                    .Where(x => x.Id == convId && x.TenantId == transition.TenantId)
+                    .Select(x => new { x.Kind, x.ParentConversationId, x.RootMessageId })
+                    .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+                if (convMeta?.Kind == "topic")
+                {
+                    parentConversationId = convMeta.ParentConversationId;
+                    rootMessageId = convMeta.RootMessageId;
+                }
+            }
 
             var approvalsPayload = approvals.Select(item => new
             {
@@ -113,6 +128,8 @@ public sealed class CompanionSessionBackflowService(
             {
                 companion_id = primaryCompanionId,
                 conversation_id = primaryConversationId,
+                parent_conversation_id = parentConversationId,
+                root_message_id = rootMessageId,
                 workspace_id = transition.WorkspaceId,
                 project_id = transition.ProjectId,
                 session_id = transition.SessionId,

@@ -3,6 +3,7 @@ import { ApiError, apiErrorMessage } from './apiError'
 import { assertHostAccess } from './hostAccess'
 import { consumeSseResponseBody } from './sseStream'
 import { readBackendResponse } from './backendRequest'
+import { currentEndpointScope, rewriteApiPathForEndpoint, type EndpointInput } from './endpointScope'
 import {
   captureStorageId,
   normalizeStorageRequest,
@@ -214,6 +215,7 @@ export interface LiveDigestStreamOptions {
   idleTimeoutMs?: number
   reconnectDelayMs?: number
   maxReconnectDelayMs?: number
+  endpoint?: EndpointInput
 }
 
 export interface LiveDigestStreamHandle {
@@ -437,16 +439,18 @@ export function applyLiveDigestDelta(
 
 async function requestJson<T>(path: string, init?: StorageRequestOptions): Promise<T> {
   const gatewayUrl = resolveLiveDigestGatewayUrl()
-  const storageId = captureStorageId(path, init)
-  const normalized = normalizeStorageRequest(path, init)
-  const headers = storageHeaders(path, { ...init, storageId })
+  const endpointScope = currentEndpointScope(init?.endpointId)
+  const storageId = captureStorageId(path, { ...init, endpointId: endpointScope })
+  const normalized = normalizeStorageRequest(path, { ...init, endpointId: endpointScope })
+  const routedPath = rewriteApiPathForEndpoint(normalized.path, endpointScope, { gatewayBase: gatewayUrl })
+  const headers = storageHeaders(path, { ...init, storageId, endpointId: endpointScope })
   headers.set('accept', 'application/json')
   if (normalized.body && !headers.has('content-type')) {
     headers.set('content-type', 'application/json')
   }
   const { response, text } = await readBackendResponse(
-    `${gatewayUrl}${normalized.path}`,
-    path,
+    `${gatewayUrl}${routedPath}`,
+    routedPath,
     { ...init, body: normalized.body, headers },
     { storageId },
   )
@@ -491,7 +495,8 @@ export async function getRunLiveDigest(
   options?: StorageRequestOptions,
 ): Promise<LiveDigestSnapshotDto | null> {
   const identity = selectionIdentity(runId)
-  const storageId = options?.storageId ?? identity.storageId ?? runStorageId(runId)
+  const endpointScope = currentEndpointScope(options?.endpointId)
+  const storageId = options?.storageId ?? identity.storageId ?? runStorageId(runId, endpointScope)
   try {
     const raw = await requestJson<LiveDigestSnapshotDto>(
       `/api/v1/runs/${encodeURIComponent(identity.id)}/live-digest`,
@@ -514,7 +519,8 @@ export function openLiveDigestStream(
   options: LiveDigestStreamOptions = {},
 ): LiveDigestStreamHandle {
   const identity = selectionIdentity(runId)
-  const storageId = options.storageId ?? identity.storageId ?? runStorageId(runId)
+  const endpointScope = currentEndpointScope(options.endpoint)
+  const storageId = options.storageId ?? identity.storageId ?? runStorageId(runId, endpointScope)
   const fetchImpl = options.fetchImpl ?? fetch
   const idleTimeoutMs = options.idleTimeoutMs ?? LIVE_DIGEST_STREAM_IDLE_TIMEOUT_MS
   const baseReconnectDelayMs = options.reconnectDelayMs ?? 1_000
@@ -594,23 +600,21 @@ export function openLiveDigestStream(
     const basePath = `/api/v1/runs/${encodeURIComponent(identity.id)}/live-digest/stream`
     const query = lastSeq > 0 ? `?after_seq=${lastSeq}` : ''
     const pathWithQuery = `${basePath}${query}`
-    const fullUrl = `${gatewayUrl}${pathWithQuery}`
+    const routedPath = rewriteApiPathForEndpoint(pathWithQuery, endpointScope, { gatewayBase: gatewayUrl })
+    const fullUrl = `${gatewayUrl}${routedPath}`
 
     try {
-      await assertHostAccess(pathWithQuery, controller.signal)
+      await assertHostAccess(routedPath, controller.signal)
       if (closed || controller.signal.aborted) return
-
-      const headers: Record<string, string> = {
-        accept: 'text/event-stream',
-        'x-tinadec-storage-id': storageId,
-      }
-      if (lastSeq > 0) {
-        headers['last-event-id'] = String(lastSeq)
-      }
 
       const response = await fetchImpl(fullUrl, {
         method: 'GET',
-        headers,
+        headers: (() => {
+          const routedHeaders = storageHeaders(pathWithQuery, { storageId, endpointId: endpointScope })
+          routedHeaders.set('accept', 'text/event-stream')
+          if (lastSeq > 0) routedHeaders.set('last-event-id', String(lastSeq))
+          return routedHeaders
+        })(),
         signal: controller.signal,
       })
 

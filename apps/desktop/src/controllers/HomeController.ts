@@ -52,6 +52,7 @@ import { createRunStream, type RunStreamHandle } from '@/lib/runStream'
 import { generatedApi } from '@/generated/client'
 import { useRunStore } from '@/stores/run'
 import { registerProjectStorage, projectStorageId, setSelectedStorage, selectedStorage, selectedStorageId, selectionIdentity, selectionKey, scopedApi } from '@/lib/storageScope'
+import { endpointScopedApi, currentEndpointScope } from '@/lib/endpointScope'
 import type { SessionTransferDto } from '@/settings/storage'
 import type { TaskHandle } from '@/composables/useNotifications'
 import { folderIdentity, type WorkspaceDefinition, type WorkspaceFileGrant, type WorkspaceInput, type WorkspaceLoadState, type WorkspaceRoot } from '@/lib/workspaces'
@@ -570,6 +571,7 @@ async function readMessagesAndApprovals() {
 
 function attachRun(runId: string) {
   if (!canAccessBackend.value) return
+  const endpoint = currentEndpointScope()
   const existing = runStreams.get(runId)
   if (existing) {
     if (existing.status.value === 'closed' || existing.status.value === 'error') existing.connect(existing.lastSeq.value)
@@ -580,6 +582,7 @@ function attachRun(runId: string) {
   const handle = createRunStream({
     storageId: storage,
     runId,
+    endpoint,
     onActivity: (chunk) => {
       if (session !== selectedSessionId.value || storage !== selectedStorageId()) return
       // 活性信号：任意去重后的 chunk（含 ack/heartbeat）都刷新活动时间，供 UI 区分
@@ -937,8 +940,10 @@ async function renameProject(projectId: string, name: string) {
   const identity = selectionIdentity(projectId)
   const trimmed = name.trim()
   if (!trimmed) return
+  const endpoint = currentEndpointScope()
+  const boundGeneratedApi = endpointScopedApi(generatedApi, () => endpoint)
   await run(t('home.action.renameProject'), async () => {
-    const updated = await generatedApi.renameProject(projectId, trimmed)
+    const updated = await boundGeneratedApi.renameProject(projectId, trimmed)
     projects.value = projects.value.map((p) => (p.id === identity.id && (!identity.storageId || p.storage_id === identity.storageId) ? { ...p, name: updated.name } : p))
   })
 }
@@ -952,29 +957,37 @@ async function renameSession(sessionId: string, title: string) {
 }
 
 async function archiveProject(projectId: string) {
+  const endpoint = currentEndpointScope()
+  const boundGeneratedApi = endpointScopedApi(generatedApi, () => endpoint)
   await run(t('home.action.archiveProject'), async () => {
-    await generatedApi.archiveProject(projectId)
+    await boundGeneratedApi.archiveProject(projectId)
     await refreshProjectsAndSessions()
   })
 }
 
 async function trashProject(projectId: string) {
+  const endpoint = currentEndpointScope()
+  const boundGeneratedApi = endpointScopedApi(generatedApi, () => endpoint)
   await run(t('home.action.trashProject'), async () => {
-    await generatedApi.trashProject(projectId)
+    await boundGeneratedApi.trashProject(projectId)
     await refreshProjectsAndSessions()
   })
 }
 
 async function archiveSession(sessionId: string) {
+  const endpoint = currentEndpointScope()
+  const boundGeneratedApi = endpointScopedApi(generatedApi, () => endpoint)
   await run(t('home.action.archiveSession'), async () => {
-    await generatedApi.archiveSession(sessionId)
+    await boundGeneratedApi.archiveSession(sessionId)
     await refreshProjectsAndSessions()
   })
 }
 
 async function trashSession(sessionId: string) {
+  const endpoint = currentEndpointScope()
+  const boundGeneratedApi = endpointScopedApi(generatedApi, () => endpoint)
   await run(t('home.action.trashSession'), async () => {
-    await generatedApi.trashSession(sessionId)
+    await boundGeneratedApi.trashSession(sessionId)
     await refreshProjectsAndSessions()
   })
 }
@@ -1071,7 +1084,8 @@ async function handleSend(content: string, opts?: ComposerSubmitOptions) {
   const requestedSession = selectedSessionId.value
   const requestedProject = selectedProjectId.value
   const requestedStorage = selectedStorageId()
-  const boundApi = scopedApi(api, () => requestedStorage)
+  const requestedEndpoint = currentEndpointScope()
+  const boundApi = scopedApi(endpointScopedApi(api, () => requestedEndpoint), () => requestedStorage)
   const preparingSession = !requestedSession && composerSessionCreation?.view === requestedView && composerSessionCreation.projectId === requestedProject && composerSessionCreation.storageId === requestedStorage
     ? composerSessionCreation.promise : null
   if (preparingSession) {

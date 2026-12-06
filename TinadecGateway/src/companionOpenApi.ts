@@ -151,26 +151,59 @@ const companionMember = {
   required: ['member_kind', 'display_name', 'joined_at', 'status'],
 };
 
+const companionTopicParticipant = {
+  type: 'object',
+  additionalProperties: true,
+  properties: {
+    companion_id: uuid,
+    name: { type: 'string' },
+    avatar: nullableString,
+  },
+  required: ['companion_id', 'name'],
+};
+
+const companionTopicSummary = {
+  type: 'object',
+  additionalProperties: true,
+  properties: {
+    topic_id: uuid,
+    parent_conversation_id: nullableUuid,
+    root_message_id: nullableUuid,
+    topic_title: nullableString,
+    reply_count: { type: 'integer' },
+    participant_companions: { type: 'array', items: ref('CompanionTopicParticipant') },
+    last_reply_preview: nullableString,
+    last_reply_at: nullableTimestamp,
+  },
+  required: ['topic_id', 'reply_count', 'participant_companions'],
+};
+
 const companionConversation = {
   type: 'object',
   additionalProperties: true,
   properties: {
     id: uuid,
-    kind: { type: 'string', enum: ['private', 'group'] },
+    kind: { type: 'string', enum: ['private', 'group', 'topic'] },
     // Who opened the conversation. Membership cannot answer it: an autonomously created group
     // still carries the user as a member.
     origin: { type: 'string', enum: ['user', 'companion'] },
     can_open: { type: 'boolean' },
     title: nullableString,
-    // Set when inviting into a private chat and Core builds a linked group; history is copied
-    // only when the caller asks for it.
+    // Set when inviting into a private chat and Core builds a linked group, or when creating a
+    // context-isolated topic under a parent conversation.
     parent_conversation_id: nullableUuid,
+    root_message_id: nullableUuid,
     autonomy_paused: { type: 'boolean' },
     turn_budget: { type: 'integer' },
     created_at: timestamp,
     last_message_at: nullableTimestamp,
     last_message_preview: nullableString,
     message_count: { type: 'integer' },
+    reply_count: { type: 'integer' },
+    participant_companions: { type: 'array', items: ref('CompanionTopicParticipant') },
+    last_reply_preview: nullableString,
+    last_reply_at: nullableTimestamp,
+    root_message: nullableRef('CompanionMessage'),
     members: { type: 'array', items: ref('CompanionMember') },
   },
   required: ['id', 'kind', 'origin', 'can_open', 'autonomy_paused', 'turn_budget', 'message_count', 'members'],
@@ -189,6 +222,18 @@ const companionMessage = {
     body: { type: 'string' },
     addressed_to: uuidArray,
     created_at: timestamp,
+    topic_id: nullableUuid,
+    topic_title: nullableString,
+    reply_count: { type: 'integer' },
+    participant_companions: { type: 'array', items: ref('CompanionTopicParticipant') },
+    last_reply_preview: nullableString,
+    last_reply_at: nullableTimestamp,
+    topic: nullableRef('CompanionTopicSummary'),
+    source_topic_id: nullableUuid,
+    source_topic_title: nullableString,
+    source_topic_message_id: nullableUuid,
+    also_sent_to_main: { type: 'boolean' },
+    mirrored_parent_message_id: nullableUuid,
   },
   required: ['id', 'conversation_id', 'seq', 'author_kind', 'author_name', 'body', 'addressed_to'],
 };
@@ -310,8 +355,42 @@ const companionSendMessageResult = {
       },
     },
     duplicate: { type: 'boolean' },
+    mirrored_message: nullableRef('CompanionMessage'),
+    topic_summary: nullableRef('CompanionTopicSummary'),
   },
   required: ['message', 'runs', 'skipped_runs', 'duplicate'],
+};
+
+const companionEnsureTopicResult = {
+  type: 'object',
+  additionalProperties: true,
+  properties: {
+    topic: ref('CompanionConversation'),
+    root_message: ref('CompanionMessage'),
+    created: { type: 'boolean' },
+  },
+  required: ['topic', 'root_message', 'created'],
+};
+
+const companionStartTopicResult = {
+  type: 'object',
+  additionalProperties: true,
+  properties: {
+    topic: ref('CompanionConversation'),
+    root_message: ref('CompanionMessage'),
+    runs: { type: 'array', items: ref('CompanionRun') },
+    skipped_runs: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: true,
+        properties: { companion_id: uuid, reason: { type: 'string' } },
+        required: ['companion_id', 'reason'],
+      },
+    },
+    duplicate: { type: 'boolean' },
+  },
+  required: ['topic', 'root_message', 'runs', 'skipped_runs', 'duplicate'],
 };
 
 const companionAutonomyTickResult = {
@@ -376,6 +455,21 @@ const companionAvatar = {
     created_at: timestamp,
   },
   required: ['id', 'name', 'kind', 'source_path', 'capabilities', 'created_at'],
+};
+
+const companionAvatarImage = {
+  type: 'object',
+  additionalProperties: true,
+  properties: {
+    id: uuid,
+    file_name: { type: 'string' },
+    content_type: { type: 'string' },
+    size_bytes: { type: 'integer' },
+    url: { type: 'string' },
+    avatar_value: { type: 'string' },
+    created_at: timestamp,
+  },
+  required: ['id', 'file_name', 'content_type', 'size_bytes', 'url', 'avatar_value', 'created_at'],
 };
 
 const companionLive2dSdkStatus = {
@@ -468,6 +562,7 @@ const companionTodo = {
 export const companionOpenApiSchemas = {
   CompanionCapabilities: companionCapabilities,
   CompanionAvatar: companionAvatar,
+  CompanionAvatarImage: companionAvatarImage,
   CompanionAvatarList: { type: 'array', items: ref('CompanionAvatar') },
   CompanionLive2dSdkStatus: companionLive2dSdkStatus,
   CompanionSchedule: companionSchedule,
@@ -485,12 +580,16 @@ export const companionOpenApiSchemas = {
   CompanionConnection: companionConnection,
   CompanionConnectionOverview: companionConnectionOverview,
   CompanionMember: companionMember,
+  CompanionTopicParticipant: companionTopicParticipant,
+  CompanionTopicSummary: companionTopicSummary,
   CompanionConversation: companionConversation,
   CompanionMessage: companionMessage,
   CompanionRun: companionRun,
   CompanionActivity: companionActivity,
   CompanionSettings: companionSettings,
   CompanionSendMessageResult: companionSendMessageResult,
+  CompanionEnsureTopicResult: companionEnsureTopicResult,
+  CompanionStartTopicResult: companionStartTopicResult,
   CompanionAutonomyTickResult: companionAutonomyTickResult,
   CompanionMandate: companionMandate,
   CompanionMandateList: { type: 'array', items: ref('CompanionMandate') },

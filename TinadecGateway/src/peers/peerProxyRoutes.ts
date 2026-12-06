@@ -1491,5 +1491,68 @@ export function registerPeerRoutes(app: AnyElysia, options: RegisterPeerRoutesOp
           activePeerWsTerminals.delete(key);
         }
       },
-    });
+    })
+
+    // ── 7. Session-scoped Spatial Board WebSocket over the same mTLS tunnel ──
+    .ws('/ws/peers/:deviceId/spatial-board/:sessionId', {
+      async beforeHandle({ request, set, server }: {
+        request: Request;
+        set: { status?: number | string; headers: Record<string, string | number> };
+        server?: ServerLike | null;
+      }) {
+        const admission = await evaluateWebAdmission({
+          request,
+          server,
+          runtime: options.webAuthRuntime,
+          mode: options.mode,
+          authConfig: options.authConfig,
+          trustProxy: options.trustProxy,
+        });
+        if (!admission.admitted) {
+          set.status = admission.status;
+          set.headers['content-type'] = 'application/problem+json';
+          return toProblemDetails(admission.status, admission.code, admission.message, new URL(request.url).pathname);
+        }
+      },
+      open(ws: {
+        data?: { request?: Request; params?: { deviceId?: string; sessionId?: string } };
+        send(data: string): void;
+        close(code?: number, reason?: string): void;
+      }) {
+        const key = resolveWsKey(ws);
+        const request = ws.data?.request;
+        const params = ws.data?.params ?? {};
+        const deviceId = params.deviceId ?? '';
+        const sessionId = params.sessionId ?? '';
+        const reqUrl = request ? new URL(request.url) : new URL('http://127.0.0.1');
+        const tunnelHeaders: Record<string, string> = {};
+        const storageId = request?.headers.get('x-tinadec-storage-id') ?? reqUrl.searchParams.get('storage_id');
+        if (storageId) tunnelHeaders['x-tinadec-storage-id'] = storageId;
+        const downstream: WsTerminalClient = {
+          send: (data) => ws.send(data),
+          close: (code, reason) => ws.close(code, reason),
+        };
+        const bridge = createPeerTunnelTerminalBridgeSession({
+          ws: downstream,
+          openTunnel: (client) => peerClientPool.openTerminalTunnel(deviceId, {
+            path: `/ws/spatial-board/${encodeURIComponent(sessionId)}`,
+            query: reqUrl.search ? reqUrl.search.slice(1) : '',
+            headers: tunnelHeaders,
+            downstream: client,
+          }),
+        });
+        activePeerWsTerminals.set(key, bridge);
+      },
+      message(ws: unknown, message: string | Buffer | Uint8Array) {
+        activePeerWsTerminals.get(resolveWsKey(ws))?.onMessage(message);
+      },
+      close(ws: unknown) {
+        const key = resolveWsKey(ws);
+        const session = activePeerWsTerminals.get(key);
+        if (session) {
+          session.close();
+          activePeerWsTerminals.delete(key);
+        }
+      },
+    })
 }

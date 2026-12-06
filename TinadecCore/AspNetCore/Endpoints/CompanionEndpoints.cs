@@ -70,6 +70,11 @@ public static class CompanionEndpoints
         app.MapDelete("/api/v1/companion-avatars/sdk", DeleteCompanionAvatarSdk);
         app.MapGet("/api/v1/companion-avatars/sdk/{asset}", ServeCompanionAvatarSdkAsset);
 
+        // Custom raster companion avatar images (static prefix before {avatarId:guid}).
+        app.MapPost("/api/v1/companion-avatars/images", UploadCompanionAvatarImage);
+        app.MapGet("/api/v1/companion-avatars/images/{imageId:guid}", ServeCompanionAvatarImage);
+        app.MapDelete("/api/v1/companion-avatars/images/{imageId:guid}", DeleteCompanionAvatarImage);
+
         app.MapGet("/api/v1/companion-avatars", ListCompanionAvatars);
         app.MapPost("/api/v1/companion-avatars/import", ImportCompanionAvatar);
         app.MapGet("/api/v1/companion-avatars/{avatarId:guid}/assets/{**relativePath}", ServeCompanionAvatarAsset);
@@ -590,6 +595,45 @@ public static class CompanionEndpoints
             context.Response.Headers.CacheControl = "private, no-cache";
             context.Response.Headers.ETag = served.ETag;
             return Results.Stream(served.Stream, contentType: served.ContentType);
+        });
+
+    static Task<IResult> UploadCompanionAvatarImage(
+        CompanionAvatarImageUploadRequest? input,
+        CompanionAvatarStore store,
+        CancellationToken cancellationToken = default) =>
+        Run(async () =>
+        {
+            if (input is null || string.IsNullOrWhiteSpace(input.ContentBase64))
+                throw new CompanionException("avatar_image_required", "An avatar image payload is required.", 400);
+            return Ok(await store.UploadImageAsync(input, cancellationToken).ConfigureAwait(false));
+        });
+
+    static Task<IResult> ServeCompanionAvatarImage(
+        Guid imageId,
+        HttpContext context,
+        CompanionAvatarStore store,
+        CancellationToken cancellationToken = default) =>
+        Run(async () =>
+        {
+            var served = await store.OpenImageAsync(imageId, cancellationToken).ConfigureAwait(false);
+            if (served is null)
+                return Results.NotFound(new { code = "companion_avatar_image_not_found", message = "Avatar image not found." });
+            context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+            context.Response.Headers.CacheControl = "private, max-age=86400";
+            context.Response.Headers.ETag = served.ETag;
+            return Results.Stream(served.Stream, contentType: served.ContentType);
+        });
+
+    static Task<IResult> DeleteCompanionAvatarImage(
+        Guid imageId,
+        CompanionAvatarStore store,
+        CancellationToken cancellationToken = default) =>
+        Run(async () =>
+        {
+            var deleted = await store.DeleteImageAsync(imageId, cancellationToken).ConfigureAwait(false);
+            return deleted
+                ? Results.NoContent()
+                : Results.Json(new { code = "companion_avatar_image_not_found", message = "Avatar image not found." }, statusCode: 404);
         });
 
     static Task<IResult> ListCompanionAvatars(

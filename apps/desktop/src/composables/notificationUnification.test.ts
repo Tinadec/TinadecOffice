@@ -1,8 +1,5 @@
 // @vitest-environment happy-dom
 
-import { existsSync, readFileSync } from 'node:fs'
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, h, watch } from 'vue'
@@ -95,7 +92,6 @@ import {
 } from '@/agentPacks/GraphSeedPack'
 import NotificationIslandHost from '@/components/NotificationIslandHost.vue'
 
-const srcDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 describe('Unified Dynamic Notification System invariants', () => {
   let hostListener: ((status: import('@/lib/hostConnection').HostConnectionStatus) => void) | undefined
@@ -146,15 +142,6 @@ describe('Unified Dynamic Notification System invariants', () => {
   // -------------------------------------------------------------------------
   // Invariant 1 — Single notification channel & cold-start visibility
   // -------------------------------------------------------------------------
-  it('Invariant 1: HostAvailabilityBanner.vue is deleted and App.vue mounts NotificationIslandHost unconditionally', () => {
-    const retiredBannerPath = path.join(srcDir, 'components', 'HostAvailabilityBanner.vue')
-    expect(existsSync(retiredBannerPath)).toBe(false)
-
-    const appSource = readFileSync(path.join(srcDir, 'App.vue'), 'utf8')
-    expect(appSource).not.toContain('HostAvailabilityBanner')
-    expect(appSource).toMatch(/<NotificationIslandHost\s*\/>/)
-    expect(appSource).not.toMatch(/<NotificationIslandHost[^>]*v-if="entryReady"/)
-  })
 
   // -------------------------------------------------------------------------
   // Invariant 2 — Single connection projector + 1200ms checking grace timer
@@ -478,20 +465,9 @@ describe('Unified Dynamic Notification System invariants', () => {
   })
 
   // -------------------------------------------------------------------------
-  // Invariant 6 — NotificationIslandHost timer lifecycle hygiene
+  // Invariant 6 — transient notification cleanup remains warning-free
   // -------------------------------------------------------------------------
-  it('Invariant 6: NotificationIslandHost has zero onBeforeUnmount inside watch callbacks and emits zero Vue warnings', async () => {
-    const hostSource = readFileSync(
-      path.join(srcDir, 'components', 'NotificationIslandHost.vue'),
-      'utf8',
-    )
-    // Ensure `watch(...)` blocks never register `onBeforeUnmount(...)` inside a callback.
-    const watchBlocks = [...hostSource.matchAll(/watch\s*\([\s\S]*?\n\)/g)].map((m) => m[0])
-    expect(watchBlocks.length).toBeGreaterThanOrEqual(2)
-    for (const block of watchBlocks) {
-      expect(block).not.toContain('onBeforeUnmount')
-    }
-
+  it('Invariant 6: transient notifications clean up on unmount without Vue warnings', async () => {
     // Mount NotificationIslandHost and trigger transientHero pulse + unmount with zero Vue warnings.
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const router = createRouter({

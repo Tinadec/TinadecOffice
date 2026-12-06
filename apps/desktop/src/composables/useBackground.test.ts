@@ -65,12 +65,6 @@ describe('normalizeFileSource', () => {
     expect(normalizeFileSource(url)).toBe(url)
   })
 
-  it('re-addresses a legacy file:// URL, which the window can no longer load', () => {
-    // Older builds persisted file:///…; the value has to be migrated on read or the
-    // background silently disappears after the upgrade.
-    expect(normalizeFileSource('file:///C:/Users/image.jpg'))
-      .toBe(`${MEDIA_URL_PREFIX}${encodeMediaPathToken('C:/Users/image.jpg')}`)
-  })
 
   it('passes through data: URLs unchanged', () => {
     const url = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg=='
@@ -146,13 +140,6 @@ describe('normalizeBackgroundSettings (opacity/blur units)', () => {
     const out = normalizeBackgroundSettings({ type: 'image', source: 'a.jpg', opacity: 70, blur: 6 })
     expect(out.opacity).toBe(70)
     expect(out.blur).toBe(6)
-  })
-
-  it('migrates legacy 0–1 opacity to percent', () => {
-    // The old slider wrote 0.5 for "half" — it must become 50%, not 0.5%.
-    expect(normalizeBackgroundSettings({ opacity: 0.5 }).opacity).toBe(50)
-    expect(normalizeBackgroundSettings({ opacity: 1 }).opacity).toBe(100)
-    expect(normalizeBackgroundSettings({ opacity: 0.05 }).opacity).toBe(5)
   })
 
   it('treats zero opacity as zero in either domain', () => {

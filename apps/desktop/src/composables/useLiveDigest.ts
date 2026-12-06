@@ -32,6 +32,7 @@ import {
   type LiveDigestTouchedFileDto,
   type UpdateLiveDigestSettingsInput,
 } from '@/lib/liveDigestApi'
+import { currentEndpointScope, type EndpointInput } from '@/lib/endpointScope'
 
 export type {
   LiveDigestChapterDto,
@@ -64,6 +65,7 @@ export interface UseLiveDigestOptions {
   storageId?: MaybeRefOrGetter<string | undefined>
   /** Optional event callback for consumers wanting side effects on each stream frame. */
   onEvent?: (event: LiveDigestStreamEventName, payload: LiveDigestSnapshotDto | LiveDigestDeltaDto) => void
+  endpoint?: MaybeRefOrGetter<EndpointInput>
 }
 
 export interface UseLiveDigestReturn {
@@ -100,8 +102,10 @@ export interface UseLiveDigestReturn {
 // ---------------------------------------------------------------------------
 
 interface LiveDigestHubEntry {
+  key: string
   runId: string
   storageId?: string
+  endpoint?: EndpointInput
   snapshot: Ref<LiveDigestSnapshotDto | null>
   loading: Ref<boolean>
   connectionState: Ref<LiveDigestConnectionState>
@@ -117,6 +121,15 @@ interface LiveDigestHubEntry {
 
 const MAX_CACHED_ENTRIES = 24
 const hubEntries = new Map<string, LiveDigestHubEntry>()
+
+function hubKey(runId: string, endpoint?: EndpointInput): string {
+  const endpointId = endpoint && typeof endpoint === 'object' && endpoint.kind === 'peer'
+    ? `peer:${endpoint.deviceId}`
+    : typeof endpoint === 'string' && endpoint.startsWith('peer:')
+      ? String(endpoint)
+      : 'local'
+  return `${endpointId}:${runId}`
+}
 
 function normalizeRunKey(runId: string | null | undefined): string | null {
   if (typeof runId !== 'string') return null
@@ -135,12 +148,15 @@ function pruneIdleCache(): void {
   }
 }
 
-function getOrCreateEntry(runId: string, storageId?: string): LiveDigestHubEntry {
-  let entry = hubEntries.get(runId)
+function getOrCreateEntry(runId: string, storageId?: string, endpoint?: EndpointInput): LiveDigestHubEntry {
+  const key = hubKey(runId, endpoint)
+  let entry = hubEntries.get(key)
   if (!entry) {
     entry = {
+      key,
       runId,
       storageId,
+      endpoint,
       snapshot: shallowRef<LiveDigestSnapshotDto | null>(null),
       loading: ref(false),
       connectionState: ref<LiveDigestConnectionState>('idle'),
@@ -153,7 +169,7 @@ function getOrCreateEntry(runId: string, storageId?: string): LiveDigestHubEntry
       listeners: new Set(),
       touchedAt: Date.now(),
     }
-    hubEntries.set(runId, entry)
+    hubEntries.set(key, entry)
     pruneIdleCache()
   } else {
     entry.touchedAt = Date.now()
@@ -188,7 +204,7 @@ function closeEntryStream(entry: LiveDigestHubEntry): void {
 async function fetchEntrySnapshot(entry: LiveDigestHubEntry, force = false): Promise<LiveDigestSnapshotDto | null> {
   if (entry.inflightFetch && !force) return entry.inflightFetch
   entry.loading.value = true
-  const task = getRunLiveDigest(entry.runId, entry.storageId ? { storageId: entry.storageId } : undefined)
+  const task = getRunLiveDigest(entry.runId, entry.storageId || entry.endpoint ? { storageId: entry.storageId, endpointId: entry.endpoint } : undefined)
     .then((snap) => {
       if (snap) {
         const current = entry.snapshot.value
@@ -286,6 +302,7 @@ function startEntryStream(entry: LiveDigestHubEntry, forceRestart = false): void
     {
       afterSeq,
       storageId: entry.storageId,
+      endpoint: entry.endpoint,
     },
   )
 }
@@ -340,10 +357,10 @@ export function useLiveDigest(
     pruneIdleCache()
   }
 
-  function attach(runId: string | null, shouldStream: boolean, storageId?: string): void {
+  function attach(runId: string | null, shouldStream: boolean, storageId?: string, endpoint?: EndpointInput): void {
     detachCurrent()
     if (!runId) return
-    const entry = getOrCreateEntry(runId, storageId)
+    const entry = getOrCreateEntry(runId, storageId, endpoint)
     entry.refCount += 1
     if (options.onEvent) entry.listeners.add(options.onEvent)
     activeEntry.value = entry
@@ -362,9 +379,9 @@ export function useLiveDigest(
   }
 
   watch(
-    [normalizedRunId, autoStreamEnabled, resolvedStorageId],
-    ([runId, shouldStream, storageId]) => {
-      attach(runId, shouldStream, storageId)
+    [normalizedRunId, autoStreamEnabled, resolvedStorageId, () => toValue(options.endpoint) ?? currentEndpointScope()],
+    ([runId, shouldStream, storageId, endpoint]) => {
+      attach(runId, shouldStream, storageId, endpoint)
     },
     { immediate: true },
   )

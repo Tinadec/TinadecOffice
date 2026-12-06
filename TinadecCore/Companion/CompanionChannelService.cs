@@ -10,7 +10,8 @@ namespace TinadecCore.Companion;
 /// </summary>
 public sealed class CompanionChannelService(
     IDbContextFactory<CompanionDbContext> dbFactory,
-    ICompanionRuntime runtime) : ICompanionChannel
+    ICompanionRuntime runtime,
+    ICompanionStreamBroker? streamBroker = null) : ICompanionChannel
 {
     private const int DefaultTurnBudget = 6;
     private static readonly string[] AllowedChannels =
@@ -82,6 +83,24 @@ public sealed class CompanionChannelService(
                     .ToListAsync(cancellationToken).ConfigureAwait(false);
                 var names = await LoadCompanionNamesAsync(db, tenantId, [replayed.AuthorCompanionId], cancellationToken).ConfigureAwait(false);
                 var orderedDupRuns = dupRuns.OrderBy(x => x.CreatedAt).ToList();
+                var dupTopicSummary = conversation.Kind == "topic"
+                    ? await CompanionTopicAggregator.LoadSingleAsync(db, tenantId, conversation, cancellationToken).ConfigureAwait(false)
+                    : null;
+                object? dupMirrored = null;
+                if (replayed.MirroredParentMessageId is { } mirroredId && conversation.ParentConversationId is { } dupParentId)
+                {
+                    var mirroredRow = await db.Messages.AsNoTracking()
+                        .SingleOrDefaultAsync(x => x.Id == mirroredId && x.TenantId == tenantId && x.ConversationId == dupParentId, cancellationToken)
+                        .ConfigureAwait(false);
+                    if (mirroredRow is not null)
+                    {
+                        dupMirrored = CompanionContracts.MessageJson(
+                            mirroredRow,
+                            AuthorName(mirroredRow, names),
+                            CompanionMessages.DeserializeAddressed(mirroredRow.AddressedToJson),
+                            sourceTopicTitle: conversation.Title);
+                    }
+                }
                 var dupJson = new
                 {
                     message = CompanionContracts.MessageJson(
@@ -90,10 +109,22 @@ public sealed class CompanionChannelService(
                         CompanionMessages.DeserializeAddressed(replayed.AddressedToJson)),
                     runs = orderedDupRuns.Select(CompanionContracts.RunJson).ToList(),
                     skipped_runs = Array.Empty<object>(),
-                    duplicate = true
+                    duplicate = true,
+                    mirrored_message = dupMirrored,
+                    topic_summary = dupTopicSummary is null ? null : CompanionContracts.TopicSummaryJson(dupTopicSummary)
                 };
-                return new CompanionChannelPostResult(dupJson, replayed.Id, orderedDupRuns.Select(x => x.Id).ToList(), Duplicate: true);
+                return new CompanionChannelPostResult(dupJson, replayed.Id, orderedDupRuns.Select(x => x.Id).ToList(), Duplicate: true, MirroredMessageId: replayed.MirroredParentMessageId);
             }
+        }
+
+        CompanionConversationRecord? parentConversation = null;
+        if (conversation.Kind == "topic" && conversation.ParentConversationId is { } parentId)
+        {
+            parentConversation = await db.Conversations
+                .SingleOrDefaultAsync(x => x.Id == parentId && x.TenantId == tenantId, cancellationToken)
+                .ConfigureAwait(false);
+            if (threadKey is null)
+                threadKey = $"topic:{conversation.Id:N}";
         }
 
         var members = await db.ConversationMembers.AsNoTracking()
@@ -114,8 +145,11 @@ public sealed class CompanionChannelService(
             : ResolveMentions(body, companions, envelope.AuthorCompanionId);
         if (addressed.Any(id => !activeCompanionIds.Contains(id)))
             throw new CompanionException("companion_not_member", "addressed_to contains a companion that is not an active member of this conversation.", 400);
-        if (addressed.Count == 0 && conversation.Kind == "private")
+        if (addressed.Count == 0 && (conversation.Kind == "private"
+            || (conversation.Kind == "topic" && parentConversation?.Kind == "private")))
+        {
             addressed = activeCompanionIds;
+        }
 
         var maxBotHopDepth = await LoadMaxBotHopDepthAsync(db, tenantId, cancellationToken).ConfigureAwait(false);
         var previousAnchorSeq = await db.Messages.AsNoTracking()
@@ -137,6 +171,26 @@ public sealed class CompanionChannelService(
             idempotencyKey,
             now,
             cancellationToken).ConfigureAwait(false);
+
+        CompanionMessageRecord? mirroredMessage = null;
+        if (envelope.AlsoSendToMain && conversation.Kind == "topic" && parentConversation is not null)
+        {
+            mirroredMessage = await CompanionMessages.AppendAsync(
+                db,
+                tenantId,
+                parentConversation.Id,
+                authorKind,
+                envelope.AuthorCompanionId,
+                body,
+                [],
+                null,
+                now,
+                cancellationToken,
+                sourceTopicId: conversation.Id,
+                sourceTopicMessageId: message.Id).ConfigureAwait(false);
+            message.MirroredParentMessageId = mirroredMessage.Id;
+            parentConversation.LastMessageAt = now;
+        }
 
         var skipped = new List<object>();
         var runs = new List<CompanionRunRecord>();
@@ -174,7 +228,9 @@ public sealed class CompanionChannelService(
                 from run in db.Runs.AsNoTracking()
                 join trigger in db.Messages.AsNoTracking() on run.TriggerMessageId equals trigger.Id
                 where run.TenantId == tenantId && run.ConversationId == envelope.ConversationId
-                    && run.CompanionId == companionId && trigger.Seq >= previousAnchorSeq
+                    && run.CompanionId == companionId
+                    && trigger.ConversationId == envelope.ConversationId
+                    && trigger.Seq >= previousAnchorSeq
                 select run.Id).CountAsync(cancellationToken).ConfigureAwait(false);
             if (used >= turnBudget)
             {
@@ -224,22 +280,60 @@ public sealed class CompanionChannelService(
                 thread_key = threadKey,
                 addressed_to = addressed,
                 preview = Preview(body, 80),
-                run_ids = runs.Select(x => x.Id).ToList()
+                run_ids = runs.Select(x => x.Id).ToList(),
+                parent_conversation_id = conversation.ParentConversationId,
+                root_message_id = conversation.RootMessageId,
+                mirrored_parent_message_id = mirroredMessage?.Id
             }),
             CreatedAt = now
         });
+        if (mirroredMessage is not null && parentConversation is not null)
+        {
+            db.Activities.Add(new CompanionActivityRecord
+            {
+                Id = Guid.NewGuid(),
+                TenantId = tenantId,
+                Kind = "message_sent",
+                CompanionId = envelope.AuthorCompanionId,
+                ConversationId = parentConversation.Id,
+                Summary = $"话题同步发言：{Preview(body, 40)}",
+                PayloadJson = JsonSerializer.Serialize(new
+                {
+                    message_id = mirroredMessage.Id,
+                    author_kind = authorKind,
+                    channel_kind = channelKind,
+                    thread_key = threadKey,
+                    addressed_to = Array.Empty<Guid>(),
+                    preview = Preview(body, 80),
+                    run_ids = Array.Empty<Guid>(),
+                    source_topic_id = conversation.Id,
+                    source_topic_message_id = message.Id
+                }),
+                CreatedAt = now
+            });
+        }
 
         try
         {
             await CompanionActivities.SaveAsync(
                 db,
                 tenantId,
-                token => CompanionMessages.SaveAsync(db, message, tenantId, envelope.ConversationId, token),
+                token => mirroredMessage is not null && parentConversation is not null
+                    ? CompanionMessages.SavePairAsync(db, message, envelope.ConversationId, mirroredMessage, parentConversation.Id, tenantId, token)
+                    : CompanionMessages.SaveAsync(db, message, tenantId, envelope.ConversationId, token),
                 cancellationToken).ConfigureAwait(false);
         }
         catch (DbUpdateException)
         {
             throw new CompanionException("companion_duplicate_message", "The message could not be stored without colliding with a concurrent write.", 409);
+        }
+
+        CompanionTopicSummary? topicSummary = null;
+        if (conversation.Kind == "topic")
+        {
+            topicSummary = await CompanionTopicAggregator.LoadSingleAsync(db, tenantId, conversation, cancellationToken).ConfigureAwait(false);
+            if (topicSummary is not null)
+                CompanionTopicAggregator.PublishUpdated(streamBroker, tenantId, topicSummary, mirroredMessage?.Id);
         }
 
         foreach (var run in runs)
@@ -251,9 +345,17 @@ public sealed class CompanionChannelService(
             message = CompanionContracts.MessageJson(message, AuthorName(message, authorNames), addressed),
             runs = runs.Select(CompanionContracts.RunJson).ToList(),
             skipped_runs = skipped,
-            duplicate = false
+            duplicate = false,
+            mirrored_message = mirroredMessage is null
+                ? null
+                : CompanionContracts.MessageJson(
+                    mirroredMessage,
+                    AuthorName(mirroredMessage, authorNames),
+                    [],
+                    sourceTopicTitle: conversation.Title),
+            topic_summary = topicSummary is null ? null : CompanionContracts.TopicSummaryJson(topicSummary)
         };
-        return new CompanionChannelPostResult(json, message.Id, runs.Select(x => x.Id).ToList(), Duplicate: false);
+        return new CompanionChannelPostResult(json, message.Id, runs.Select(x => x.Id).ToList(), Duplicate: false, MirroredMessageId: mirroredMessage?.Id);
     }
 
     public async Task<CompanionChannelRelayResult> OnMentionAsync(
@@ -353,7 +455,9 @@ public sealed class CompanionChannelService(
                 from run in db.Runs.AsNoTracking()
                 join trigger in db.Messages.AsNoTracking() on run.TriggerMessageId equals trigger.Id
                 where run.TenantId == tenantId && run.ConversationId == sourceRun.ConversationId
-                    && run.CompanionId == targetId && trigger.Seq >= previousAnchorSeq
+                    && run.CompanionId == targetId
+                    && trigger.ConversationId == sourceRun.ConversationId
+                    && trigger.Seq >= previousAnchorSeq
                 select run.Id).CountAsync(cancellationToken).ConfigureAwait(false);
             if (used >= turnBudget)
             {

@@ -1,5 +1,6 @@
 import type { UiWorkspaceFolderTone } from '@/composables/useUiPreferences'
 import { resolveWebGatewayBase } from '@/lib/hostConnection'
+import { currentEndpointScope, resolveEndpointHttpUrl } from '@/lib/endpointScope'
 import { encodeMediaPathToken } from '@/components/spatial/spatialWhiteboardTypes'
 
 export type FileVisualCategory =
@@ -211,5 +212,9 @@ export function buildWorkspaceMediaThumbUrl(filePath: string): string {
   if (/^(?:https?:|data:|blob:|tinadec-media:)/i.test(trimmed) || trimmed.startsWith('/api/v1/fs/media')) {
     return trimmed
   }
-  return `${resolveWebGatewayBase()}/api/v1/fs/media?token=${encodeMediaPathToken(trimmed)}`
+  const path = `/api/v1/fs/media?token=${encodeMediaPathToken(trimmed)}`
+  return resolveEndpointHttpUrl(path, {
+    endpoint: currentEndpointScope(),
+    gatewayBase: resolveWebGatewayBase(),
+  })
 }

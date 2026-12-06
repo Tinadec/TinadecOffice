@@ -3961,6 +3961,7 @@ function streamAdmittedInteraction(
       handle = createRunStream({
         storageId,
         runId,
+        endpoint: endpointScope,
         cursor: receipt.stream_cursor ?? 0,
         fetchImpl: peerStreamFetch,
         // One-shot on purpose: these callers generate a commit message, and a

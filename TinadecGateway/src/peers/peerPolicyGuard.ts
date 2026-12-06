@@ -372,9 +372,17 @@ export function evaluatePeerPolicy(input: PolicyEvaluationInput): PolicyDecision
       : new URLSearchParams(typeof input.query === 'string' ? input.query.replace(/^\?/, '') : '');
 
   if (input.kind === 'ws') {
-    if (path !== '/ws/terminal') return deny('Unsupported peer WebSocket path.');
-    if (policy.role !== 'owner' && !(search.get('terminal_session_id')?.trim() && search.get('run_id')?.trim() && input.sessionMeta))
-      return deny('An authorized agent terminal and run are required. Only an owner may open a host shell.');
+    if (path === '/ws/terminal') {
+      if (policy.role !== 'owner' && !(search.get('terminal_session_id')?.trim() && search.get('run_id')?.trim() && input.sessionMeta))
+        return deny('An authorized agent terminal and run are required. Only an owner may open a host shell.');
+    } else if (path === '/ws/spatial-board') {
+      // The spatial board is session-scoped and all mutations still pass
+      // through Core's board coordinator. Operators may collaborate; observers
+      // remain read-only and are rejected by the WS role matrix above.
+      if (!input.sessionMeta) return deny('A verified spatial board session is required.');
+    } else {
+      return deny('Unsupported peer WebSocket path.');
+    }
   } else if (policy.role !== 'owner' && /^\/api\/v1\/terminals\/.+\/(stdin|kill)$/i.test(path)) {
     return deny('Use an authorized agent terminal connection.');
   }

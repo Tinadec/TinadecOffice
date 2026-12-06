@@ -23,6 +23,8 @@ export const COMPANION_PROPOSAL_EVENT = 'companion.proposal'
 export const COMPANION_STAGE_CUE_EVENT = 'companion.stage_cue'
 /** Live work-session milestone & pending-approval backflow pushed from Core's run engine. */
 export const COMPANION_WORK_SESSION_EVENT = 'companion.work_session'
+/** Live topic summary update pushed whenever a topic is created, renamed, or receives a reply. */
+export const COMPANION_TOPIC_UPDATED_EVENT = 'companion.topic_updated'
 
 export const COMPANION_EVENT_TYPES = [
   COMPANION_ACTIVITY_EVENT,
@@ -33,6 +35,7 @@ export const COMPANION_EVENT_TYPES = [
   COMPANION_PROPOSAL_EVENT,
   COMPANION_STAGE_CUE_EVENT,
   COMPANION_WORK_SESSION_EVENT,
+  COMPANION_TOPIC_UPDATED_EVENT,
 ] as const
 
 export type CompanionEventType = (typeof COMPANION_EVENT_TYPES)[number]
@@ -65,6 +68,24 @@ export interface CompanionWorkSessionNotice {
   updatedAt: string | null
 }
 
+export interface CompanionTopicParticipantNotice {
+  companion_id: string
+  name: string
+  avatar: string | null
+}
+
+export interface CompanionTopicUpdatedNotice {
+  parentConversationId: string
+  rootMessageId: string
+  topicId: string
+  topicTitle: string | null
+  replyCount: number
+  participantCompanions: CompanionTopicParticipantNotice[]
+  lastReplyPreview: string | null
+  lastReplyAt: string | null
+  mirroredMessageId: string | null
+}
+
 /**
  * The `data:` body of one SSE frame. Field names match Core's snake_case wire shape across both
  * durable journal rows and ephemeral `ICompanionStreamBroker` frames.
@@ -75,6 +96,15 @@ export interface CompanionEventPayload {
   kind?: string
   companion_id?: string | null
   conversation_id?: string | null
+  parent_conversation_id?: string | null
+  root_message_id?: string | null
+  topic_id?: string | null
+  topic_title?: string | null
+  reply_count?: number | null
+  participant_companions?: Array<Record<string, unknown>> | null
+  last_reply_preview?: string | null
+  last_reply_at?: string | null
+  mirrored_message_id?: string | null
   run_id?: string | null
   summary?: string | null
   detail?: string | null
@@ -145,6 +175,7 @@ export interface CompanionEventNotice {
   intensity?: number | null
   gesture?: string | null
   workSession?: CompanionWorkSessionNotice | null
+  topicUpdated?: CompanionTopicUpdatedNotice | null
 }
 
 export const COMPANION_EVENT_CHANNEL = 'tinadec.companion-events'

@@ -6,8 +6,10 @@ import {
   COMPANION_SETTINGS_EVENT,
   COMPANION_STAGE_CUE_EVENT,
   COMPANION_TOOL_CALL_EVENT,
+  COMPANION_TOPIC_UPDATED_EVENT,
   COMPANION_WORK_SESSION_EVENT,
   type CompanionEventNotice,
+  type CompanionTopicUpdatedNotice,
   type CompanionWorkSessionNotice,
 } from '@/events/companionEventTypes'
 import {
@@ -89,6 +91,8 @@ export const feedFilter: Ref<CompanionFeedFilter> = ref('all')
 export const streamingTurns: Ref<Record<string, CompanionLiveTurn>> = ref({})
 export const stageCues: Ref<Record<string, CompanionStageCue>> = ref({})
 export const liveProposals: Ref<CompanionProposalNotice[]> = ref([])
+/** Latest live topic summaries keyed by parent root message ID, updated immediately by `companion.topic_updated`. */
+export const liveTopicSummaries: Ref<Record<string, CompanionTopicUpdatedNotice>> = ref({})
 
 export interface CompanionWorkSessionBackflowRef {
   sessionId: string
@@ -343,6 +347,16 @@ export function applyBrowserTakenOver(sessionId: string): void {
 }
 
 export function applyLiveStreamNotice(notice: CompanionEventNotice): boolean {
+  if (notice.type === COMPANION_TOPIC_UPDATED_EVENT) {
+    const updated = notice.topicUpdated
+    if (updated?.rootMessageId) {
+      liveTopicSummaries.value = {
+        ...liveTopicSummaries.value,
+        [updated.rootMessageId]: updated,
+      }
+    }
+    return !updated?.mirroredMessageId
+  }
   if (notice.type === COMPANION_WORK_SESSION_EVENT) {
     const ws = notice.workSession
     if (!ws) return true
@@ -634,6 +648,7 @@ export function useCompanionCenter() {
     streamingTurns,
     stageCues,
     liveProposals,
+    liveTopicSummaries,
     workSessionsByCompanion,
     liveWorkSessions,
     workSessionsLoading,
@@ -659,6 +674,7 @@ export function resetCompanionStore(): void {
   streamingTurns.value = {}
   stageCues.value = {}
   liveProposals.value = []
+  liveTopicSummaries.value = {}
   workSessionsByCompanion.value = {}
   liveWorkSessions.value = {}
   workSessionsLoading.value = {}

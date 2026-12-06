@@ -102,6 +102,7 @@ public sealed class CompanionDbContext(DbContextOptions<CompanionDbContext> opti
             e.Property(x => x.Revision).IsConcurrencyToken();
             e.HasIndex(x => new { x.TenantId, x.Kind, x.LastMessageAt });
             e.HasIndex(x => new { x.TenantId, x.ParentConversationId });
+            e.HasIndex(x => new { x.TenantId, x.ParentConversationId, x.RootMessageId }).IsUnique().HasFilter("root_message_id IS NOT NULL");
             e.HasIndex(x => new { x.TenantId, x.Origin });
         });
 
@@ -124,6 +125,7 @@ public sealed class CompanionDbContext(DbContextOptions<CompanionDbContext> opti
             e.Property(x => x.IdempotencyKey).HasMaxLength(256);
             e.HasIndex(x => new { x.TenantId, x.ConversationId, x.Seq }).IsUnique();
             e.HasIndex(x => new { x.TenantId, x.ConversationId, x.IdempotencyKey }).IsUnique().HasFilter("idempotency_key IS NOT NULL");
+            e.HasIndex(x => new { x.TenantId, x.SourceTopicId });
         });
 
         model.Entity<CompanionRunRecord>(e =>
@@ -339,12 +341,13 @@ public sealed class CompanionConversationRecord
 {
     public Guid Id { get; set; }
     public Guid TenantId { get; set; }
-    // private | group
+    // private | group | topic
     public string Kind { get; set; } = "private";
     // user | companion
     public string? Origin { get; set; }
     public string? Title { get; set; }
     public Guid? ParentConversationId { get; set; }
+    public Guid? RootMessageId { get; set; }
     public bool AutonomyPaused { get; set; }
     public int TurnBudget { get; set; } = 6;
     public long Revision { get; set; } = 1;
@@ -377,6 +380,9 @@ public sealed class CompanionMessageRecord
     public string Body { get; set; } = string.Empty;
     public string AddressedToJson { get; set; } = "[]";
     public string? IdempotencyKey { get; set; }
+    public Guid? SourceTopicId { get; set; }
+    public Guid? SourceTopicMessageId { get; set; }
+    public Guid? MirroredParentMessageId { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
 }
 
