@@ -68,20 +68,22 @@ describe('CompanionAvatarPicker.vue', () => {
     })
     Object.defineProperty(fileInput.element, 'files', { value: [pngFile], configurable: true })
     await fileInput.trigger('change')
-    await new Promise((resolve) => setTimeout(resolve, 20))
 
-    expect(uploadSpy).toHaveBeenCalledTimes(1)
-    expect(wrapper.emitted('update:modelValue')?.at(-1)?.[0]).toBe(`img:${imageId}`)
+    await vi.waitFor(() => {
+      expect(uploadSpy).toHaveBeenCalledTimes(1)
+      expect(wrapper.emitted('update:modelValue')?.at(-1)?.[0]).toBe(`img:${imageId}`)
+    })
 
     await wrapper.setProps({ modelValue: `img:${imageId}` })
     expect(wrapper.find('img.companion-avatar-photo').exists()).toBe(true)
 
     const switchBackBtn = wrapper.get('[data-testid="companion-avatar-use-vector-btn"]')
     await switchBackBtn.trigger('click')
-    await new Promise((resolve) => setTimeout(resolve, 0))
 
-    expect(deleteSpy).toHaveBeenCalledWith(imageId)
-    expect(wrapper.emitted('update:modelValue')?.at(-1)?.[0]).toMatch(/^vector:[a-z]+:[a-z]+$/)
+    await vi.waitFor(() => {
+      expect(deleteSpy).toHaveBeenCalledWith(imageId)
+      expect(wrapper.emitted('update:modelValue')?.at(-1)?.[0]).toMatch(/^vector:[a-z]+:[a-z]+$/)
+    })
   })
 
   it('rejects unsupported file types without calling the backend upload endpoint', async () => {
