@@ -110,6 +110,7 @@ async function createRoom() {
   if (!actor.value) return
   const created = await report(() => api.tinaChatCreateConversation({
     actor_id: actor.value, title: roomDraft.title.trim(), kind: roomDraft.kind,
+    allow_cross_workspace: false,
     participant_ids: roomDraft.invitees.filter(x => x !== actor.value),
     client_request_id: crypto.randomUUID(),
   }), 'tinaChat.roomCreated')
@@ -124,8 +125,8 @@ async function openRoom(id: string) {
   members.value = actor.value ? await api.tinaChatMembers(id, actor.value).catch(() => []) : []
 }
 
-async function memberAction(room: TinaChatConversation, participantId: string, action: string, role?: string) {
-  await report(() => api.tinaChatChangeMember(room.id, { actor_id: actor.value, participant_id: participantId, action, expected_revision: room.revision, ...(role ? { role } : {}) }), '')
+async function memberAction(room: TinaChatConversation, participantId: string, action: string, role = 'member') {
+  await report(() => api.tinaChatChangeMember(room.id, { actor_id: actor.value, participant_id: participantId, action, expected_revision: room.revision, role }), '')
   await load()
   if (selectedRoom.value === room.id) await openRoom(room.id)
 }

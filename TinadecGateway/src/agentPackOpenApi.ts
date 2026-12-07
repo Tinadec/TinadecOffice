@@ -197,6 +197,12 @@ const applyResult = t.Object({
   updated_at: t.String({ format: 'date-time' }),
 }, { additionalProperties: false });
 
+const purgeResult = t.Object({
+  pack_id: t.String(),
+  revision: nonNegativeInteger(),
+  deleted: t.Record(t.String(), nonNegativeInteger()),
+}, { additionalProperties: false });
+
 const problemDetails = t.Object({
   type: t.String({ format: 'uri' }),
   title: t.String(),
@@ -242,6 +248,7 @@ export const agentPackOpenApiSchemas = {
   AgentPackInstallationDetail: installationDetail,
   AgentPackInstallPreview: preview,
   AgentPackApplyResult: applyResult,
+  AgentPackPurgeResult: purgeResult,
   ProblemDetails: problemDetails,
 };
 

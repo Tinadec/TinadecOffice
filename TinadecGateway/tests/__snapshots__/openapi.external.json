@@ -711,6 +711,33 @@
         ],
         "type": "object"
       },
+      "AgentPackPurgeResult": {
+        "additionalProperties": false,
+        "properties": {
+          "deleted": {
+            "patternProperties": {
+              "^(.*)$": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "type": "object"
+          },
+          "pack_id": {
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pack_id",
+          "revision",
+          "deleted"
+        ],
+        "type": "object"
+      },
       "AgentPackResourceBinding": {
         "additionalProperties": false,
         "properties": {

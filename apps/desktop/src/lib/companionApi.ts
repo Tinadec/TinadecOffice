@@ -93,13 +93,13 @@ type SchemaCompanionConnectionOverview = components['schemas']['CompanionConnect
 
 type StripIndex<T> = { [K in keyof T as string extends K ? never : number extends K ? never : K]: T[K] }
 
-export interface CompanionSummary extends Omit<StripIndex<SchemaCompanionSummary>, 'role'> {
+export interface CompanionSummary extends Omit<StripIndex<SchemaCompanionSummary>, 'role' | 'recruitment_mode' | 'tool_scope' | 'recruited_by_companion_id'> {
   role: CompanionRole | string
   recruitment_mode?: CompanionRecruitmentMode
   tool_scope?: string[] | null
   recruited_by_companion_id?: string | null
 }
-export interface CompanionDetail extends Omit<StripIndex<SchemaCompanionDetail>, 'role'> {
+export interface CompanionDetail extends Omit<StripIndex<SchemaCompanionDetail>, 'role' | 'recruitment_mode' | 'tool_scope' | 'recruited_by_companion_id'> {
   role: CompanionRole | string
   recruitment_mode?: CompanionRecruitmentMode
   tool_scope?: string[] | null
@@ -118,8 +118,22 @@ export interface CompanionConnectionOverview extends Omit<StripIndex<SchemaCompa
 }
 export type CompanionMember = components['schemas']['CompanionMember']
 export type CompanionConversation = components['schemas']['CompanionConversation']
-export type CompanionMessage = components['schemas']['CompanionMessage'] & {
+export type CompanionMessage = Omit<
+  StripIndex<components['schemas']['CompanionMessage']>,
+  'recruitment_events' | 'participant_companions' | 'topic'
+> & {
   recruitment_events?: CompanionRecruitmentEvent[]
+  participant_companions?: Array<{ companion_id: string; name: string; avatar: string | null }>
+  topic?: {
+    topic_id: string
+    parent_conversation_id?: string | null
+    root_message_id?: string | null
+    topic_title: string | null
+    reply_count: number
+    participant_companions: Array<{ companion_id: string; name: string; avatar: string | null }>
+    last_reply_preview: string | null
+    last_reply_at: string | null
+  } | null
 }
 export interface CompanionRun extends StripIndex<SchemaCompanionRun> {
   hop_depth?: number
@@ -130,7 +144,8 @@ export type CompanionActivity = components['schemas']['CompanionActivity']
 export interface CompanionSettings extends Omit<StripIndex<SchemaCompanionSettings>, 'buddy_companion_id' | 'max_bot_hop_depth'> {
   max_bot_hop_depth?: number
 }
-export interface CompanionSendMessageResult extends Omit<StripIndex<SchemaCompanionSendMessageResult>, 'skipped_runs'> {
+export interface CompanionSendMessageResult extends Omit<StripIndex<SchemaCompanionSendMessageResult>, 'message' | 'skipped_runs'> {
+  message: CompanionMessage
   skipped_runs?: Array<{ companion_id: string; reason: string }>
 }
 export type CompanionAutonomyTickResult = components['schemas']['CompanionAutonomyTickResult']

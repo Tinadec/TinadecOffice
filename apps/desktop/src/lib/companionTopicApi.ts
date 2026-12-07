@@ -91,7 +91,7 @@ export interface CompanionTopicMessagePostInput extends CompanionMessagePostInpu
   also_send_to_main?: boolean
 }
 
-export interface CompanionTopicSendMessageResult extends Omit<CompanionSendMessageResult, 'message'> {
+export interface CompanionTopicSendMessageResult extends Omit<CompanionSendMessageResult, 'message' | 'mirrored_message' | 'topic_summary'> {
   message: CompanionTopicMessage
   mirrored_message?: CompanionTopicMessage | null
   topic_summary?: CompanionTopicSummaryDto | null
