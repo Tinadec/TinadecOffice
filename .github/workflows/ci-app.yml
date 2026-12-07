@@ -21,6 +21,10 @@ on:
         type: string
         required: false
         default: 'desktop-dist'
+    outputs:
+      dist_artifact_name:
+        description: "Uploaded desktop dist artifact name from the attempt that built it"
+        value: ${{ jobs.app.outputs.dist_artifact_name }}
 
 permissions:
   contents: read
@@ -34,6 +38,8 @@ jobs:
     name: App Layer
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    outputs:
+      dist_artifact_name: ${{ steps.record-dist.outputs.name }}
     steps:
       - uses: actions/checkout@v7
 
@@ -106,6 +112,7 @@ jobs:
           fi
 
       - name: Upload Desktop frontend dist
+        id: upload-dist
         if: inputs.upload_dist_artifact
         uses: actions/upload-artifact@v7
         with:
@@ -113,3 +120,9 @@ jobs:
           path: apps/desktop/dist
           retention-days: 1
           if-no-files-found: error
+
+      - name: Record uploaded dist artifact name
+        if: inputs.upload_dist_artifact
+        id: record-dist
+        shell: bash
+        run: echo "name=${{ inputs.dist_artifact_name }}" >> "$GITHUB_OUTPUT"

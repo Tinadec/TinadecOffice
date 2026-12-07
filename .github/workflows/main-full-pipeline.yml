@@ -76,7 +76,7 @@ jobs:
       retention_days: 7
       run_smoke: ${{ inputs.run_smoke || false }}
       validate_stable_tag: false
-      prebuilt_dist_artifact: desktop-dist-main-${{ github.run_id }}-${{ github.run_attempt }}
+      prebuilt_dist_artifact: ${{ needs.ci-app.outputs.dist_artifact_name }}
       compression: store
     secrets:
       DENV_BUNDLE_TOKEN: ${{ secrets.DENV_BUNDLE_TOKEN }}
