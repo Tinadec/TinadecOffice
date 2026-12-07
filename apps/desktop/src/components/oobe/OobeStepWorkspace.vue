@@ -98,7 +98,6 @@ function onToggleCompanion(next: boolean): void {
     <header class="oobe-stage-head">
       <span class="oobe-eyebrow">03 / 03</span>
       <h1>{{ label('oobe.workspace.title', '打开你的首个工作区') }}</h1>
-      <p>{{ label('oobe.workspace.subtitle', '绑定一个代码仓库或文档目录开始项目协作；也可以留空，直接进入自由对话。') }}</p>
     </header>
 
     <div class="oobe-folder-picker-box">
@@ -173,7 +172,6 @@ function onToggleCompanion(next: boolean): void {
     <div v-if="isElectronCompanionSupported" class="oobe-companion-row">
       <div class="oobe-companion-copy">
         <span class="oobe-companion-label">{{ label('oobe.habits.companionLabel', '启用桌面悬浮伙伴胶囊') }}</span>
-        <span class="oobe-companion-desc">{{ label('oobe.workspace.companionHint', '进入工作台后在屏幕边缘驻留轻量快捷入口') }}</span>
       </div>
       <UiSwitch
         :model-value="companionEnabled"

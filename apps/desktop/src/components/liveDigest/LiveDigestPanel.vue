@@ -628,9 +628,6 @@ defineExpose({
         <div v-if="!effectiveRunId && !snapshot" class="ld-empty" data-testid="live-digest-empty">
           <Radio :size="18" class="ld-empty-icon" aria-hidden="true" />
           <p class="ld-empty-title">{{ t('liveDigest.empty.title') }}</p>
-          <p class="ld-empty-desc">
-            {{ t('liveDigest.empty.desc') }}
-          </p>
         </div>
 
         <!-- Error State (only when no cached snapshot is available) -->

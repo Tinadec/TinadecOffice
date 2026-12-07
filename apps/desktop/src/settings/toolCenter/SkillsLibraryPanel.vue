@@ -214,9 +214,8 @@ defineExpose({ refresh })
       </div>
 
       <div class="tool-center-inline-row">
-        <UiButton variant="outline" :disabled="reloading" @click="onReloadIndex">
+        <UiButton variant="ghost" size="icon" :disabled="reloading" :title="t('toolsSettings.center.skills.reloadIndex')" :aria-label="t('toolsSettings.center.skills.reloadIndex')" @click="onReloadIndex">
           <RefreshCw :size="14" />
-          {{ t('toolsSettings.center.skills.reloadIndex') }}
         </UiButton>
         <UiDropdownMenu align="end">
           <template #trigger>

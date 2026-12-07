@@ -312,15 +312,16 @@ function openWorkspace() {
       <div class="ws-handoff-actions">
         <UiButton
           v-if="canOpenBrowserWindow"
-          size="sm"
+          size="icon"
           variant="outline"
           class="ws-btn"
           :disabled="browserBusy"
+          :title="t('companionCenter.workSession.openBrowserWindow')"
+          :aria-label="t('companionCenter.workSession.openBrowserWindow')"
           data-testid="work-session-browser-open-btn"
           @click="openBrowserWindow"
         >
-          <ExternalLink :size="12" aria-hidden="true" />
-          <span>{{ t('companionCenter.workSession.openBrowserWindow') }}</span>
+          <ExternalLink :size="13" aria-hidden="true" />
         </UiButton>
         <UiButton
           size="sm"
@@ -383,15 +384,16 @@ function openWorkspace() {
     <footer class="ws-card-actions">
       <UiButton
         v-if="canCancelRun"
-        size="sm"
+        size="icon"
         variant="outline"
         class="ws-btn ws-btn-stop"
         :disabled="cancelling"
+        :title="t('companionCenter.workSession.cancelRun')"
+        :aria-label="t('companionCenter.workSession.cancelRun')"
         data-testid="work-session-cancel-btn"
         @click="cancelActiveRun"
       >
         <Square :size="11" aria-hidden="true" />
-        <span>{{ t('companionCenter.workSession.cancelRun') }}</span>
       </UiButton>
       <UiButton
         size="sm"

@@ -71,6 +71,10 @@ public interface ICompanionStreamBroker
     {
     }
 
+    void PublishRecruitmentEvent(Guid tenantId, object payload)
+    {
+    }
+
     void NotifyActivityCommitted(Guid tenantId);
 
     ICompanionStreamSubscription Subscribe(Guid tenantId);

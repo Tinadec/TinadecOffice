@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Companion Bot avatar selector shared by `CompanionEditor.vue` and `CompanionEditorDrawer.vue`.
+ * Companion Bot avatar selector shared by `CompanionEditor.vue` and `CompanionProfileStudio.vue`.
  *
  * Supports:
  * - Built-in DS-Bot-inspired vector SVG characters + curated theme ink palette (`vector:<shape>:<color>`)

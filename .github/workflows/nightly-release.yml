@@ -126,6 +126,8 @@ jobs:
       run_smoke: ${{ inputs.run_smoke || false }}
       validate_stable_tag: false
       checkout_ref: ${{ needs.prepare.outputs.full_sha }}
+    secrets:
+      DENV_BUNDLE_TOKEN: ${{ secrets.DENV_BUNDLE_TOKEN }}
 
   release:
     name: Publish Nightly Release

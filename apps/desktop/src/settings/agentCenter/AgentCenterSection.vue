@@ -134,7 +134,6 @@ defineExpose({ refresh })
     <div class="center-command-bar">
       <div>
         <h2>{{ t('settings.agentCenter') }}</h2>
-        <p>{{ t('settings.agentCenterSubtitle') }}</p>
       </div>
       <div class="center-command-actions">
         <button
@@ -150,9 +149,8 @@ defineExpose({ refresh })
           <UiBadge :variant="packBadgeVariant">{{ packStatusLabel }}</UiBadge>
         </button>
 
-        <UiButton variant="outline" size="sm" :disabled="loading || !canAccessBackend" @click="refresh">
+        <UiButton variant="ghost" size="icon" :disabled="loading || !canAccessBackend" :title="t('settings.refresh')" :aria-label="t('settings.refresh')" @click="refresh">
           <RefreshCw :size="14" />
-          <span>{{ t('settings.refresh') }}</span>
         </UiButton>
       </div>
     </div>
@@ -171,6 +169,7 @@ defineExpose({ refresh })
           type="button"
           class="agent-packs-drawer-close"
           data-testid="agent-packs-drawer-close"
+          :title="t('common.close')"
           :aria-label="t('common.close')"
           @click="closePacksDrawer"
         >
@@ -219,7 +218,6 @@ defineExpose({ refresh })
             <div class="agent-advanced-links">
               <div class="agent-advanced-link-copy">
                 <Activity :size="15" />
-                <p>{{ t('settings.agentGovernanceLiveHint') }}</p>
               </div>
               <UiButton variant="outline" size="sm" data-testid="open-governance-runtime-link" @click="openGovernanceRuntimeDrawer">
                 <span>{{ t('settings.openGovernanceRuntime') }}</span>

@@ -27,6 +27,7 @@ import {
   UiSwitch,
   UiTextarea,
 } from '@/components/ui'
+import InfoTip from '@/components/ui/InfoTip.vue'
 import {
   api,
   type AgentModeDto,
@@ -632,11 +633,12 @@ const diffLines = computed(() => {
             v-if="task?.spatial_ref"
             type="button"
             class="board-drawer-spatial-btn ui-pressable"
+            :title="t('board.jumpToSpatial')"
+            :aria-label="t('board.jumpToSpatial')"
             data-testid="drawer-jump-spatial-btn"
             @click="emit('jump-spatial', task)"
           >
             <Waypoints :size="12" />
-            <span>{{ t('board.jumpToSpatial') }}</span>
           </button>
         </div>
 
@@ -666,7 +668,6 @@ const diffLines = computed(() => {
           </div>
           <code class="board-conflict-path">{{ task.sync_conflict.file_rel_path }}</code>
         </div>
-        <p class="board-conflict-desc">{{ t('board.conflict.description') }}</p>
 
         <div class="board-conflict-grid">
           <div class="board-conflict-col-head">{{ t('board.conflict.field') }}</div>
@@ -740,9 +741,9 @@ const diffLines = computed(() => {
 
         <!-- Blocked toggle -->
         <div class="board-inline-switch">
-          <div class="board-inline-switch-label">
+          <div class="board-inline-switch-label board-inline-label-row">
             <span>{{ t('board.blocked') }}</span>
-            <span class="board-muted-hint">{{ t('board.drawer.blockedHint') }}</span>
+            <InfoTip :text="t('board.drawer.blockedHint')" />
           </div>
           <UiSwitch v-model="blocked" />
         </div>
@@ -787,7 +788,14 @@ const diffLines = computed(() => {
             :placeholder="t('board.drawer.addChecklistPlaceholder')"
             data-testid="drawer-checklist-input"
           />
-          <UiButton type="submit" variant="outline" size="sm" :disabled="!newChecklistText.trim()">
+          <UiButton
+            type="submit"
+            variant="outline"
+            size="sm"
+            :title="t('board.drawer.addChecklistPlaceholder')"
+            :aria-label="t('board.drawer.addChecklistPlaceholder')"
+            :disabled="!newChecklistText.trim()"
+          >
             <Plus :size="13" />
           </UiButton>
         </form>
@@ -807,7 +815,14 @@ const diffLines = computed(() => {
           </div>
           <form class="board-inline-add" @submit.prevent="addLabel">
             <UiInput v-model="newLabelText" :placeholder="t('board.drawer.addLabelPlaceholder')" />
-            <UiButton type="submit" variant="outline" size="sm" :disabled="!newLabelText.trim()">
+            <UiButton
+              type="submit"
+              variant="outline"
+              size="sm"
+              :title="t('board.drawer.addLabelPlaceholder')"
+              :aria-label="t('board.drawer.addLabelPlaceholder')"
+              :disabled="!newLabelText.trim()"
+            >
               <Plus :size="13" />
             </UiButton>
           </form>
@@ -876,9 +891,9 @@ const diffLines = computed(() => {
 
         <template v-if="mode === 'edit' && task">
           <div v-if="assigneeKind !== 'human'" class="board-inline-switch">
-            <div class="board-inline-switch-label">
+            <div class="board-inline-switch-label board-inline-label-row">
               <span>{{ t('board.drawer.worktreeIsolation') }}</span>
-              <span class="board-muted-hint">{{ t('board.drawer.worktreeIsolationHint') }}</span>
+              <InfoTip :text="t('board.drawer.worktreeIsolationHint')" />
             </div>
             <UiSwitch v-model="useWorktree" data-testid="drawer-worktree-switch" />
           </div>
@@ -904,12 +919,13 @@ const diffLines = computed(() => {
               v-if="isRunActive || task.status === 'in_progress'"
               type="button"
               variant="outline"
-              size="sm"
+              size="icon"
+              :title="t('board.drawer.cancelRun')"
+              :aria-label="t('board.drawer.cancelRun')"
               data-testid="drawer-cancel-run-btn"
               @click="emit('cancel-task', task.project_id, task.task_id)"
             >
               <Square :size="12" />
-              <span>{{ t('board.drawer.cancelRun') }}</span>
             </UiButton>
           </div>
         </template>
@@ -932,11 +948,12 @@ const diffLines = computed(() => {
             v-if="task.active_session_id"
             type="button"
             class="board-link-inline ui-pressable"
+            :title="t('board.drawer.openSession')"
+            :aria-label="t('board.drawer.openSession')"
             data-testid="drawer-open-session-btn"
             @click="emit('open-session', task.active_session_id)"
           >
-            <span>{{ t('board.drawer.openSession') }}</span>
-            <ExternalLink :size="11" />
+            <ExternalLink :size="12" />
           </button>
         </div>
 
@@ -960,11 +977,12 @@ const diffLines = computed(() => {
           v-if="task.active_session_id"
           type="button"
           class="board-refresh-mini"
+          :title="t('board.drawer.refreshMessages')"
+          :aria-label="t('board.drawer.refreshMessages')"
           :disabled="loadingMessages"
           @click="loadSessionMessages"
         >
           <RefreshCw :size="11" :class="{ 'animate-spin': loadingMessages }" />
-          <span>{{ t('board.drawer.refreshMessages') }}</span>
         </button>
 
         <!-- Direct Steer Input -->
@@ -981,13 +999,14 @@ const diffLines = computed(() => {
           />
           <UiButton
             type="submit"
-            size="sm"
+            size="icon"
+            :title="t('board.drawer.sendSteer')"
+            :aria-label="t('board.drawer.sendSteer')"
             :disabled="!steerDraft.trim() || sendingSteer"
             data-testid="drawer-steer-send"
           >
             <LoaderCircle v-if="sendingSteer" :size="13" class="animate-spin" />
             <Send v-else :size="13" />
-            <span>{{ t('board.drawer.sendSteer') }}</span>
           </UiButton>
         </form>
         <span v-if="steerSentNotice" class="board-muted-hint" data-testid="drawer-steer-sent">
@@ -1013,12 +1032,13 @@ const diffLines = computed(() => {
           <button
             type="button"
             class="board-refresh-mini"
+            :title="t('board.drawer.reloadDiff')"
+            :aria-label="t('board.drawer.reloadDiff')"
             :disabled="loadingDiff"
             data-testid="drawer-load-diff-btn"
             @click="loadTaskDiff"
           >
             <RefreshCw :size="11" :class="{ 'animate-spin': loadingDiff }" />
-            <span>{{ t('board.drawer.reloadDiff') }}</span>
           </button>
         </div>
 
@@ -1095,12 +1115,13 @@ const diffLines = computed(() => {
           v-if="mode === 'edit' && task"
           type="button"
           variant="ghost"
-          size="sm"
+          size="icon"
+          :title="t('board.actions.delete')"
+          :aria-label="t('board.actions.delete')"
           data-testid="drawer-delete-task-btn"
           @click="emit('delete-task', task.project_id, task.task_id)"
         >
-          <Trash2 :size="13" />
-          <span>{{ t('board.actions.delete') }}</span>
+          <Trash2 :size="14" />
         </UiButton>
         <div class="board-footer-right">
           <UiButton type="button" variant="ghost" size="sm" @click="emit('update:open', false)">
@@ -1183,6 +1204,13 @@ const diffLines = computed(() => {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.board-inline-label-row {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 5px;
 }
 
 .board-drawer-key {
@@ -1427,6 +1455,7 @@ const diffLines = computed(() => {
 
 .board-dep-chip {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 8px;
   padding: 6px 8px;
@@ -1587,6 +1616,7 @@ const diffLines = computed(() => {
 
 .board-msg-snippet {
   display: flex;
+  flex-shrink: 0;
   gap: 6px;
   padding: 5px 7px;
   border-radius: 6px;

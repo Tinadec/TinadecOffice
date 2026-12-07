@@ -272,7 +272,6 @@ defineExpose({ canLeave })
     <div class="tool-center-header">
       <div class="tool-center-header-text">
         <h2 class="section-title">{{ t('toolsSettings.title') }}</h2>
-        <p class="section-desc">{{ t('toolsSettings.subtitle') }}</p>
       </div>
       <label class="tool-center-project-select">
         <span>{{ t('toolsSettings.project') }}</span>

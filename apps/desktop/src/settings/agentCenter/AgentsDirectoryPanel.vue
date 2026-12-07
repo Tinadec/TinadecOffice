@@ -1116,7 +1116,6 @@ defineExpose({
       <Bot :size="22" />
       <div>
         <strong>{{ t('settings.noAgents') }}</strong>
-        <span>{{ t('settings.noAgentsHint') }}</span>
       </div>
     </div>
 
@@ -1190,7 +1189,7 @@ defineExpose({
             >
               <Archive :size="16" />
             </UiButton>
-            <UiButton variant="ghost" size="icon" :title="t('settings.closeConfig')" @click="closeAgentConfig">
+            <UiButton variant="ghost" size="icon" :title="t('settings.closeConfig')" :aria-label="t('settings.closeConfig')" @click="closeAgentConfig">
               <X :size="16" />
             </UiButton>
           </div>
@@ -1279,7 +1278,6 @@ defineExpose({
                 <Plus :size="14" />
                 <span>{{ t('settings.cloneAgent') }}</span>
               </UiButton>
-              <span class="agent-builtin-save-hint">{{ t('settings.builtInCloneHint') }}</span>
             </template>
             <template v-else>
               <span v-if="agentEditRevision !== null" class="agent-revision-hint">{{ t('settings.agentRevision', { revision: agentEditRevision }) }}</span>

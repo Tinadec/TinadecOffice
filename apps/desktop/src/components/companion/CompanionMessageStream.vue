@@ -6,10 +6,12 @@ import { UiButton } from '@/components/ui'
 import MarkdownRender from '@/components/MarkdownRender.vue'
 import CompanionAvatar from './CompanionAvatar.vue'
 import CompanionMessageItem, { type CompanionMirroredTopicRef } from './CompanionMessageItem.vue'
+import CompanionRecruitmentCard from './CompanionRecruitmentCard.vue'
 import CompanionWorkSessionCard from './CompanionWorkSessionCard.vue'
 import type {
   CompanionConnectedWorkSession,
   CompanionMessage,
+  CompanionRecruitmentEvent,
   CompanionSummary,
 } from '@/lib/companionApi'
 import type { CompanionLiveToolCall, CompanionLiveTurn } from '@/lib/companionStore'
@@ -46,6 +48,8 @@ const props = withDefaults(defineProps<{
   liveTurnWorkSessions?: Record<string, CompanionConnectedWorkSession[]>
   pendingProposals?: readonly CompanionStreamProposalItem[]
   topWorkSessionCards?: readonly CompanionConnectedWorkSession[]
+  recruitmentEvents?: readonly CompanionRecruitmentEvent[]
+  busyRecruitmentIds?: Record<string, boolean>
   hopBlockedNotice?: { depth: number; limit: number } | null
   topicSummariesByMsgId?: Record<string, CompanionTopicSummaryView>
   activeTopicId?: string | null
@@ -61,6 +65,8 @@ const props = withDefaults(defineProps<{
   liveTurnWorkSessions: () => ({}),
   pendingProposals: () => [],
   topWorkSessionCards: () => [],
+  recruitmentEvents: () => [],
+  busyRecruitmentIds: () => ({}),
   hopBlockedNotice: null,
   topicSummariesByMsgId: () => ({}),
   activeTopicId: null,
@@ -77,6 +83,11 @@ const emit = defineEmits<{
   'approval-decided': [payload: { sessionId: string; approvalId: string; approved: boolean }]
   'run-cancelled': [payload: { sessionId: string; runId: string }]
   'browser-takeover': [payload: { sessionId: string; runId: string | null; spaceId: string }]
+  'open-avatar': [payload: { companionId: string; rect: DOMRect }]
+  'open-profile': [companionId: string]
+  'approve-recruitment': [event: CompanionRecruitmentEvent]
+  'reject-recruitment': [event: CompanionRecruitmentEvent]
+  'undo-recruitment': [event: CompanionRecruitmentEvent]
 }>()
 
 const { t, te, locale } = useI18n()
@@ -138,21 +149,69 @@ const orderedMessages = computed(() =>
   [...props.messages].sort((a, b) => a.seq - b.seq),
 )
 
+const recruitmentEventsById = computed(() => {
+  const map = new Map<string, CompanionRecruitmentEvent>()
+  for (const msg of orderedMessages.value) {
+    for (const ev of msg.recruitment_events ?? []) {
+      map.set(ev.id, ev)
+    }
+  }
+  for (const ev of props.recruitmentEvents) {
+    map.set(ev.id, ev)
+  }
+  return map
+})
+
+const messageRecruitmentMap = computed<Record<string, CompanionRecruitmentEvent[]>>(() => {
+  const map: Record<string, CompanionRecruitmentEvent[]> = {}
+  const msgIdSet = new Set(orderedMessages.value.map((m) => m.id))
+  for (const ev of recruitmentEventsById.value.values()) {
+    if (ev.message_id && msgIdSet.has(ev.message_id)) {
+      ;(map[ev.message_id] ??= []).push(ev)
+    }
+  }
+  for (const msg of orderedMessages.value) {
+    if (!msg.recruitment_events?.length) continue
+    const list = (map[msg.id] ??= [])
+    const seen = new Set(list.map((e) => e.id))
+    for (const ev of msg.recruitment_events) {
+      const latest = recruitmentEventsById.value.get(ev.id) ?? ev
+      if (!seen.has(latest.id)) {
+        seen.add(latest.id)
+        list.push(latest)
+      }
+    }
+  }
+  return map
+})
+
+const standaloneRecruitmentEvents = computed<CompanionRecruitmentEvent[]>(() => {
+  const attachedIds = new Set<string>()
+  for (const list of Object.values(messageRecruitmentMap.value)) {
+    for (const ev of list) attachedIds.add(ev.id)
+  }
+  return [...recruitmentEventsById.value.values()]
+    .filter((ev) => !attachedIds.has(ev.id))
+    .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))
+})
+
 const renderedRows = computed(() => {
   const list = orderedMessages.value
   const contexts: CompanionMessageGroupingContext[] = list.map((msg) => {
     const summary = props.inTopicPanel ? null : resolvedTopicSummary(msg)
     const workSessions = props.messageWorkSessionMap[msg.id] ?? []
+    const recEvents = messageRecruitmentMap.value[msg.id] ?? []
     return {
       hasTopicSummary: Boolean(summary),
       hasTopicTitle: !props.inTopicPanel && hasExplicitTopicTitle(msg, summary),
-      hasWorkSessions: workSessions.length > 0,
+      hasWorkSessions: workSessions.length > 0 || recEvents.length > 0,
     }
   })
 
   return list.map((msg, index) => {
     const summary = props.inTopicPanel ? null : resolvedTopicSummary(msg)
     const workSessions = props.messageWorkSessionMap[msg.id] ?? []
+    const recEvents = messageRecruitmentMap.value[msg.id] ?? []
     const grouped = index > 0
       ? canGroupCompanionMessages(list[index - 1], msg, props.layout, contexts[index - 1], contexts[index])
       : false
@@ -161,12 +220,22 @@ const renderedRows = computed(() => {
       authorName: resolveAuthorName(msg),
       companion: resolveAuthorCompanion(msg),
       workSessions,
+      recruitmentEvents: recEvents,
       topicSummary: summary,
       mirroredFromTopic: props.inTopicPanel ? null : extractMirroredTopicRef(msg),
       grouped,
     }
   })
 })
+
+function onLiveAvatarClick(turn: CompanionLiveTurn, event: MouseEvent): void {
+  const id = turn.companionId ?? props.activeCompanion?.id ?? null
+  if (!id) return
+  const target = event.currentTarget as HTMLElement | null
+  if (target) {
+    emit('open-avatar', { companionId: id, rect: target.getBoundingClientRect() })
+  }
+}
 
 function toggleToolCall(runId: string, callId: string): void {
   const key = `${runId}:${callId}`
@@ -277,7 +346,7 @@ defineExpose({
       <slot name="before-messages" />
 
       <p v-if="loading" class="stream-status">{{ t('companion.chat.loading') }}</p>
-      <p v-else-if="!renderedRows.length && !liveTurns.length" class="stream-status">
+      <p v-else-if="!renderedRows.length && !liveTurns.length && !standaloneRecruitmentEvents.length" class="stream-status">
         {{ resolvedEmptyText }}
       </p>
 
@@ -290,6 +359,8 @@ defineExpose({
         :author-name="row.authorName"
         :companion="row.companion"
         :work-sessions="row.workSessions"
+        :recruitment-events="row.recruitmentEvents"
+        :busy-recruitment-ids="busyRecruitmentIds"
         :topic-summary="row.topicSummary"
         :mirrored-from-topic="row.mirroredFromTopic"
         :is-active-topic="Boolean(activeTopicId && row.topicSummary?.topicId === activeTopicId)"
@@ -302,7 +373,32 @@ defineExpose({
         @approval-decided="emit('approval-decided', $event)"
         @run-cancelled="emit('run-cancelled', $event)"
         @browser-takeover="emit('browser-takeover', $event)"
+        @open-avatar="emit('open-avatar', $event)"
+        @open-profile="emit('open-profile', $event)"
+        @approve-recruitment="emit('approve-recruitment', $event)"
+        @reject-recruitment="emit('reject-recruitment', $event)"
+        @undo-recruitment="emit('undo-recruitment', $event)"
       />
+
+      <!-- Autonomous recruitment / pull-in notification & approval cards in the stream -->
+      <div
+        v-if="standaloneRecruitmentEvents.length"
+        class="stream-recruitment-list"
+        data-testid="stream-recruitment-cards"
+      >
+        <CompanionRecruitmentCard
+          v-for="ev in standaloneRecruitmentEvents"
+          :key="ev.id"
+          :event="ev"
+          :busy="Boolean(busyRecruitmentIds[ev.id])"
+          :live2d-slugs="live2dSlugs"
+          @open-profile="emit('open-profile', $event)"
+          @open-avatar="emit('open-avatar', $event)"
+          @approve="emit('approve-recruitment', $event)"
+          @reject="emit('reject-recruitment', $event)"
+          @undo="emit('undo-recruitment', $event)"
+        />
+      </div>
 
       <!-- Real-time SSE streamed assistant replies + collapsible tool-call blocks -->
       <article
@@ -313,14 +409,21 @@ defineExpose({
         data-testid="companion-streaming-bubble"
       >
         <div class="live-avatar-col">
-          <CompanionAvatar
-            :companion="resolveLiveTurnCompanion(turn)"
-            :companion-id="turn.companionId"
-            :name="resolveLiveTurnName(turn)"
-            :live2d-ids="live2dSlugs"
-            :size="30"
-            data-testid="companion-streaming-bot-avatar"
-          />
+          <button
+            type="button"
+            class="live-avatar-btn"
+            :aria-label="resolveLiveTurnName(turn)"
+            @click="onLiveAvatarClick(turn, $event)"
+          >
+            <CompanionAvatar
+              :companion="resolveLiveTurnCompanion(turn)"
+              :companion-id="turn.companionId"
+              :name="resolveLiveTurnName(turn)"
+              :live2d-ids="live2dSlugs"
+              :size="30"
+              data-testid="companion-streaming-bot-avatar"
+            />
+          </button>
         </div>
 
         <div class="live-content-col">
@@ -420,6 +523,24 @@ defineExpose({
   gap: 6px;
   padding: 10px 16px 0;
   flex-shrink: 0;
+}
+
+.stream-recruitment-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 0;
+}
+
+.live-avatar-btn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  border-radius: 8px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .inline-proposal-card {

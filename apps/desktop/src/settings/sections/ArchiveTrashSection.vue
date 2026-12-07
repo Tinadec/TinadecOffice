@@ -180,12 +180,12 @@ async function purgeSession(session: SessionDto) {
     <div class="archive-trash-head">
       <div>
         <h2>{{ t('settings.archiveTrash') }}</h2>
-        <p class="archive-trash-subtitle">{{ t('settings.archiveTrashSubtitle') }}</p>
       </div>
       <UiButton
         variant="ghost"
-        size="sm"
+        size="icon"
         :disabled="loading || !canAccessBackend"
+        :title="t('common.refresh')"
         :aria-label="t('common.refresh')"
         @click="load"
       >

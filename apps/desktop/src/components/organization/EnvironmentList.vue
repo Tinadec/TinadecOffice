@@ -7,7 +7,7 @@
  */
 import { onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Plus, RefreshCw } from '@lucide/vue'
+import { Plus, Power, PowerOff, RefreshCw } from '@lucide/vue'
 import { UiButton, UiInput, UiSelectField } from '@/components/ui'
 import { api, type EnvironmentDto, type EnvironmentKind } from '@/api'
 
@@ -82,9 +82,16 @@ watch(() => props.sessionId, load)
 <template>
   <div class="org-body environment-list" role="tabpanel" data-testid="organization-environments">
     <div class="environment-toolbar">
-      <p class="org-muted">{{ t('organization.environments.hint') }}</p>
-      <UiButton size="sm" variant="ghost" :disabled="loading" data-testid="environments-refresh" @click="load"><RefreshCw :size="14" /></UiButton>
-      <UiButton size="sm" data-testid="environments-register" @click="registering = !registering"><Plus :size="14" />{{ t('organization.environments.register') }}</UiButton>
+      <UiButton
+        size="icon"
+        variant="ghost"
+        :disabled="loading"
+        :title="t('organization.refresh')"
+        :aria-label="t('organization.refresh')"
+        data-testid="environments-refresh"
+        @click="load"
+      ><RefreshCw :size="14" aria-hidden="true" /></UiButton>
+      <UiButton size="sm" data-testid="environments-register" @click="registering = !registering"><Plus :size="14" aria-hidden="true" />{{ t('organization.environments.register') }}</UiButton>
     </div>
 
     <form v-if="registering" class="environment-form" data-testid="environment-form" @submit.prevent="register">
@@ -118,8 +125,16 @@ watch(() => props.sessionId, load)
           <span class="org-muted environment-free">
             {{ environment.status === 'disabled' ? t('organization.environments.disabled') : t('organization.environments.free', { free: environment.free_slots, capacity: environment.capacity }) }}
           </span>
-          <UiButton size="sm" variant="ghost" :data-testid="`environment-toggle-${environment.key}`" @click="toggle(environment)">
-            {{ environment.status === 'disabled' ? t('organization.environments.enable') : t('organization.environments.disable') }}
+          <UiButton
+            size="icon"
+            variant="ghost"
+            :title="environment.status === 'disabled' ? t('organization.environments.enable') : t('organization.environments.disable')"
+            :aria-label="environment.status === 'disabled' ? t('organization.environments.enable') : t('organization.environments.disable')"
+            :data-testid="`environment-toggle-${environment.key}`"
+            @click="toggle(environment)"
+          >
+            <Power v-if="environment.status === 'disabled'" :size="13" aria-hidden="true" />
+            <PowerOff v-else :size="13" aria-hidden="true" />
           </UiButton>
         </div>
         <p v-if="environment.description" class="message-content">{{ environment.description }}</p>
@@ -133,8 +148,7 @@ watch(() => props.sessionId, load)
 </template>
 
 <style scoped>
-.environment-toolbar { display:flex; align-items:flex-start; gap:6px; }
-.environment-toolbar p { flex:1; margin:0; }
+.environment-toolbar { display:flex; align-items:center; justify-content:flex-end; gap:6px; }
 .environment-form { display:grid; grid-template-columns:1fr 1fr; gap:6px; margin:8px 0; }
 .environment-select :deep(.ui-select-trigger), .environment-connection, .environment-capacity input {
   font:inherit; color:var(--text-primary); background:var(--surface-section); border:1px solid var(--border-muted); border-radius:6px; padding:4px 6px;

@@ -196,6 +196,17 @@ button.ui-select-inline-trigger:focus-visible {
   border-color: var(--border-input-focus);
 }
 
+[data-slot="select-content"] {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+[data-slot="select-content"] > :deep(*) {
+  flex-shrink: 0;
+}
+
 .ui-pop-enter-active {
   transition: opacity 160ms var(--ease-spring-soft, cubic-bezier(0.16, 1, 0.3, 1)),
               transform 160ms var(--ease-spring-soft, cubic-bezier(0.16, 1, 0.3, 1));

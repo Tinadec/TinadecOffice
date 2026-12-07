@@ -203,9 +203,6 @@ function handleAnalyzeGroup(group: CodeSignalGroup): void {
         <h3 class="tce-title">
           {{ tr('trajectoryCode.title', '代码执行分析') }}
         </h3>
-        <p class="tce-subtitle">
-          {{ tr('trajectoryCode.subtitle', '从具体失败信号，核对代码、执行链和后续结果。') }}
-        </p>
       </div>
 
       <div class="tce-header__controls">

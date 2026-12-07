@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { BookOpen, Copy, ExternalLink, FileText, FolderGit2, RefreshCw, Tag } from '@lucide/vue'
+import { ArrowUpCircle, BookOpen, Copy, ExternalLink, FileText, FolderGit2, RefreshCw, Tag } from '@lucide/vue'
 import { UiButton } from '@/components/ui'
 import { api as baseApi } from '@/api'
 import { scopedApi } from '@/lib/storageScope'
+import { officeUpdateState, triggerOfficeUpdateInstall } from '@/lib/updateReminderState'
 import { version as desktopVersion } from '../../../package.json'
 import AboutHero from './AboutHero.vue'
 const api = scopedApi(baseApi, () => 'user')
@@ -90,14 +91,62 @@ onMounted(checkHealth)
     <h2>{{ t('settings.about') }}</h2>
     <AboutHero :version="desktopVersion" :development="development" />
 
+    <section class="general-settings-group about-update-card" aria-labelledby="about-update-title" data-testid="about-update-card">
+      <div class="general-settings-group-heading">
+        <div>
+          <h3 id="about-update-title">{{ t('aboutPage.versionUpdate') }}</h3>
+        </div>
+        <span class="about-version-pill" data-testid="about-current-version">v{{ desktopVersion }}</span>
+      </div>
+
+      <div v-if="officeUpdateState" class="about-update-available" data-testid="about-update-available">
+        <div class="about-update-delta">
+          <ArrowUpCircle :size="15" class="about-update-icon" aria-hidden="true" />
+          <span class="about-update-delta-text" data-testid="about-update-delta">
+            v{{ officeUpdateState.currentVersion }} → v{{ officeUpdateState.latestVersion }}
+          </span>
+          <span v-if="officeUpdateState.releaseTitle" class="about-update-release-title">
+            {{ officeUpdateState.releaseTitle }}
+          </span>
+        </div>
+        <ul v-if="officeUpdateState.highlights.length > 0" class="about-update-highlights" data-testid="about-update-highlights">
+          <li v-for="(item, idx) in officeUpdateState.highlights" :key="idx">{{ item }}</li>
+        </ul>
+        <div class="about-update-actions">
+          <button
+            type="button"
+            class="about-update-btn about-update-btn--primary"
+            data-testid="about-update-install-btn"
+            @click="triggerOfficeUpdateInstall()"
+          >
+            {{ t('updateReminder.updateNow') }}
+          </button>
+          <button
+            v-if="officeUpdateState.releaseUrl"
+            type="button"
+            class="about-update-btn"
+            data-testid="about-update-release-btn"
+            @click="openExternal(officeUpdateState.releaseUrl)"
+          >
+            <span>{{ t('aboutPage.releases') }}</span>
+            <ExternalLink :size="12" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+
+      <div v-else class="about-update-calm" data-testid="about-update-calm">
+        <span class="about-update-calm-label">{{ t('aboutPage.currentVersionLabel') }}</span>
+        <span class="about-item-version">v{{ desktopVersion }}</span>
+      </div>
+    </section>
+
     <section class="general-settings-group" aria-labelledby="about-components-title">
       <div class="general-settings-group-heading">
         <div>
           <h3 id="about-components-title">{{ t('aboutPage.components') }}</h3>
-          <p>{{ t('aboutPage.componentsHint') }}</p>
         </div>
-        <UiButton variant="ghost" size="sm" :disabled="gatewayState === 'checking'" @click="checkHealth">
-          <RefreshCw :size="13" :class="{ 'about-spin': gatewayState === 'checking' }" />{{ t('aboutPage.refresh') }}
+        <UiButton variant="ghost" size="icon" :disabled="gatewayState === 'checking'" :title="t('aboutPage.refresh')" :aria-label="t('aboutPage.refresh')" @click="checkHealth">
+          <RefreshCw :size="14" :class="{ 'about-spin': gatewayState === 'checking' }" />
         </UiButton>
       </div>
       <ul class="about-list" data-testid="about-health">
@@ -113,9 +162,8 @@ onMounted(checkHealth)
       <div class="general-settings-group-heading">
         <div>
           <h3 id="about-runtime-title">{{ t('aboutPage.environment') }}</h3>
-          <p>{{ t('aboutPage.environmentHint') }}</p>
         </div>
-        <UiButton variant="ghost" size="sm" @click="copyDiagnostics"><Copy :size="13" />{{ t('aboutPage.copyDiagnostics') }}</UiButton>
+        <UiButton variant="ghost" size="icon" :title="t('aboutPage.copyDiagnostics')" :aria-label="t('aboutPage.copyDiagnostics')" @click="copyDiagnostics"><Copy :size="14" /></UiButton>
       </div>
       <dl class="about-facts">
         <div><dt>{{ t('aboutPage.platform') }}</dt><dd>{{ runtime.platform || '—' }}</dd></div>
@@ -140,7 +188,6 @@ onMounted(checkHealth)
       <div class="general-settings-group-heading">
         <div>
           <h3 id="about-licenses-title">{{ t('aboutPage.licenses') }}</h3>
-          <p>{{ t('aboutPage.licensesHint') }}</p>
         </div>
         <BookOpen :size="15" class="about-heading-icon" aria-hidden="true" />
       </div>
@@ -179,6 +226,21 @@ onMounted(checkHealth)
 .about-link:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
 .about-link svg:last-child { color: var(--text-muted); }
 .about-heading-icon { color: var(--text-muted); flex-shrink: 0; }
+.about-version-pill { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border-muted); background: var(--surface-section); color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.about-update-calm { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding: 8px 0 2px; }
+.about-update-calm-label { font-size: 13px; color: var(--text-secondary); }
+.about-update-available { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; padding-top: 10px; border-top: 1px solid color-mix(in srgb, var(--text-primary) 7%, transparent); }
+.about-update-delta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.about-update-icon { color: var(--text-primary); flex-shrink: 0; }
+.about-update-delta-text { font-size: 13px; font-weight: 600; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.about-update-release-title { font-size: 12px; color: var(--text-secondary); }
+.about-update-highlights { margin: 0; padding: 0 0 0 18px; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--text-secondary); line-height: 1.5; }
+.about-update-actions { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; padding-top: 2px; }
+.about-update-btn { display: inline-flex; flex-direction: row; flex-wrap: nowrap; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border-default, var(--border-muted)); background: var(--surface-section); color: var(--text-primary); font: inherit; font-size: 12.5px; font-weight: 500; white-space: nowrap; cursor: pointer; }
+.about-update-btn:hover { background: var(--surface-hover); }
+.about-update-btn svg { flex-shrink: 0; }
+.about-update-btn--primary { border-color: transparent; background: var(--bg-primary-button, var(--accent-primary, #18181b)); color: var(--text-on-primary, #ffffff); }
+.about-update-btn--primary:hover { opacity: 0.92; background: var(--bg-primary-button, var(--accent-primary, #18181b)); }
 .about-note { margin: 10px 0 0; font-size: 12px; color: var(--text-muted); }
 .about-developer-row { display: flex; align-items: center; gap: 16px; justify-content: space-between; margin-top: 12px; }
 .about-developer-row > div { min-width: 0; }

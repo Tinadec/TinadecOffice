@@ -395,6 +395,7 @@ function kindLabel(kind: ContextSourceKind): string {
           class="overlap-icon-btn"
           :disabled="loading"
           :title="t('trajectoryEval.overlap.rescan')"
+          :aria-label="t('trajectoryEval.overlap.rescan')"
           data-testid="overlap-rescan-btn"
           @click="loadCoreOverlapAudit"
         >
@@ -415,22 +416,24 @@ function kindLabel(kind: ContextSourceKind): string {
         <div class="overlap-toolbar-actions">
           <button
             type="button"
-            class="overlap-ghost-btn"
+            class="overlap-icon-btn"
+            :title="t('trajectoryEval.overlap.pasteAgentsMd')"
+            :aria-label="t('trajectoryEval.overlap.pasteAgentsMd')"
             data-testid="overlap-paste-toggle"
             @click="customInstructionsOpen = !customInstructionsOpen"
           >
-            <FileSearch :size="12" aria-hidden="true" />
-            <span>{{ t('trajectoryEval.overlap.pasteAgentsMd') }}</span>
+            <FileSearch :size="13" aria-hidden="true" />
           </button>
           <button
             v-if="auditResult.pairs.length > 0"
             type="button"
-            class="overlap-ghost-btn"
+            class="overlap-icon-btn"
+            :title="t('trajectoryEval.actions.diagnoseInComposer')"
+            :aria-label="t('trajectoryEval.actions.diagnoseInComposer')"
             data-testid="overlap-diagnose-all-btn"
             @click="emit('diagnose-overlap', auditResult, auditResult.pairs[0])"
           >
-            <Sparkles :size="12" aria-hidden="true" />
-            <span>{{ t('trajectoryEval.actions.diagnoseInComposer') }}</span>
+            <Sparkles :size="13" aria-hidden="true" />
           </button>
         </div>
       </div>

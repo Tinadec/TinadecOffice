@@ -12,6 +12,7 @@ import {
   X,
 } from '@lucide/vue'
 import { UiButton, UiCheckbox, UiSwitch } from '@/components/ui'
+import InfoTip from '@/components/ui/InfoTip.vue'
 import {
   api,
   type CoordinatorPlannerSource,
@@ -291,14 +292,12 @@ async function handleApplyPlan() {
         <header class="coordinator-modal-header">
           <div class="coordinator-header-title">
             <Sparkles :size="15" />
-            <div>
-              <h2>{{ t('board.coordinator.modalTitle') }}</h2>
-              <p>{{ t('board.coordinator.modalSubtitle') }}</p>
-            </div>
+            <h2>{{ t('board.coordinator.modalTitle') }}</h2>
           </div>
           <button
             type="button"
             class="coordinator-close-btn ui-pressable"
+            :title="t('common.cancel')"
             :aria-label="t('common.cancel')"
             data-testid="coordinator-close-btn"
             @click="close"
@@ -361,9 +360,9 @@ async function handleApplyPlan() {
           </div>
 
           <div class="coordinator-auto-apply-row">
-            <div class="coordinator-auto-apply-copy">
+            <div class="coordinator-auto-apply-copy coordinator-inline-label">
               <span class="coordinator-label">{{ t('board.coordinator.autoApplyLabel') }}</span>
-              <span class="coordinator-hint">{{ t('board.coordinator.autoApplyHint') }}</span>
+              <InfoTip :text="t('board.coordinator.autoApplyHint')" />
             </div>
             <UiSwitch
               v-model="autoApply"
@@ -399,11 +398,12 @@ async function handleApplyPlan() {
               <button
                 type="button"
                 class="coordinator-ghost-chip ui-pressable"
+                :title="t('board.coordinator.backToGoal')"
+                :aria-label="t('board.coordinator.backToGoal')"
                 data-testid="coordinator-back-btn"
                 @click="step = 'goal'"
               >
-                <ArrowLeft :size="12" />
-                <span>{{ t('board.coordinator.backToGoal') }}</span>
+                <ArrowLeft :size="13" />
               </button>
               <span class="coordinator-source-pill" data-testid="coordinator-planner-source">
                 {{ t(`board.coordinator.source.${plannerSource}`) }}
@@ -416,11 +416,12 @@ async function handleApplyPlan() {
             <button
               type="button"
               class="coordinator-ghost-chip ui-pressable"
+              :title="t('board.coordinator.addDraft')"
+              :aria-label="t('board.coordinator.addDraft')"
               data-testid="coordinator-add-draft-btn"
               @click="addCustomDraft"
             >
-              <Plus :size="12" />
-              <span>{{ t('board.coordinator.addDraft') }}</span>
+              <Plus :size="13" />
             </button>
           </div>
 
@@ -730,6 +731,12 @@ async function handleApplyPlan() {
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+.coordinator-inline-label {
+  flex-direction: row;
+  align-items: center;
+  gap: 5px;
 }
 
 .coordinator-review-topbar {

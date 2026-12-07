@@ -775,11 +775,12 @@ function isSpanReplayFuture(span: AgentTimelineSpan): boolean {
           v-if="pinnedSpanId"
           type="button"
           class="agent-timeline__unpin-btn"
+          :title="t('agentTimeline.unpinHint')"
+          :aria-label="t('agentTimeline.unpinHint')"
           data-testid="timeline-unpin-btn"
           @click="unpinSpan"
         >
-          <Pin :size="11" />
-          <span>{{ t('agentTimeline.unpinHint') }}</span>
+          <Pin :size="12" aria-hidden="true" />
         </button>
       </header>
 
@@ -1101,9 +1102,6 @@ function isSpanReplayFuture(span: AgentTimelineSpan): boolean {
           <p v-if="activeDetailHandoffNote" class="agent-timeline__detail-note" data-testid="timeline-detail-handoff">
             {{ activeDetailHandoffNote }}
           </p>
-          <small class="agent-timeline__detail-hint">
-            {{ pinnedSpanId === activeDetailSpan.id ? t('agentTimeline.detail.pinnedActiveHint') : t('agentTimeline.detail.pinHint') }}
-          </small>
         </div>
       </aside>
     </template>

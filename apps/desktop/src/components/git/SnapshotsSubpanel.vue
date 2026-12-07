@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Camera, RotateCcw } from '@lucide/vue'
+import { Camera, Eye, EyeOff, FileDiff, RefreshCw, RotateCcw } from '@lucide/vue'
+import InfoTip from '@/components/ui/InfoTip.vue'
 import {
   api as baseApi,
   type SnapshotDto,
@@ -186,6 +187,7 @@ async function undoFile(change: WorkspaceFileChangeDto): Promise<void> {
       <div class="snapshot-subpanel__title">
         <Camera class="size-3.5" aria-hidden="true" />
         <span>{{ t('governance.snapshotsTitle') }}</span>
+        <InfoTip :text="t('governance.snapshotsHint')" />
       </div>
       <div class="snapshot-subpanel__controls">
         <UiSelectField
@@ -197,13 +199,18 @@ async function undoFile(change: WorkspaceFileChangeDto): Promise<void> {
           :options="projects.map((p) => ({ value: selectionKey(p), label: p.name }))"
           @change="selectProject"
         />
-        <button type="button" class="snapshot-btn" :disabled="loading || !selectedProjectId" @click="load">
-          {{ loading ? t('common.loading') : t('common.refresh') }}
+        <button
+          type="button"
+          class="snapshot-btn"
+          :title="loading ? t('common.loading') : t('common.refresh')"
+          :aria-label="loading ? t('common.loading') : t('common.refresh')"
+          :disabled="loading || !selectedProjectId"
+          @click="load"
+        >
+          <RefreshCw class="size-3.5" :class="{ 'animate-spin': loading }" aria-hidden="true" />
         </button>
       </div>
     </header>
-
-    <p class="snapshot-subpanel__hint">{{ t('governance.snapshotsHint') }}</p>
 
     <div v-if="loadError" class="snapshot-subpanel__error" data-testid="snapshot-error">{{ loadError }}</div>
 
@@ -250,10 +257,13 @@ async function undoFile(change: WorkspaceFileChangeDto): Promise<void> {
           <button
             type="button"
             class="snapshot-btn"
+            :title="reviewSnapshotId === s.id ? t('governance.hideFiles') : t('governance.reviewFiles')"
+            :aria-label="reviewSnapshotId === s.id ? t('governance.hideFiles') : t('governance.reviewFiles')"
             data-testid="snapshot-review-btn"
             @click="toggleReview(s)"
           >
-            {{ reviewSnapshotId === s.id ? t('governance.hideFiles') : t('governance.reviewFiles') }}
+            <EyeOff v-if="reviewSnapshotId === s.id" class="size-3.5" aria-hidden="true" />
+            <Eye v-else class="size-3.5" aria-hidden="true" />
           </button>
         </div>
 
@@ -266,19 +276,27 @@ async function undoFile(change: WorkspaceFileChangeDto): Promise<void> {
             <li v-for="change in reviewedChanges" :key="change.path" class="snapshot-review__row" data-testid="snapshot-review-row">
               <span class="snapshot-card__badge" :data-status="change.status">{{ t(`governance.fileChange.${change.status}`, change.status) }}</span>
               <code class="font-mono text-xs snapshot-review__path">{{ change.path }}</code>
-              <button type="button" class="snapshot-btn" data-testid="snapshot-diff-btn" @click="toggleDiff(change)">
-                {{ t('governance.compare') }}
+              <button
+                type="button"
+                class="snapshot-btn"
+                :title="t('governance.compare')"
+                :aria-label="t('governance.compare')"
+                data-testid="snapshot-diff-btn"
+                @click="toggleDiff(change)"
+              >
+                <FileDiff class="size-3.5" aria-hidden="true" />
               </button>
               <button
                 v-if="change.restorable"
                 type="button"
                 class="snapshot-btn"
+                :title="undoingPath === change.path ? t('common.working') : t('governance.undoFile')"
+                :aria-label="undoingPath === change.path ? t('common.working') : t('governance.undoFile')"
                 :disabled="undoingPath === change.path"
                 data-testid="snapshot-undo-btn"
                 @click="undoFile(change)"
               >
                 <RotateCcw class="size-3.5" aria-hidden="true" />
-                {{ undoingPath === change.path ? t('common.working') : t('governance.undoFile') }}
               </button>
               <span v-else class="snapshot-review__irreversible" data-testid="snapshot-not-restorable">
                 {{ t('governance.fileNotCaptured') }}

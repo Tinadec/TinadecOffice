@@ -1844,6 +1844,7 @@ onBeforeUnmount(() => {
 
 .companion-popover-section {
   display: flex;
+  flex-shrink: 0;
   flex-direction: column;
   gap: 2px;
 }
@@ -1860,6 +1861,7 @@ onBeforeUnmount(() => {
 .companion-menu-item {
   width: 100%;
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 8px;
   padding: 6px 8px;

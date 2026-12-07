@@ -23,7 +23,9 @@ public sealed record CompanionCreateRequest(
     string? ModelPurpose = null,
     string? Model = null,
     string? Role = null,
-    CompanionAutonomyRequest? Autonomy = null);
+    CompanionAutonomyRequest? Autonomy = null,
+    string? RecruitmentMode = null,
+    IReadOnlyList<string>? ToolScope = null);
 
 public sealed record CompanionPatchRequest(
     string? Name = null,
@@ -33,7 +35,27 @@ public sealed record CompanionPatchRequest(
     string? ModelPurpose = null,
     string? Model = null,
     string? Role = null,
-    CompanionAutonomyRequest? Autonomy = null);
+    CompanionAutonomyRequest? Autonomy = null,
+    string? RecruitmentMode = null,
+    IReadOnlyList<string>? ToolScope = null);
+
+public sealed record CompanionRecruitmentDecisionRequest(
+    int? ExpectedRevision = null,
+    int? Revision = null);
+
+public sealed record CompanionRecruitmentUndoRequest(
+    bool? ArchiveCompanion = null,
+    int? ExpectedRevision = null,
+    int? Revision = null);
+
+public sealed record CompanionRecruitmentDraftSpecDto(
+    string Name,
+    string? RoleSummary = null,
+    string? SystemPrompt = null,
+    string? Avatar = null,
+    string? Model = null,
+    string? ModelPurpose = null,
+    IReadOnlyList<string>? ToolScope = null);
 
 public sealed record CompanionMemoryCreateRequest(
     string? Content = null,
@@ -194,6 +216,9 @@ internal static class CompanionContracts
         avatar = row.AvatarKey,
         status = row.Status,
         role = NormalizeRole(row.Role),
+        recruitment_mode = NormalizeRecruitmentMode(row.RecruitmentMode),
+        tool_scope = ParseToolScope(row.ToolScopeJson),
+        recruited_by_companion_id = row.RecruitedByCompanionId,
         model_purpose = row.ModelPurpose,
         model_provider_id = row.ModelProviderId,
         model = row.ModelName,
@@ -217,6 +242,9 @@ internal static class CompanionContracts
         avatar = row.AvatarKey,
         status = row.Status,
         role = NormalizeRole(row.Role),
+        recruitment_mode = NormalizeRecruitmentMode(row.RecruitmentMode),
+        tool_scope = ParseToolScope(row.ToolScopeJson),
+        recruited_by_companion_id = row.RecruitedByCompanionId,
         model_purpose = row.ModelPurpose,
         model_provider_id = row.ModelProviderId,
         model = row.ModelName,
@@ -254,6 +282,44 @@ internal static class CompanionContracts
         string.Equals(role, "session_partner", StringComparison.OrdinalIgnoreCase)
             ? "session_partner"
             : "autonomous";
+
+    internal static string NormalizeRecruitmentMode(string? mode) =>
+        mode?.Trim().ToLowerInvariant() switch
+        {
+            "require_approval" => "require_approval",
+            "disabled" => "disabled",
+            _ => "auto_notify"
+        };
+
+    internal static IReadOnlyList<string>? ParseToolScope(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try
+        {
+            var items = JsonSerializer.Deserialize<string[]>(json);
+            if (items is null || items.Length == 0) return null;
+            return items
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Select(x => x.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    internal static string? SerializeToolScope(IReadOnlyList<string>? scope)
+    {
+        if (scope is null) return null;
+        var cleaned = scope
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Select(x => x.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        return cleaned.Length == 0 ? null : JsonSerializer.Serialize(cleaned);
+    }
 
     internal static object ToJson(CompanionMemoryRecord row) => new
     {
@@ -407,7 +473,8 @@ internal static class CompanionContracts
         string authorName,
         IReadOnlyList<Guid> addressedTo,
         CompanionTopicSummary? topicSummary = null,
-        string? sourceTopicTitle = null) => new
+        string? sourceTopicTitle = null,
+        IReadOnlyList<object>? recruitmentEvents = null) => new
     {
         id = row.Id,
         conversation_id = row.ConversationId,
@@ -429,7 +496,8 @@ internal static class CompanionContracts
         source_topic_title = sourceTopicTitle,
         source_topic_message_id = row.SourceTopicMessageId,
         also_sent_to_main = row.MirroredParentMessageId is not null,
-        mirrored_parent_message_id = row.MirroredParentMessageId
+        mirrored_parent_message_id = row.MirroredParentMessageId,
+        recruitment_events = recruitmentEvents ?? Array.Empty<object>()
     };
 
     internal static object RunJson(CompanionRunRecord row) => new
@@ -479,6 +547,30 @@ internal static class CompanionContracts
         rationale = row.Rationale,
         status = row.Status,
         created_companion_id = row.CreatedCompanionId,
+        revision = row.Revision,
+        created_at = row.CreatedAt,
+        updated_at = row.UpdatedAt,
+        decided_at = row.DecidedAt
+    };
+
+    public static object RecruitmentEventJson(CompanionRecruitmentEventRecord row) => new
+    {
+        id = row.Id,
+        kind = row.Kind,
+        status = row.Status,
+        actor_companion_id = row.ActorCompanionId,
+        actor_name = row.ActorName,
+        target_companion_id = row.TargetCompanionId,
+        target_name = row.TargetName,
+        target_avatar = row.TargetAvatar,
+        role_summary = row.RoleSummary,
+        rationale = row.Rationale,
+        conversation_id = row.ConversationId,
+        topic_id = row.TopicId,
+        message_id = row.MessageId,
+        run_id = row.RunId,
+        draft_spec = ParseJson(row.DraftSpecJson),
+        can_undo = row.Status is "applied" or "approved",
         revision = row.Revision,
         created_at = row.CreatedAt,
         updated_at = row.UpdatedAt,

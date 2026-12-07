@@ -162,7 +162,6 @@ const costDistribution = computed(() => {
           <Route :size="15" />
           <strong>{{ t('settings.defaultChatModel') }}</strong>
         </div>
-        <p class="quiet">{{ t('settings.centerRoutesHint') }}</p>
       </div>
       <div class="routing-default-control">
         <UiSelectField
@@ -184,7 +183,6 @@ const costDistribution = computed(() => {
     <div class="center-resource-heading">
       <div>
         <h3>{{ t('settings.centerRoutes') }}</h3>
-        <p>{{ t('settings.centerRoutesHint') }}</p>
       </div>
       <UiBadge variant="outline">{{ routes.length }}</UiBadge>
     </div>
@@ -217,7 +215,6 @@ const costDistribution = computed(() => {
     <div v-if="routeEditorPurpose" class="route-candidate-editor">
       <div class="route-candidate-head">
         <strong>{{ routeEditorPurpose }}</strong>
-        <span>{{ t('settings.routeEditorHint') }}</span>
       </div>
       <div
         v-for="(candidate, index) in routeEditorCandidates"
@@ -239,6 +236,7 @@ const costDistribution = computed(() => {
           size="icon"
           :disabled="routeEditorBusy || index === 0"
           :title="t('settings.routeCandidateUp')"
+          :aria-label="t('settings.routeCandidateUp')"
           @click="moveRouteCandidate(index, -1)"
         >
           <ChevronRight :size="14" class="rotate-[-90deg]" />
@@ -248,6 +246,7 @@ const costDistribution = computed(() => {
           size="icon"
           :disabled="routeEditorBusy || index === routeEditorCandidates.length - 1"
           :title="t('settings.routeCandidateDown')"
+          :aria-label="t('settings.routeCandidateDown')"
           @click="moveRouteCandidate(index, 1)"
         >
           <ChevronRight :size="14" class="rotate-90" />
@@ -257,6 +256,7 @@ const costDistribution = computed(() => {
           size="icon"
           :disabled="routeEditorBusy"
           :title="t('settings.delete')"
+          :aria-label="t('settings.delete')"
           @click="removeRouteCandidate(index)"
         >
           <Trash2 :size="14" />

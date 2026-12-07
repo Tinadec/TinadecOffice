@@ -761,9 +761,9 @@ defineExpose({ keydown, activate, page, selectPage })
     <section v-if="open" ref="panelRef" class="composer-command-panel" data-testid="composer-commands" role="dialog" :aria-label="title" :aria-busy="settingsSaving || loading" :style="[position, panelStyle]" v-bind="panelDataAttrs" @keydown="keydown">
       <div ref="contentRef" class="command-panel-content" :data-page="page">
       <header class="command-panel-header">
-        <button v-if="page !== 'root'" class="command-panel-icon command-panel-back ui-pressable" :aria-label="backLabel" :title="t('commandPanel.backHint')" @click="back"><ArrowLeft :size="16" /><span>{{ backLabel }}</span></button>
+        <button v-if="page !== 'root'" class="command-panel-icon command-panel-back ui-pressable" :aria-label="backLabel" :title="backLabel" @click="back"><ArrowLeft :size="16" /></button>
         <strong>{{ title }}</strong>
-        <button class="command-panel-icon command-panel-close ui-pressable" :aria-label="t('commandPanel.close')" @click="emit('close')"><X :size="15" /></button>
+        <button class="command-panel-icon command-panel-close ui-pressable" :title="t('commandPanel.close')" :aria-label="t('commandPanel.close')" @click="emit('close')"><X :size="15" /></button>
       </header>
       <label v-if="page !== 'context-strategy'" class="command-panel-search">
         <Search :size="15" aria-hidden="true" />
@@ -813,7 +813,6 @@ defineExpose({ keydown, activate, page, selectPage })
           <button type="button" class="command-panel-retry ui-pressable" data-testid="command-panel-retry" @click="retryCatalogs">{{ t('commandPanel.retry') }}</button>
         </div>
         <button v-if="page === 'root' && slashQuery && !rows.length" class="command-panel-row" data-testid="command-panel-send-as-text" @click="emit('send-as-text')"><FileText :size="16" class="command-panel-row-icon" aria-hidden="true" />{{ t('commandPanel.sendAsText') }}</button>
-        <p v-if="page === 'workflow'" class="command-panel-note">{{ t('commandPanel.workflowRequirement') }}</p>
       </div>
       <!-- The slider's own keys (arrows, Home/End) stay with it instead of moving the row highlight. -->
       <div v-if="showReasoning" class="command-panel-reasoning" data-testid="command-panel-reasoning" @keydown="stopSliderKeys">
@@ -840,7 +839,7 @@ defineExpose({ keydown, activate, page, selectPage })
         </button>
       </div>
       </div>
-      <footer class="command-panel-footer" role="status">{{ settingsSaving ? t('commandPanel.saving') : t(page === 'model' || page === 'model-agents' || page === 'model-agent' ? 'commandPanel.modelFooter' : 'commandPanel.nextTask') }}</footer>
+      <footer v-if="settingsSaving" class="command-panel-footer" role="status">{{ t('commandPanel.saving') }}</footer>
     </section>
   </Teleport>
 </template>
@@ -864,13 +863,13 @@ defineExpose({ keydown, activate, page, selectPage })
 .command-panel-context-strategy { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6px 12px 12px; }
 .command-panel-reasoning { flex-shrink: 0; margin: 0 12px 8px; padding: 10px 12px 12px; border-radius: 10px; background: var(--surface-input); }
 .command-panel-list { overflow-y: auto; overscroll-behavior: contain; min-height: 0; padding: 0 6px 6px; }
-.command-panel-group-title { padding: 6px 10px 3px; font-size: 11px; font-weight: 600; color: var(--text-muted); line-height: 1.4; }
+.command-panel-group-title { flex-shrink: 0; padding: 6px 10px 3px; font-size: 11px; font-weight: 600; color: var(--text-muted); line-height: 1.4; }
 .command-panel-group-title.is-secondary { margin-top: 4px; }
 .command-panel-permission-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-shrink: 0; margin: 0 12px 8px; padding: 6px 10px; border-radius: 8px; background: var(--surface-input); font-size: 11px; color: var(--text-secondary); }
 .command-panel-permission-summary { min-width: 0; line-height: 1.4; }
 .command-panel-manage-rules { flex-shrink: 0; border: 0; background: transparent; color: var(--text-primary); font: inherit; font-size: 11px; font-weight: 500; padding: 2px 6px; border-radius: 5px; cursor: pointer; }
 .command-panel-manage-rules:hover { background: var(--surface-hover); }
-.command-panel-row { width: 100%; display: flex; align-items: center; gap: 8px; text-align: left; padding: 6px 10px; min-height: 36px; background: transparent; border: 0; border-radius: 9px; color: inherit; font: inherit; cursor: pointer; transition: background-color var(--duration-tap, 120ms) var(--ease-snappy, cubic-bezier(0.2, 0, 0, 1)); }
+.command-panel-row { flex-shrink: 0; width: 100%; display: flex; align-items: center; gap: 8px; text-align: left; padding: 6px 10px; min-height: 36px; background: transparent; border: 0; border-radius: 9px; color: inherit; font: inherit; cursor: pointer; transition: background-color var(--duration-tap, 120ms) var(--ease-snappy, cubic-bezier(0.2, 0, 0, 1)); }
 .command-panel-row.is-highlighted:not(:disabled), .command-panel-row:hover:not(:disabled) { background: var(--surface-hover); }
 .command-panel-row:disabled { opacity: .5; cursor: not-allowed; }
 .command-panel-row:focus-visible, .command-panel-icon:focus-visible { outline: 2px solid var(--text-muted); outline-offset: -2px; }

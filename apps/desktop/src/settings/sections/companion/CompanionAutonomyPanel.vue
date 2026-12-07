@@ -105,7 +105,6 @@ async function tick() {
 <template>
   <div class="companion-panel" role="tabpanel" data-testid="companion-autonomy-panel">
     <h4>{{ t('settings.companions.autonomy.title') }}</h4>
-    <p class="companion-hint">{{ t('settings.companions.autonomy.hint') }}</p>
 
     <div class="companion-switch-row">
       <strong>{{ t('settings.companions.autonomy.enabled') }}</strong>
@@ -114,7 +113,6 @@ async function tick() {
     <div class="companion-switch-row">
       <div class="companion-switch-copy">
         <strong>{{ t('settings.companions.autonomy.paused') }}</strong>
-        <p class="companion-hint">{{ t('settings.companions.autonomy.pausedHint') }}</p>
       </div>
       <UiSwitch v-model="paused" data-testid="companion-autonomy-paused" />
     </div>
@@ -130,7 +128,6 @@ async function tick() {
         :min="MIN_INTERVAL"
         :max="MAX_INTERVAL"
       />
-      <p class="companion-hint">{{ t('settings.companions.autonomy.intervalHint') }}</p>
     </div>
     <div class="companion-field">
       <label for="companion-autonomy-budget">{{ t('settings.companions.autonomy.budget') }}</label>
@@ -143,16 +140,14 @@ async function tick() {
         :min="MIN_BUDGET"
         :max="MAX_BUDGET"
       />
-      <p class="companion-hint">{{ t('settings.companions.autonomy.budgetHint') }}</p>
     </div>
 
     <div class="companion-inline companion-inline-end">
       <UiButton size="sm" data-testid="companion-autonomy-save" :disabled="saving" @click="save">
         {{ t('settings.companions.autonomy.save') }}
       </UiButton>
-      <UiButton variant="outline" size="sm" data-testid="companion-autonomy-tick" :disabled="ticking" @click="tick">
+      <UiButton variant="ghost" size="icon" data-testid="companion-autonomy-tick" :disabled="ticking" :title="ticking ? t('settings.companions.autonomy.ticking') : t('settings.companions.autonomy.tick')" :aria-label="ticking ? t('settings.companions.autonomy.ticking') : t('settings.companions.autonomy.tick')" @click="tick">
         <Play :size="14" />
-        <span>{{ ticking ? t('settings.companions.autonomy.ticking') : t('settings.companions.autonomy.tick') }}</span>
       </UiButton>
     </div>
 

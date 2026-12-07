@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Activity, CalendarClock, Globe, Hand, PlugZap, Plus, RefreshCw, Sparkles, Zap } from '@lucide/vue'
+import { Activity, CalendarClock, Globe, Hand, PlugZap, Plus, RefreshCw, Settings, Sparkles, Zap } from '@lucide/vue'
 import { UiButton } from '@/components/ui'
 import CompanionStage from '@/components/pets/CompanionStage.vue'
 import PreviewBrowserPanel from '@/components/PreviewBrowserPanel.vue'
@@ -27,7 +27,6 @@ import {
   activity,
   connections,
   liveWorkSessions,
-  maxBotHopDepth,
   refreshCompanionCenter,
   refreshWorkSessions,
   settings,
@@ -352,11 +351,11 @@ const timeline = computed(() =>
         class="dock-tab"
         :class="{ active: activeTab === 'planning' }"
         :title="t('companionCenter.dock.tabPlanning')"
+        :aria-label="t('companionCenter.dock.tabPlanning')"
         data-testid="dock-tab-planning"
         @click="activeTab = 'planning'"
       >
-        <CalendarClock :size="14" aria-hidden="true" />
-        <span>{{ t('companionCenter.dock.tabPlanning') }}</span>
+        <CalendarClock :size="15" aria-hidden="true" />
       </button>
       <button
         type="button"
@@ -365,11 +364,11 @@ const timeline = computed(() =>
         class="dock-tab"
         :class="{ active: activeTab === 'stage' }"
         :title="t('companionCenter.dock.tabStage')"
+        :aria-label="t('companionCenter.dock.tabStage')"
         data-testid="dock-tab-stage"
         @click="activeTab = 'stage'"
       >
-        <Sparkles :size="14" aria-hidden="true" />
-        <span>{{ t('companionCenter.dock.tabStage') }}</span>
+        <Sparkles :size="15" aria-hidden="true" />
       </button>
       <button
         type="button"
@@ -378,11 +377,11 @@ const timeline = computed(() =>
         class="dock-tab"
         :class="{ active: activeTab === 'browser' }"
         :title="t('companionCenter.dock.tabBrowser')"
+        :aria-label="t('companionCenter.dock.tabBrowser')"
         data-testid="dock-tab-browser"
         @click="activeTab = 'browser'"
       >
-        <Globe :size="14" aria-hidden="true" />
-        <span>{{ t('companionCenter.dock.tabBrowser') }}</span>
+        <Globe :size="15" aria-hidden="true" />
       </button>
       <button
         type="button"
@@ -391,11 +390,11 @@ const timeline = computed(() =>
         class="dock-tab"
         :class="{ active: activeTab === 'devices' }"
         :title="t('companionCenter.dock.tabDevices')"
+        :aria-label="t('companionCenter.dock.tabDevices')"
         data-testid="dock-tab-devices"
         @click="activeTab = 'devices'"
       >
-        <PlugZap :size="14" aria-hidden="true" />
-        <span>{{ t('companionCenter.dock.tabDevices') }}</span>
+        <PlugZap :size="15" aria-hidden="true" />
       </button>
       <button
         type="button"
@@ -404,11 +403,11 @@ const timeline = computed(() =>
         class="dock-tab"
         :class="{ active: activeTab === 'supervision' }"
         :title="t('companionCenter.dock.tabSupervision')"
+        :aria-label="t('companionCenter.dock.tabSupervision')"
         data-testid="dock-tab-supervision"
         @click="activeTab = 'supervision'"
       >
-        <Activity :size="14" aria-hidden="true" />
-        <span>{{ t('companionCenter.dock.tabSupervision') }}</span>
+        <Activity :size="15" aria-hidden="true" />
       </button>
     </nav>
 
@@ -457,11 +456,13 @@ const timeline = computed(() =>
           <strong>{{ t('companionCenter.dock.tabDevices') }}</strong>
           <UiButton
             v-if="companion"
-            size="sm"
-            variant="outline"
+            size="icon"
+            variant="ghost"
+            :title="t('companionCenter.editBot')"
+            :aria-label="t('companionCenter.editBot')"
             @click="emit('edit-companion', companion.id, 'connections')"
           >
-            {{ t('companionCenter.editBot') }}
+            <Settings :size="14" aria-hidden="true" />
           </UiButton>
         </div>
 
@@ -567,13 +568,14 @@ const timeline = computed(() =>
             </div>
             <button
               type="button"
-              class="dock-mini-btn"
+              class="dock-mini-btn dock-mini-btn--icon"
               :disabled="loadingWorkSessions"
+              :title="t('companionCenter.dock.workSessionsRefresh')"
+              :aria-label="t('companionCenter.dock.workSessionsRefresh')"
               data-testid="dock-work-sessions-refresh"
               @click="reloadWorkSessions"
             >
-              <RefreshCw :size="11" :class="{ 'dock-spin': loadingWorkSessions }" aria-hidden="true" />
-              <span>{{ t('companionCenter.dock.workSessionsRefresh') }}</span>
+              <RefreshCw :size="12" :class="{ 'dock-spin': loadingWorkSessions }" aria-hidden="true" />
             </button>
           </div>
 
@@ -599,21 +601,19 @@ const timeline = computed(() =>
           <strong>{{ t('companionCenter.dock.liveActivities') }}</strong>
           <UiButton
             v-if="companion"
-            size="sm"
-            variant="outline"
+            size="icon"
+            variant="ghost"
             :disabled="tickBusy"
+            :title="t('companionCenter.dock.autonomyTickNow')"
+            :aria-label="t('companionCenter.dock.autonomyTickNow')"
             data-testid="autonomy-tick-btn"
             @click="runAutonomyTick"
           >
-            <Zap :size="13" aria-hidden="true" />
-            <span>{{ t('companionCenter.dock.autonomyTickNow') }}</span>
+            <Zap :size="14" aria-hidden="true" />
           </UiButton>
         </div>
         <div v-if="settings?.autonomy_paused" class="dock-banner">
           {{ t('companionCenter.dock.autonomyPausedGlobal') }}
-        </div>
-        <div class="dock-meta-strip">
-          <span>{{ t('companionCenter.hopLimitNote', { limit: maxBotHopDepth }) }}</span>
         </div>
         <ul v-if="timeline.length" class="dock-list">
           <li v-for="row in timeline" :key="row.id" class="dock-row">
@@ -637,12 +637,12 @@ const timeline = computed(() =>
   box-shadow: var(--shadow-card-subtle, var(--shadow-panel)); overflow: hidden;
 }
 .dock-tabs {
-  display: flex; flex-wrap: wrap; gap: 4px; padding: 10px 10px 8px;
+  display: flex; flex-wrap: nowrap; gap: 4px; padding: 8px 10px;
   border-bottom: 1px solid var(--border-muted);
 }
 .dock-tab {
   display: inline-flex; align-items: center; justify-content: center; gap: 5px;
-  height: 28px; padding: 0 8px; flex-shrink: 0; white-space: nowrap;
+  flex: 1; height: 28px; padding: 0 6px; min-width: 0; white-space: nowrap;
   border: 1px solid transparent; border-radius: var(--radius-control, 6px); background: transparent;
   color: var(--text-muted); font-size: 12px; cursor: pointer;
   transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
@@ -737,6 +737,9 @@ const timeline = computed(() =>
   color: var(--text-secondary); font-size: 11px; font-weight: 500;
   white-space: nowrap; flex-shrink: 0; cursor: pointer;
   transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+.dock-mini-btn--icon {
+  width: 26px; padding: 0;
 }
 .dock-mini-btn:hover:not(:disabled) {
   background: var(--surface-hover, var(--surface-raised));

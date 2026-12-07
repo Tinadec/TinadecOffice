@@ -146,7 +146,6 @@ async function deleteMemory(memory: CompanionMemory) {
 <template>
   <div class="companion-panel" role="tabpanel" data-testid="companion-memory-panel">
     <h4>{{ t('settings.companions.memory.title') }}</h4>
-    <p class="companion-hint">{{ t('settings.companions.memory.hint') }}</p>
 
     <div class="companion-inline">
       <input
@@ -158,9 +157,8 @@ async function deleteMemory(memory: CompanionMemory) {
         :placeholder="t('settings.companions.memory.search')"
         @keydown.enter.prevent="search"
       />
-      <UiButton variant="outline" size="sm" data-testid="companion-memory-search-submit" :disabled="loading" @click="search">
+      <UiButton variant="ghost" size="icon" data-testid="companion-memory-search-submit" :disabled="loading" :title="t('settings.companions.memory.searchAction')" :aria-label="t('settings.companions.memory.searchAction')" @click="search">
         <Search :size="14" />
-        <span>{{ t('settings.companions.memory.searchAction') }}</span>
       </UiButton>
       <UiButton v-if="query" variant="ghost" size="sm" :disabled="loading" @click="clearSearch">
         {{ t('settings.companions.memory.clearSearch') }}
@@ -210,9 +208,8 @@ async function deleteMemory(memory: CompanionMemory) {
             <UiButton variant="outline" size="sm" :disabled="busy" :data-testid="`companion-memory-edit-${memory.id}`" @click="beginEdit(memory)">
               {{ t('settings.companions.memory.edit') }}
             </UiButton>
-            <UiButton variant="ghost" size="sm" :disabled="busy" :data-testid="`companion-memory-delete-${memory.id}`" @click="deleteMemory(memory)">
+            <UiButton variant="ghost" size="icon" :disabled="busy" :title="t('settings.companions.memory.delete')" :aria-label="t('settings.companions.memory.delete')" :data-testid="`companion-memory-delete-${memory.id}`" @click="deleteMemory(memory)">
               <Trash2 :size="14" />
-              <span>{{ t('settings.companions.memory.delete') }}</span>
             </UiButton>
           </div>
         </template>

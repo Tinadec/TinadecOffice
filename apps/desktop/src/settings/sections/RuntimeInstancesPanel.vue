@@ -244,7 +244,6 @@ defineExpose({ loadRuntimeInstances })
     <div class="center-resource-heading">
       <div>
         <h3>{{ t('settings.runtimeInstances') }}</h3>
-        <p>{{ t('settings.runtimePanelHint') }}</p>
       </div>
       <div class="ac-runtime-heading-actions">
         <UiBadge variant="outline">{{ runtimeInstances.length }}</UiBadge>
@@ -258,9 +257,8 @@ defineExpose({ loadRuntimeInstances })
         >
           {{ t('settings.autoRefresh') }}
         </button>
-        <UiButton size="xs" variant="outline" :disabled="runtimeLoading || !canAccessBackend" @click="void loadRuntimeInstances()">
-          <RefreshCw :size="12" />
-          <span>{{ t('settings.refresh') }}</span>
+        <UiButton size="icon" variant="ghost" :disabled="runtimeLoading || !canAccessBackend" :title="t('settings.refresh')" :aria-label="t('settings.refresh')" @click="void loadRuntimeInstances()">
+          <RefreshCw :size="13" />
         </UiButton>
       </div>
     </div>
@@ -273,7 +271,6 @@ defineExpose({ loadRuntimeInstances })
         <strong>{{ t('settings.runtimeCeilings.title') }}</strong>
         <UiBadge v-if="runtimePolicy" variant="outline">{{ t('settings.runtimeCeilings.revision', { revision: runtimePolicy.revision }) }}</UiBadge>
       </div>
-      <p class="ac-policy-hint">{{ t('settings.runtimeCeilings.hint') }}</p>
       <p v-if="runtimePolicyFailed" class="ac-policy-empty">{{ t('settings.runtimeCeilings.unavailable') }}</p>
       <p v-else-if="runtimePolicyLoaded && runtimePolicyRows.length === 0" class="ac-policy-empty">{{ t('settings.runtimeCeilings.unavailable') }}</p>
       <div v-else class="ac-policy-grid">
@@ -382,7 +379,6 @@ defineExpose({ loadRuntimeInstances })
     <UiSheet :open="showReassignSheet" side="right" @update:open="showReassignSheet = $event">
       <div class="ac-sheet-body">
         <h3>{{ t('settings.reassignTitle') }}</h3>
-        <p class="quiet">{{ t('settings.reassignHint') }}</p>
         <div><UiLabel>{{ t('settings.sessionIdLabel') }}</UiLabel><UiInput v-model="reassignForm.session_id" placeholder="session_id" /></div>
         <div><UiLabel>{{ t('settings.interactionIdLabel') }}</UiLabel><UiInput v-model="reassignForm.interaction_id" placeholder="interaction_id" /></div>
         <div><UiLabel>{{ t('settings.targetRunIdLabel') }}</UiLabel><UiInput v-model="reassignForm.target_run_id" placeholder="target_run_id" /></div>

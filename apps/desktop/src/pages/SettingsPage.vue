@@ -683,7 +683,7 @@ import '../settings/settings.css'
           aria-hidden="true"
         />
         <div class="settings-nav-header">
-          <UiButton variant="ghost" size="icon" :title="t('settings.back')" @click="router.push('/')">
+          <UiButton variant="ghost" size="icon" :title="t('settings.back')" :aria-label="t('settings.back')" @click="router.push('/')">
             <ArrowLeft :size="16" />
           </UiButton>
           <span>{{ t('settings.title') }}</span>

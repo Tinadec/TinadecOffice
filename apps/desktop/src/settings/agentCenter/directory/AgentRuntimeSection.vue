@@ -316,7 +316,6 @@ function agentInvocationLine(invocation: {
       >
         <Workflow :size="16" />
         <strong>{{ t('settings.runtimeInherit') }}</strong>
-        <span>{{ t('settings.runtimeInheritHint') }}</span>
       </button>
       <button
         type="button"
@@ -326,7 +325,6 @@ function agentInvocationLine(invocation: {
       >
         <Route :size="16" />
         <strong>{{ t('settings.runtimeRoute') }}</strong>
-        <span>{{ t('settings.runtimeRouteHint') }}</span>
       </button>
       <button
         type="button"
@@ -336,7 +334,6 @@ function agentInvocationLine(invocation: {
       >
         <Cpu :size="16" />
         <strong>{{ t('settings.runtimeFixedModel') }}</strong>
-        <span>{{ t('settings.runtimeFixedModelHint') }}</span>
       </button>
     </div>
 
@@ -460,13 +457,6 @@ function agentInvocationLine(invocation: {
       </p>
     </div>
 
-    <div class="runtime-binding-readonly">
-      <Info :size="16" />
-      <div>
-        <strong>{{ t('settings.agentStrategyVersioned') }}</strong>
-        <span>{{ t('settings.agentStrategyVersionedHint') }}</span>
-      </div>
-    </div>
     <div class="modal-actions compact">
       <UiButton :disabled="runtimeBusy || !strategySaveable" size="sm" @click="emit('save')">
         <Save :size="14" />

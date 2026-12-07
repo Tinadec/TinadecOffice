@@ -308,27 +308,27 @@ async function handleUnblockAndResume(task: ProjectBoardTaskDto) {
           type="button"
           class="autopilot-quick-btn ui-pressable"
           :disabled="updating"
+          :title="isEnabled ? t('board.autopilot.instantPause') : t('board.autopilot.startAutopilot')"
+          :aria-label="isEnabled ? t('board.autopilot.instantPause') : t('board.autopilot.startAutopilot')"
           data-testid="autopilot-instant-toggle-btn"
           @click="handleToggleEnabled(!isEnabled)"
         >
           <Pause v-if="isEnabled" :size="12" />
           <Play v-else :size="12" />
-          <span>
-            {{ isEnabled ? t('board.autopilot.instantPause') : t('board.autopilot.startAutopilot') }}
-          </span>
         </button>
 
         <UiButton
           v-if="activeTaskCount > 0"
           type="button"
           variant="outline"
-          size="sm"
+          size="icon"
           :disabled="updating"
+          :title="t('board.autopilot.pauseAndCancelActive')"
+          :aria-label="t('board.autopilot.pauseAndCancelActive')"
           data-testid="autopilot-pause-cancel-btn"
           @click="handlePauseAndCancelActive"
         >
           <Square :size="11" />
-          <span>{{ t('board.autopilot.pauseAndCancelActive') }}</span>
         </UiButton>
       </div>
     </div>
@@ -348,7 +348,6 @@ async function handleUnblockAndResume(task: ProjectBoardTaskDto) {
             <span>{{ t('board.blocked') }}</span>
           </span>
           <strong>{{ t('board.autopilot.blockedBannerTitle', { count: blockedCount }) }}</strong>
-          <span class="autopilot-blocked-sub">{{ t('board.autopilot.blockedBannerHint') }}</span>
         </div>
       </div>
 
@@ -371,11 +370,12 @@ async function handleUnblockAndResume(task: ProjectBoardTaskDto) {
             <button
               type="button"
               class="autopilot-row-btn ui-pressable"
+              :title="t('board.autopilot.openInDrawer')"
+              :aria-label="t('board.autopilot.openInDrawer')"
               :data-testid="`autopilot-blocked-open-${bTask.task_id}`"
               @click="emit('open-task', bTask)"
             >
               <ExternalLink :size="11" />
-              <span>{{ t('board.autopilot.openInDrawer') }}</span>
             </button>
             <button
               type="button"

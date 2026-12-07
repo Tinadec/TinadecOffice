@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   GitBranch as GitBranchIcon,
   GitCommit,
+  GitCompare,
   GitMerge,
   GitPullRequest,
   Loader2,
@@ -14,6 +15,7 @@ import {
   ShieldX,
   Star,
   Trash2,
+  X,
 } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -176,30 +178,43 @@ defineExpose({ refresh: refreshBranches })
 
 <template>
   <div class="git-branch-view">
-    <!-- Sub-tabs -->
-    <div class="git-branch-subtabs">
+    <!-- Sub-tabs (icon-only + tooltip for narrow Git dock) -->
+    <div class="git-branch-subtabs" role="tablist">
       <button
+        type="button"
+        role="tab"
         class="git-branch-subtab"
         :class="{ active: activeSubview === 'branches' }"
+        :aria-selected="activeSubview === 'branches'"
+        :title="t('context.gitBranches')"
+        :aria-label="t('context.gitBranches')"
         @click="activeSubview = 'branches'"
       >
-        <GitBranchIcon :size="13" />
-        <span>{{ t('context.gitBranches') }}</span>
+        <GitBranchIcon :size="14" />
       </button>
       <button
+        type="button"
+        role="tab"
         class="git-branch-subtab"
         :class="{ active: activeSubview === 'worktrees' }"
+        :aria-selected="activeSubview === 'worktrees'"
+        :title="t('context.gitTabWorktrees')"
+        :aria-label="t('context.gitTabWorktrees')"
         @click="activeSubview = 'worktrees'"
       >
-        <GitPullRequest :size="13" />
-        <span>{{ t('context.gitTabWorktrees') }}</span>
+        <GitPullRequest :size="14" />
       </button>
       <button
+        type="button"
+        role="tab"
         class="git-branch-subtab"
         :class="{ active: activeSubview === 'compare' }"
+        :aria-selected="activeSubview === 'compare'"
+        :title="t('context.gitTabCompare')"
+        :aria-label="t('context.gitTabCompare')"
         @click="activeSubview = 'compare'"
       >
-        <span>{{ t('context.gitTabCompare') }}</span>
+        <GitCompare :size="14" />
       </button>
     </div>
 
@@ -212,12 +227,24 @@ defineExpose({ refresh: refreshBranches })
           :placeholder="t('context.gitBranchFilter')"
           size="sm"
         />
-        <UiButton variant="ghost" size="xs" :disabled="!(useQuickFlow ? (canQuickFetch ?? true) : canRequestFetchApproval) || operationLoading" @click="emit('fetch')">
+        <UiButton
+          variant="ghost"
+          size="xs"
+          :title="t('context.gitFetchTitle')"
+          :aria-label="t('context.gitFetchTitle')"
+          :disabled="!(useQuickFlow ? (canQuickFetch ?? true) : canRequestFetchApproval) || operationLoading"
+          @click="emit('fetch')"
+        >
           <RefreshCw :size="12" :class="{ spinning: operationLoading }" />
         </UiButton>
-        <UiButton variant="secondary" size="xs" @click="showCreateForm = !showCreateForm">
+        <UiButton
+          variant="secondary"
+          size="xs"
+          :title="t('context.gitNewBranch')"
+          :aria-label="t('context.gitNewBranch')"
+          @click="showCreateForm = !showCreateForm"
+        >
           <Plus :size="12" />
-          <span>{{ t('context.gitNewBranch') }}</span>
         </UiButton>
       </div>
 
@@ -239,22 +266,34 @@ defineExpose({ refresh: refreshBranches })
             <component :is="useQuickFlow ? Plus : ShieldCheck" :size="13" />
             <span>{{ useQuickFlow ? t('context.gitNewBranch') : t('context.gitRequestApproval') }}</span>
           </UiButton>
-          <UiButton variant="ghost" size="sm" @click="showCreateForm = false">
-            {{ t('context.gitCompareCancel') }}
+          <UiButton
+            variant="ghost"
+            size="sm"
+            :title="t('context.gitCompareCancel')"
+            :aria-label="t('context.gitCompareCancel')"
+            @click="showCreateForm = false"
+          >
+            <X :size="13" />
           </UiButton>
         </div>
         <!-- Execute approved -->
         <div v-if="!useQuickFlow && branchApproval?.status === 'approved'" class="git-branch-execute-row">
-          <UiButton variant="secondary" size="sm" :disabled="operationLoading" @click="emit('execute-create-branch')">
+          <UiButton
+            variant="secondary"
+            size="sm"
+            :title="t('context.gitExecuteCreateBranch')"
+            :aria-label="t('context.gitExecuteCreateBranch')"
+            :disabled="operationLoading"
+            @click="emit('execute-create-branch')"
+          >
             <CheckCircle2 :size="13" />
-            <span>{{ t('context.gitExecuteCreateBranch') }}</span>
           </UiButton>
         </div>
         <div v-if="!useQuickFlow && canDecideBranchApproval" class="git-approval-decide">
-          <button class="icon-button approve" :title="t('approval.approve')" @click="emit('decide-approval', branchApproval!, 'approved')">
+          <button class="icon-button approve" :title="t('approval.approve')" :aria-label="t('approval.approve')" @click="emit('decide-approval', branchApproval!, 'approved')">
             <CheckCircle2 :size="14" />
           </button>
-          <button class="icon-button reject" :title="t('approval.reject')" @click="emit('decide-approval', branchApproval!, 'rejected')">
+          <button class="icon-button reject" :title="t('approval.reject')" :aria-label="t('approval.reject')" @click="emit('decide-approval', branchApproval!, 'rejected')">
             <ShieldX :size="14" />
           </button>
         </div>
@@ -278,8 +317,14 @@ defineExpose({ refresh: refreshBranches })
             <ShieldCheck :size="13" />
             <span>{{ t('context.gitRequestApproval') }}</span>
           </UiButton>
-          <UiButton variant="ghost" size="sm" @click="showRenameForm = false">
-            {{ t('context.gitCompareCancel') }}
+          <UiButton
+            variant="ghost"
+            size="sm"
+            :title="t('context.gitCompareCancel')"
+            :aria-label="t('context.gitCompareCancel')"
+            @click="showRenameForm = false"
+          >
+            <X :size="13" />
           </UiButton>
         </div>
       </div>
@@ -321,6 +366,7 @@ defineExpose({ refresh: refreshBranches })
             <button
               class="git-branch-menu-toggle"
               :title="t('context.gitBranchActions')"
+              :aria-label="t('context.gitBranchActions')"
               @click.stop="openBranchMenu(branch.name)"
             >
               <MoreVertical :size="12" />
@@ -402,12 +448,13 @@ defineExpose({ refresh: refreshBranches })
         <UiButton
           v-if="fetchApproval.status === 'approved'"
           variant="secondary"
-          size="sm"
+          size="xs"
+          :title="t('context.gitExecuteFetch')"
+          :aria-label="t('context.gitExecuteFetch')"
           :disabled="operationLoading"
           @click="emit('execute-fetch')"
         >
           <CheckCircle2 :size="13" />
-          <span>{{ t('context.gitExecuteFetch') }}</span>
         </UiButton>
       </div>
 
@@ -421,22 +468,23 @@ defineExpose({ refresh: refreshBranches })
           </UiBadge>
         </div>
         <div v-if="canDecideCheckoutApproval" class="git-approval-decide">
-          <button class="icon-button approve" :title="t('approval.approve')" @click="emit('decide-approval', checkoutApproval!, 'approved')">
+          <button class="icon-button approve" :title="t('approval.approve')" :aria-label="t('approval.approve')" @click="emit('decide-approval', checkoutApproval!, 'approved')">
             <CheckCircle2 :size="14" />
           </button>
-          <button class="icon-button reject" :title="t('approval.reject')" @click="emit('decide-approval', checkoutApproval!, 'rejected')">
+          <button class="icon-button reject" :title="t('approval.reject')" :aria-label="t('approval.reject')" @click="emit('decide-approval', checkoutApproval!, 'rejected')">
             <ShieldX :size="14" />
           </button>
         </div>
         <UiButton
           v-if="checkoutApproval.status === 'approved'"
           variant="secondary"
-          size="sm"
+          size="xs"
+          :title="t('context.gitExecuteCheckout')"
+          :aria-label="t('context.gitExecuteCheckout')"
           :disabled="operationLoading"
           @click="emit('execute-checkout')"
         >
           <CheckCircle2 :size="13" />
-          <span>{{ t('context.gitExecuteCheckout') }}</span>
         </UiButton>
       </div>
 
@@ -450,22 +498,23 @@ defineExpose({ refresh: refreshBranches })
           </UiBadge>
         </div>
         <div v-if="canDecideMergeApproval" class="git-approval-decide">
-          <button class="icon-button approve" :title="t('approval.approve')" @click="emit('decide-approval', mergeApproval!, 'approved')">
+          <button class="icon-button approve" :title="t('approval.approve')" :aria-label="t('approval.approve')" @click="emit('decide-approval', mergeApproval!, 'approved')">
             <CheckCircle2 :size="14" />
           </button>
-          <button class="icon-button reject" :title="t('approval.reject')" @click="emit('decide-approval', mergeApproval!, 'rejected')">
+          <button class="icon-button reject" :title="t('approval.reject')" :aria-label="t('approval.reject')" @click="emit('decide-approval', mergeApproval!, 'rejected')">
             <ShieldX :size="14" />
           </button>
         </div>
         <UiButton
           v-if="mergeApproval.status === 'approved'"
           variant="secondary"
-          size="sm"
+          size="xs"
+          :title="t('context.gitExecuteMerge')"
+          :aria-label="t('context.gitExecuteMerge')"
           :disabled="operationLoading"
           @click="emit('execute-merge')"
         >
           <CheckCircle2 :size="13" />
-          <span>{{ t('context.gitExecuteMerge') }}</span>
         </UiButton>
       </div>
 
@@ -479,22 +528,23 @@ defineExpose({ refresh: refreshBranches })
           </UiBadge>
         </div>
         <div v-if="canDecideRebaseApproval" class="git-approval-decide">
-          <button class="icon-button approve" :title="t('approval.approve')" @click="emit('decide-approval', rebaseApproval!, 'approved')">
+          <button class="icon-button approve" :title="t('approval.approve')" :aria-label="t('approval.approve')" @click="emit('decide-approval', rebaseApproval!, 'approved')">
             <CheckCircle2 :size="14" />
           </button>
-          <button class="icon-button reject" :title="t('approval.reject')" @click="emit('decide-approval', rebaseApproval!, 'rejected')">
+          <button class="icon-button reject" :title="t('approval.reject')" :aria-label="t('approval.reject')" @click="emit('decide-approval', rebaseApproval!, 'rejected')">
             <ShieldX :size="14" />
           </button>
         </div>
         <UiButton
           v-if="rebaseApproval.status === 'approved'"
           variant="secondary"
-          size="sm"
+          size="xs"
+          :title="t('context.gitExecuteRebase')"
+          :aria-label="t('context.gitExecuteRebase')"
           :disabled="operationLoading"
           @click="emit('execute-rebase', 'continue')"
         >
           <CheckCircle2 :size="13" />
-          <span>{{ t('context.gitExecuteRebase') }}</span>
         </UiButton>
       </div>
 
@@ -508,22 +558,23 @@ defineExpose({ refresh: refreshBranches })
           </UiBadge>
         </div>
         <div v-if="canDecideDeleteBranchApproval" class="git-approval-decide">
-          <button class="icon-button approve" :title="t('approval.approve')" @click="emit('decide-approval', deleteBranchApproval!, 'approved')">
+          <button class="icon-button approve" :title="t('approval.approve')" :aria-label="t('approval.approve')" @click="emit('decide-approval', deleteBranchApproval!, 'approved')">
             <CheckCircle2 :size="14" />
           </button>
-          <button class="icon-button reject" :title="t('approval.reject')" @click="emit('decide-approval', deleteBranchApproval!, 'rejected')">
+          <button class="icon-button reject" :title="t('approval.reject')" :aria-label="t('approval.reject')" @click="emit('decide-approval', deleteBranchApproval!, 'rejected')">
             <ShieldX :size="14" />
           </button>
         </div>
         <UiButton
           v-if="deleteBranchApproval.status === 'approved'"
           variant="secondary"
-          size="sm"
+          size="xs"
+          :title="t('context.gitExecuteDeleteBranch')"
+          :aria-label="t('context.gitExecuteDeleteBranch')"
           :disabled="operationLoading"
           @click="emit('execute-delete-branch')"
         >
           <CheckCircle2 :size="13" />
-          <span>{{ t('context.gitExecuteDeleteBranch') }}</span>
         </UiButton>
       </div>
 
@@ -537,22 +588,23 @@ defineExpose({ refresh: refreshBranches })
           </UiBadge>
         </div>
         <div v-if="canDecideRenameBranchApproval" class="git-approval-decide">
-          <button class="icon-button approve" :title="t('approval.approve')" @click="emit('decide-approval', renameBranchApproval!, 'approved')">
+          <button class="icon-button approve" :title="t('approval.approve')" :aria-label="t('approval.approve')" @click="emit('decide-approval', renameBranchApproval!, 'approved')">
             <CheckCircle2 :size="14" />
           </button>
-          <button class="icon-button reject" :title="t('approval.reject')" @click="emit('decide-approval', renameBranchApproval!, 'rejected')">
+          <button class="icon-button reject" :title="t('approval.reject')" :aria-label="t('approval.reject')" @click="emit('decide-approval', renameBranchApproval!, 'rejected')">
             <ShieldX :size="14" />
           </button>
         </div>
         <UiButton
           v-if="renameBranchApproval.status === 'approved'"
           variant="secondary"
-          size="sm"
+          size="xs"
+          :title="t('context.gitExecuteRenameBranch')"
+          :aria-label="t('context.gitExecuteRenameBranch')"
           :disabled="operationLoading"
           @click="emit('execute-rename-branch')"
         >
           <CheckCircle2 :size="13" />
-          <span>{{ t('context.gitExecuteRenameBranch') }}</span>
         </UiButton>
       </div>
       </UiIslandCard>
@@ -574,12 +626,19 @@ defineExpose({ refresh: refreshBranches })
           <UiBadge :variant="worktreeApproval.status === 'approved' ? 'default' : 'secondary'">{{ approvalStatusLabel(worktreeApproval.status) }}</UiBadge>
         </div>
         <div v-if="canDecideWorktreeApproval" class="git-approval-decide">
-          <button class="icon-button approve" :title="t('approval.approve')" @click="emit('decide-approval', worktreeApproval, 'approved')"><ShieldCheck :size="13" /></button>
-          <button class="icon-button reject" :title="t('approval.reject')" @click="emit('decide-approval', worktreeApproval, 'rejected')"><ShieldX :size="13" /></button>
+          <button class="icon-button approve" :title="t('approval.approve')" :aria-label="t('approval.approve')" @click="emit('decide-approval', worktreeApproval, 'approved')"><ShieldCheck :size="13" /></button>
+          <button class="icon-button reject" :title="t('approval.reject')" :aria-label="t('approval.reject')" @click="emit('decide-approval', worktreeApproval, 'rejected')"><ShieldX :size="13" /></button>
         </div>
-        <UiButton v-if="worktreeApproval.status === 'approved'" variant="secondary" size="sm" :disabled="operationLoading" @click="emit('execute-worktree')">
+        <UiButton
+          v-if="worktreeApproval.status === 'approved'"
+          variant="secondary"
+          size="xs"
+          :title="t('context.gitWorktreeExecute')"
+          :aria-label="t('context.gitWorktreeExecute')"
+          :disabled="operationLoading"
+          @click="emit('execute-worktree')"
+        >
           <CheckCircle2 :size="13" />
-          <span>{{ t('context.gitWorktreeExecute') }}</span>
         </UiButton>
       </div>
     </div>

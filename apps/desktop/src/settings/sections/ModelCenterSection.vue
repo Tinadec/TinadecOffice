@@ -1059,7 +1059,6 @@ defineExpose({ canLeave, focusProvider })
     <div class="center-command-bar">
       <div>
         <h2>{{ t('settings.modelCenter') }}</h2>
-        <p>{{ t('settings.modelCenterSubtitle') }}</p>
       </div>
       <div class="center-command-actions">
         <div class="model-center-default-chat">
@@ -1081,13 +1080,11 @@ defineExpose({ canLeave, focusProvider })
           <Plus :size="14" />
           <span>{{ t('settings.addProvider') }}</span>
         </UiButton>
-        <UiButton variant="outline" size="sm" :disabled="modelCenterLoading || modelCenterBusy || !canAccessBackend" @click="loadModelCenter">
+        <UiButton variant="ghost" size="icon" :disabled="modelCenterLoading || modelCenterBusy || !canAccessBackend" :title="t('settings.refresh')" :aria-label="t('settings.refresh')" @click="loadModelCenter">
           <RefreshCw :size="14" />
-          <span>{{ t('settings.refresh') }}</span>
         </UiButton>
-        <UiButton variant="ghost" size="sm" :disabled="!canAccessBackend" @click="showDiagnostics = true">
+        <UiButton variant="ghost" size="icon" :disabled="!canAccessBackend" :title="t('settings.advancedDiagnostics')" :aria-label="t('settings.advancedDiagnostics')" @click="showDiagnostics = true">
           <Activity :size="14" />
-          <span>{{ t('settings.advancedDiagnostics') }}</span>
         </UiButton>
       </div>
     </div>
@@ -1143,7 +1140,6 @@ defineExpose({ canLeave, focusProvider })
             ? t('settings.missingKeySummary', { name: firstNeedsKeyProvider.display_name })
             : t('settings.modelIssuesSummary') }}
         </strong>
-        <span>{{ t('settings.modelIssueHint') }}</span>
       </div>
       <UiButton v-if="firstNeedsKeyProvider" variant="outline" size="sm" @click="openEditModal(firstNeedsKeyProvider)">
         {{ t('settings.configureNow') }}
@@ -1378,17 +1374,15 @@ defineExpose({ canLeave, focusProvider })
                       <span>{{ selectedProviderDetail.status_message }}</span>
                     </div>
                     <div class="provider-detail-actions compact">
-                      <UiButton variant="outline" size="sm" @click="openEditProviderById(selectedProviderDetail.id)">
+                      <UiButton variant="ghost" size="icon" :title="t('settings.editConfig')" :aria-label="t('settings.editConfig')" @click="openEditProviderById(selectedProviderDetail.id)">
                         <Edit3 :size="14" />
-                        <span>{{ t('settings.editConfig') }}</span>
                       </UiButton>
                       <UiButton variant="outline" size="sm" :disabled="modelCenterBusy" @click="disableProviderById(selectedProviderDetail.id)">
                         <component :is="selectedProviderDetail.enabled ? X : Check" :size="14" />
                         <span>{{ selectedProviderDetail.enabled ? t('settings.disable') : t('settings.enable') }}</span>
                       </UiButton>
-                      <UiButton variant="ghost" size="sm" class="provider-delete-btn" :disabled="modelCenterBusy" @click="deleteProvider(selectedProviderDetail.id)">
+                      <UiButton variant="ghost" size="icon" class="provider-delete-btn" :disabled="modelCenterBusy" :title="t('settings.delete')" :aria-label="t('settings.delete')" @click="deleteProvider(selectedProviderDetail.id)">
                         <Trash2 :size="14" />
-                        <span>{{ t('settings.delete') }}</span>
                       </UiButton>
                     </div>
 
@@ -1396,7 +1390,6 @@ defineExpose({ canLeave, focusProvider })
                       <div class="model-center-provider-models-head">
                         <div>
                           <strong>{{ t('settings.centerModels') }}</strong>
-                          <span>{{ t('settings.providerModelsHint') }}</span>
                         </div>
                         <UiButton
                           variant="outline"
@@ -1438,10 +1431,6 @@ defineExpose({ canLeave, focusProvider })
                       <div v-if="modelsForProvider(selectedProviderDetail.id).length === 0" class="center-empty-state">
                         <Cpu :size="20" />
                         <span>{{ t('settings.noProviderModels') }}</span>
-                      </div>
-                      <div v-if="modelsForProvider(selectedProviderDetail.id).length === 0" class="provider-next-step" role="note">
-                        <Cpu :size="14" aria-hidden="true" />
-                        <span>{{ t('settings.providerNextStep') }}</span>
                         <UiButton
                           variant="outline"
                           size="sm"

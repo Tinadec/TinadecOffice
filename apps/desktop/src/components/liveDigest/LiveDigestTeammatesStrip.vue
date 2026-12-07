@@ -124,9 +124,6 @@ function onPopoverClose(): void {
       <span class="ld-teammates-head-title">
         {{ t('liveDigest.teammates.title', { count: teammates.length }) }}
       </span>
-      <span class="ld-teammates-hint">
-        {{ t('liveDigest.teammates.clickToSteer') }}
-      </span>
     </div>
 
     <div class="ld-teammates-row" role="list">

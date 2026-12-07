@@ -640,11 +640,12 @@ onBeforeUnmount(() => {
           class="preview-mode-btn"
           :class="{ active: panelMode === 'tabs' }"
           :aria-selected="panelMode === 'tabs'"
+          :title="label('context.previewTabMode', 'Preview tabs')"
+          :aria-label="label('context.previewTabMode', 'Preview tabs')"
           data-testid="preview-mode-tabs"
           @click="panelMode = 'tabs'"
         >
-          <Layers :size="13" aria-hidden="true" />
-          <span>{{ label('context.previewTabMode', '预览标签页') }}</span>
+          <Layers :size="14" aria-hidden="true" />
         </button>
         <button
           type="button"
@@ -652,11 +653,12 @@ onBeforeUnmount(() => {
           class="preview-mode-btn"
           :class="{ active: panelMode === 'mirror' }"
           :aria-selected="panelMode === 'mirror'"
+          :title="label('context.previewMirrorMode', 'Agent live mirror')"
+          :aria-label="label('context.previewMirrorMode', 'Agent live mirror')"
           data-testid="preview-mode-mirror"
           @click="panelMode = 'mirror'"
         >
-          <Bot :size="13" aria-hidden="true" />
-          <span>{{ label('context.previewMirrorMode', 'Agent 实况镜像') }}</span>
+          <Bot :size="14" aria-hidden="true" />
           <span v-if="spaces.length > 0" class="preview-mode-count">{{ spaces.length }}</span>
         </button>
       </div>
@@ -700,17 +702,17 @@ onBeforeUnmount(() => {
 
       <!-- Navigation & viewport toolbar -->
       <div class="preview-toolbar">
-        <button class="preview-nav-btn" :disabled="!canGoBack" :title="label('context.previewBack', 'Back')" @click="goBack">
-          <ArrowLeft :size="15" />
+        <button class="preview-nav-btn" :disabled="!canGoBack" :title="label('context.previewBack', 'Back')" :aria-label="label('context.previewBack', 'Back')" @click="goBack">
+          <ArrowLeft :size="15" aria-hidden="true" />
         </button>
-        <button class="preview-nav-btn preview-nav-secondary" :disabled="!canGoForward" :title="label('context.previewForward', 'Forward')" @click="goForward">
-          <ArrowRight :size="15" />
+        <button class="preview-nav-btn preview-nav-secondary" :disabled="!canGoForward" :title="label('context.previewForward', 'Forward')" :aria-label="label('context.previewForward', 'Forward')" @click="goForward">
+          <ArrowRight :size="15" aria-hidden="true" />
         </button>
-        <button class="preview-nav-btn" :title="label('context.previewRefresh', 'Refresh')" @click="refresh">
-          <RefreshCw :size="15" :class="{ spinning: activeTab.loading }" />
+        <button class="preview-nav-btn" :title="label('context.previewRefresh', 'Refresh')" :aria-label="label('context.previewRefresh', 'Refresh')" @click="refresh">
+          <RefreshCw :size="15" :class="{ spinning: activeTab.loading }" aria-hidden="true" />
         </button>
-        <button class="preview-nav-btn preview-nav-secondary" :title="label('context.previewHome', 'Home')" @click="goHome">
-          <HomeIcon :size="15" />
+        <button class="preview-nav-btn preview-nav-secondary" :title="label('context.previewHome', 'Home')" :aria-label="label('context.previewHome', 'Home')" @click="goHome">
+          <HomeIcon :size="15" aria-hidden="true" />
         </button>
 
         <div class="preview-url-bar">
@@ -729,45 +731,49 @@ onBeforeUnmount(() => {
             class="preview-nav-btn"
             :class="{ active: viewport === 'desktop' }"
             :title="label('context.previewViewportDesktop', 'Desktop')"
+            :aria-label="label('context.previewViewportDesktop', 'Desktop')"
             data-testid="preview-viewport-desktop"
             @click="viewport = 'desktop'"
           >
-            <Monitor :size="14" />
+            <Monitor :size="14" aria-hidden="true" />
           </button>
           <button
             type="button"
             class="preview-nav-btn"
             :class="{ active: viewport === 'tablet' }"
             :title="label('context.previewViewportTablet', 'Tablet')"
+            :aria-label="label('context.previewViewportTablet', 'Tablet')"
             data-testid="preview-viewport-tablet"
             @click="viewport = 'tablet'"
           >
-            <Tablet :size="14" />
+            <Tablet :size="14" aria-hidden="true" />
           </button>
           <button
             type="button"
             class="preview-nav-btn"
             :class="{ active: viewport === 'mobile' }"
             :title="label('context.previewViewportMobile', 'Mobile')"
+            :aria-label="label('context.previewViewportMobile', 'Mobile')"
             data-testid="preview-viewport-mobile"
             @click="viewport = 'mobile'"
           >
-            <Smartphone :size="14" />
+            <Smartphone :size="14" aria-hidden="true" />
           </button>
           <button
             type="button"
             class="preview-nav-btn"
             :class="{ active: viewport === 'custom' }"
             :title="label('context.previewViewportCustom', 'Custom size')"
+            :aria-label="label('context.previewViewportCustom', 'Custom size')"
             data-testid="preview-viewport-custom"
             @click="viewport = 'custom'"
           >
-            <SlidersHorizontal :size="14" />
+            <SlidersHorizontal :size="14" aria-hidden="true" />
           </button>
         </div>
 
-        <button class="preview-nav-btn" :title="label('context.previewOpenExternal', 'Open external')" @click="openExternal">
-          <ExternalLink :size="15" />
+        <button class="preview-nav-btn" :title="label('context.previewOpenExternal', 'Open external')" :aria-label="label('context.previewOpenExternal', 'Open external')" @click="openExternal">
+          <ExternalLink :size="15" aria-hidden="true" />
         </button>
       </div>
 
@@ -840,11 +846,11 @@ onBeforeUnmount(() => {
             class="preview-peer-release-btn"
             :disabled="leaseReleasingBusy"
             :title="label('peers.devServer.releaseBtn', 'Close mapping')"
+            :aria-label="label('peers.devServer.releaseBtn', 'Close mapping')"
             data-testid="preview-release-lease-btn"
             @click="handleReleaseRemoteDevServer"
           >
-            <X :size="11" aria-hidden="true" />
-            <span>{{ label('peers.devServer.releaseBtn', 'Close mapping') }}</span>
+            <X :size="12" aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -912,7 +918,6 @@ onBeforeUnmount(() => {
         <div v-if="!activeTab.currentUrl" class="preview-start">
           <Globe :size="36" class="preview-start-icon" />
           <h3>{{ label('context.previewStartTitle', 'Preview Browser') }}</h3>
-          <p>{{ label('context.previewStartHint', 'Enter a local or web address to preview.') }}</p>
           <div class="preview-quick-links">
             <button
               v-for="link in quickLinks"
@@ -961,7 +966,6 @@ onBeforeUnmount(() => {
           <Monitor :size="24" aria-hidden="true" />
         </div>
         <h3>{{ label('context.previewMirrorWebTitle', 'Agent 实况镜像仅在桌面客户端可用') }}</h3>
-        <p>{{ label('context.previewMirrorWebDesc', '当前运行于独立 Web 模式，未检测到 Electron 浏览器宿主。请使用 TinadecOffice 桌面客户端查看智能体实时画面并一键接管控制，或切换回预览标签页继续浏览。') }}</p>
         <button type="button" class="mirror-action-btn" @click="panelMode = 'tabs'">
           <Layers :size="13" aria-hidden="true" />
           <span>{{ label('context.previewBackToTabs', '返回预览标签页') }}</span>
@@ -974,7 +978,6 @@ onBeforeUnmount(() => {
           <Bot :size="24" aria-hidden="true" />
         </div>
         <h3>{{ label('context.previewMirrorEmptyTitle', '暂无运行中的 Agent 任务空间') }}</h3>
-        <p>{{ label('context.previewMirrorEmptyDesc', '当智能体启动浏览器任务时，这里会自动显示每个隔离 TaskSpace 的实时画面、URL 状态与人工接管控制入口。') }}</p>
         <button type="button" class="mirror-action-btn" @click="refreshMirrorAll">
           <RefreshCw :size="13" :class="{ spinning: mirrorLoading }" aria-hidden="true" />
           <span>{{ label('context.previewMirrorRefresh', '刷新列表') }}</span>
@@ -1019,23 +1022,25 @@ onBeforeUnmount(() => {
             <button
               type="button"
               class="preview-nav-btn"
-              :title="label('context.previewMirrorRefresh', '刷新画面')"
+              :title="label('context.previewMirrorRefresh', 'Refresh')"
+              :aria-label="label('context.previewMirrorRefresh', 'Refresh')"
               @click="refreshMirrorAll"
             >
-              <RefreshCw :size="14" :class="{ spinning: mirrorLoading }" />
+              <RefreshCw :size="14" :class="{ spinning: mirrorLoading }" aria-hidden="true" />
             </button>
           </div>
 
           <div class="mirror-actions-row">
             <button
               type="button"
-              class="mirror-action-btn"
+              class="preview-nav-btn"
               :disabled="mirrorBusy"
+              :title="label('context.previewMirrorOpenWindow', 'Open window')"
+              :aria-label="label('context.previewMirrorOpenWindow', 'Open window')"
               data-testid="mirror-open-window"
               @click="handleOpenSpaceWindow"
             >
-              <ExternalLink :size="13" aria-hidden="true" />
-              <span>{{ label('context.previewMirrorOpenWindow', '打开独立窗口') }}</span>
+              <ExternalLink :size="14" aria-hidden="true" />
             </button>
 
             <button
@@ -1061,10 +1066,6 @@ onBeforeUnmount(() => {
               <Play :size="13" aria-hidden="true" />
               <span>{{ label('context.previewMirrorTakeOver', '交回智能体 (Take Over)') }}</span>
             </button>
-
-            <span v-if="selectedSpace.control === 'finished'" class="mirror-finished-hint">
-              {{ label('context.previewMirrorFinishedHint', '任务空间已终结，不可恢复') }}
-            </span>
 
             <button
               v-if="activeConsoleErrors.length > 0"

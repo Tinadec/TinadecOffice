@@ -250,7 +250,7 @@ const branchOptions = computed(() => [
         class="git-history-author-input"
         :placeholder="lbl('context.gitLogAuthorPlaceholder', 'Author')"
       />
-      <UiButton variant="ghost" size="xs" :disabled="loading || graphLoading" :title="t('common.refresh')" @click="loadGraph(false)">
+      <UiButton variant="ghost" size="xs" :disabled="loading || graphLoading" :title="t('common.refresh')" :aria-label="t('common.refresh')" @click="loadGraph(false)">
         <RefreshCw :size="13" :class="{ spinning: loading || graphLoading }" />
       </UiButton>
     </div>
@@ -373,6 +373,7 @@ const branchOptions = computed(() => [
                   type="button"
                   class="git-detail-rev-btn"
                   :title="lbl('context.gitViewAtRevision', 'View at Revision')"
+                  :aria-label="lbl('context.gitViewAtRevision', 'View at Revision')"
                   @click.stop="viewFileAtCommit(file)"
                 >
                   <Eye :size="11" aria-hidden="true" />
@@ -473,6 +474,7 @@ const branchOptions = computed(() => [
 
 .git-commit-row {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 6px;
   width: 100%;
@@ -635,6 +637,7 @@ const branchOptions = computed(() => [
 
 .git-detail-file-row {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 6px;
   padding: 4px 6px;

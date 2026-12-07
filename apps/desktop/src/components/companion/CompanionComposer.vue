@@ -539,6 +539,8 @@ defineExpose({
             class="companion-toolbar-trigger"
             :class="{ 'is-active': mentionMenuOpen }"
             :disabled="disabled"
+            :title="t('companionCenter.filterBots')"
+            :aria-label="t('companionCenter.filterBots')"
             aria-haspopup="listbox"
             :aria-expanded="mentionMenuOpen"
             :aria-controls="mentionMenuOpen ? mentionMenuId : undefined"
@@ -546,7 +548,6 @@ defineExpose({
             @click.stop="openMentionMenu"
           >
             <AtSign :size="14" aria-hidden="true" />
-            <span class="companion-toolbar-label">{{ t('companionCenter.filterBots') }}</span>
           </button>
 
           <slot name="attachments-action">
@@ -561,7 +562,6 @@ defineExpose({
                 @click="openFilePicker"
               >
                 <Paperclip :size="14" aria-hidden="true" />
-                <span class="companion-toolbar-label">{{ t('chat.addFile') }}</span>
               </button>
               <input
                 ref="fileInputRef"

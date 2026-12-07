@@ -26,3 +26,14 @@ Each platform also ships `tinadec-office-tools`, `tinadec-office-core` and `tina
 - Sub-agent sandboxing is per platform: Landlock on Linux, seatbelt on macOS, a restricted local account on Windows.
 
 </details>
+
+<details>
+<summary><b>Bundled Extension / Aggregate Notice</b> &nbsp;·&nbsp; GPL-3.0 core vs optional TinadecDenv bundle</summary>
+
+<br>
+
+- **TinadecOffice** source code (desktop workbench, Gateway, Core, and Tools) is licensed under **GPL-3.0-or-later**.
+- Official release installers may additionally aggregate an independent, precompiled **TinadecDenv** extension bundle under `resources/denv/` verified by `denv-bundle.manifest.json`. TinadecDenv runs in an isolated standalone window and is distributed as a separate work in an aggregate (GPLv3 §5); its proprietary terms apply only to the TinadecDenv bundle and do not restrict building or running TinadecOffice from source.
+- Community and pull-request builds omit the proprietary TinadecDenv bundle by default and remain fully functional without it.
+
+</details>

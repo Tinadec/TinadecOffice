@@ -20,6 +20,7 @@ import {
   type TrajectoryNode,
   type TrajectorySummary,
 } from '@/lib/trajectoryBuilder'
+import InfoTip from '@/components/ui/InfoTip.vue'
 import TrajectoryDiagnosisPopover, { type DiagnosisPresetKey } from './TrajectoryDiagnosisPopover.vue'
 import TrajectoryTreePanel from './TrajectoryTreePanel.vue'
 
@@ -68,7 +69,6 @@ const selectedStepIdx = ref<number>(0)
 const selectedFileFilter = ref<string | null>(null)
 const zoom = ref<number>(1)
 const showRawEvidence = ref<boolean>(false)
-const showLegendHelp = ref<boolean>(false)
 
 const layers = ref({
   toolResults: true,
@@ -1364,13 +1364,10 @@ function onPointerUp(): void {
         </div>
 
         <div class="tpc-zoom-controls">
-          <button
-            type="button"
-            class="tpc-help-toggle"
-            @click="showLegendHelp = !showLegendHelp"
-          >
-            {{ tr('trajectoryPath.legendHelp', '符号说明') }}
-          </button>
+          <InfoTip
+            :text="tr('trajectoryPath.legendText', '')"
+            :label="tr('trajectoryPath.legendHelp', 'Legend')"
+          />
 
           <div class="tpc-zoom-box mono" role="group" :aria-label="tr('trajectoryPath.zoomAria', '缩放控制')">
             <button
@@ -1399,10 +1396,6 @@ function onPointerUp(): void {
             </button>
           </div>
         </div>
-
-        <p v-if="showLegendHelp" class="tpc-legend-note">
-          {{ tr('trajectoryPath.legendText', '主干柱表示各轮上下文增量；折线分支标出工具调用、红色 ✕ 受阻与恢复结果；点击任意轮次进入单步轨，点击「诊断」生成带证据的对话草稿。') }}
-        </p>
       </footer>
     </template>
   </div>

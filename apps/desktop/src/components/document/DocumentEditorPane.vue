@@ -107,9 +107,7 @@ onMounted(async () => {
       <FileCode :size="16" aria-hidden="true" />
       <div>
         <p class="doc-editor-browser-title">{{ t('codeEditor.emptyTitle') }}</p>
-        <p class="doc-editor-browser-hint">
-          {{ cwd ? t('codeEditor.emptyHint') : t('documents.noWorkspace') }}
-        </p>
+        <p v-if="!cwd" class="doc-editor-browser-hint">{{ t('documents.noWorkspace') }}</p>
       </div>
     </div>
   </div>

@@ -25,6 +25,9 @@ const companionIdentityProperties = {
   avatar: nullableString,
   status: { type: 'string', enum: ['active', 'archived', 'paused'] },
   role: { type: 'string', enum: ['autonomous', 'session_partner'] },
+  recruitment_mode: { type: 'string', enum: ['auto_notify', 'require_approval', 'disabled'] },
+  tool_scope: { type: 'array', items: { type: 'string' }, nullable: true },
+  recruited_by_companion_id: nullableUuid,
   model_purpose: { type: 'string' },
   // The pinned provider model; null means "resolve the tenant's route purpose". `model` is the
   // model name on that provider instance (itself may be null for CLI runtimes that pick their own).
@@ -234,6 +237,7 @@ const companionMessage = {
     source_topic_message_id: nullableUuid,
     also_sent_to_main: { type: 'boolean' },
     mirrored_parent_message_id: nullableUuid,
+    recruitment_events: { type: 'array', items: ref('CompanionRecruitmentEvent') },
   },
   required: ['id', 'conversation_id', 'seq', 'author_kind', 'author_name', 'body', 'addressed_to'],
 };
@@ -322,6 +326,49 @@ const companionRecruitment = {
     decided_at: { type: 'string', format: 'date-time', nullable: true },
   },
   required: ['id', 'proposer_id', 'name', 'status', 'revision', 'created_at', 'updated_at'],
+};
+
+const companionRecruitmentDraftSpec = {
+  type: 'object',
+  additionalProperties: true,
+  properties: {
+    name: { type: 'string' },
+    role_summary: nullableString,
+    system_prompt: nullableString,
+    avatar: nullableString,
+    model: nullableString,
+    model_purpose: nullableString,
+    tool_scope: { type: 'array', items: { type: 'string' }, nullable: true },
+  },
+  required: ['name'],
+};
+
+const companionRecruitmentEvent = {
+  type: 'object',
+  additionalProperties: true,
+  properties: {
+    id: uuid,
+    kind: { type: 'string', enum: ['pull', 'recruit'] },
+    status: { type: 'string', enum: ['applied', 'pending_approval', 'approved', 'rejected', 'undone'] },
+    actor_companion_id: uuid,
+    actor_name: { type: 'string' },
+    target_companion_id: nullableUuid,
+    target_name: { type: 'string' },
+    target_avatar: nullableString,
+    role_summary: nullableString,
+    rationale: nullableString,
+    conversation_id: uuid,
+    topic_id: nullableUuid,
+    message_id: nullableUuid,
+    run_id: nullableUuid,
+    draft_spec: nullableRef('CompanionRecruitmentDraftSpec'),
+    can_undo: { type: 'boolean' },
+    revision: { type: 'integer' },
+    created_at: timestamp,
+    updated_at: timestamp,
+    decided_at: nullableTimestamp,
+  },
+  required: ['id', 'kind', 'status', 'actor_companion_id', 'actor_name', 'target_name', 'conversation_id', 'can_undo', 'revision', 'created_at', 'updated_at'],
 };
 
 const companionSettings = {
@@ -595,6 +642,9 @@ export const companionOpenApiSchemas = {
   CompanionMandateList: { type: 'array', items: ref('CompanionMandate') },
   CompanionRecruitment: companionRecruitment,
   CompanionRecruitmentList: { type: 'array', items: ref('CompanionRecruitment') },
+  CompanionRecruitmentDraftSpec: companionRecruitmentDraftSpec,
+  CompanionRecruitmentEvent: companionRecruitmentEvent,
+  CompanionRecruitmentEventList: { type: 'array', items: ref('CompanionRecruitmentEvent') },
   CompanionList: { type: 'array', items: ref('CompanionSummary') },
   CompanionMemoryList: { type: 'array', items: ref('CompanionMemory') },
   CompanionSkillList: { type: 'array', items: ref('CompanionSkill') },

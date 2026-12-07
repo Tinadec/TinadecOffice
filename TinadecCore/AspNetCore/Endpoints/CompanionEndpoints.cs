@@ -1,6 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using TinadecCore.Abstractions.Ports;
 using TinadecCore.Companion;
+using TinadecCore.Companion.DenvBridge;
 
 namespace TinadecCore.AspNetCore.Endpoints;
 
@@ -28,6 +30,17 @@ public static class CompanionEndpoints
 
         app.MapGet("/api/v1/companion-recruitments", ListRecruitments);
         app.MapPost("/api/v1/companion-recruitments/{recruitmentId:guid}/decision", DecideRecruitment);
+
+        // Autonomous recruitment & pull-in events (canonical + /api/v1 aliases)
+        app.MapGet("/api/companions/conversations/{conversationId:guid}/recruitment-events", ListConversationRecruitmentEvents);
+        app.MapPost("/api/companions/recruitment-events/{eventId:guid}/approve", ApproveRecruitmentEvent);
+        app.MapPost("/api/companions/recruitment-events/{eventId:guid}/reject", RejectRecruitmentEvent);
+        app.MapPost("/api/companions/recruitment-events/{eventId:guid}/undo", UndoRecruitmentEvent);
+
+        app.MapGet("/api/v1/companion-conversations/{conversationId:guid}/recruitment-events", ListConversationRecruitmentEvents);
+        app.MapPost("/api/v1/companion-recruitment-events/{eventId:guid}/approve", ApproveRecruitmentEvent);
+        app.MapPost("/api/v1/companion-recruitment-events/{eventId:guid}/reject", RejectRecruitmentEvent);
+        app.MapPost("/api/v1/companion-recruitment-events/{eventId:guid}/undo", UndoRecruitmentEvent);
 
         app.MapGet("/api/v1/companions/{companionId:guid}/memories", ListMemories);
         app.MapPost("/api/v1/companions/{companionId:guid}/memories", CreateMemory);
@@ -83,6 +96,26 @@ public static class CompanionEndpoints
         app.MapCompanionConversationEndpoints();
         app.MapCompanionEventEndpoints();
 
+        // TinadecDenv Office Bridge endpoints
+        app.MapGet("/api/companions/denv-bridge/discover", (DenvBridgeConnectionManager mgr, ITenantContextAccessor tenant, CancellationToken ct) =>
+            Run(async () => Ok(await mgr.DiscoverAsync(tenant.Current.TenantId, ct).ConfigureAwait(false))));
+        app.MapGet("/api/companions/denv-bridge/bindings", (DenvBridgeConnectionManager mgr, ITenantContextAccessor tenant, CancellationToken ct) =>
+            Run(async () => Ok(new { items = await mgr.ListBindingsAsync(tenant.Current.TenantId, ct).ConfigureAwait(false) })));
+        app.MapPost("/api/companions/denv-bridge/pair", (DenvBridgePairRequest req, DenvBridgeConnectionManager mgr, ITenantContextAccessor tenant, CancellationToken ct) =>
+            Run(async () => Results.Json(new { binding = await mgr.PairAsync(tenant.Current.TenantId, req, ct).ConfigureAwait(false) }, JsonOptions, statusCode: 201)));
+        app.MapPost("/api/companions/denv-bridge/bindings/{bindingId}/reconnect", (string bindingId, DenvBridgeConnectionManager mgr, ITenantContextAccessor tenant, CancellationToken ct) =>
+            Run(async () => Ok(new { binding = await mgr.ReconnectAsync(tenant.Current.TenantId, bindingId, ct).ConfigureAwait(false) })));
+        app.MapDelete("/api/companions/denv-bridge/bindings/{bindingId}", (string bindingId, DenvBridgeConnectionManager mgr, ITenantContextAccessor tenant, CancellationToken ct) =>
+            Run(async () => await mgr.UnbindAsync(tenant.Current.TenantId, bindingId, ct).ConfigureAwait(false)
+                ? Ok(new { ok = true, binding_id = bindingId })
+                : NotFound("denv_binding_not_found", "Denv bridge binding not found.")));
+        app.MapGet("/api/companions/denv-bridge/companions/{companionId:guid}/sync", (Guid companionId, DenvBridgeConnectionManager mgr, ITenantContextAccessor tenant, CancellationToken ct) =>
+            Run(async () => Ok(new { companion_id = companionId, items = await mgr.GetCompanionSyncStatesAsync(tenant.Current.TenantId, companionId, ct).ConfigureAwait(false) })));
+        app.MapPut("/api/companions/denv-bridge/companions/{companionId:guid}/sync/{bindingId}", (Guid companionId, string bindingId, DenvBridgeCompanionSyncUpdateRequest req, DenvBridgeConnectionManager mgr, ITenantContextAccessor tenant, CancellationToken ct) =>
+            Run(async () => Ok(new { companion_id = companionId, binding_id = bindingId, sync_enabled = await mgr.SetCompanionSyncAsync(tenant.Current.TenantId, companionId, bindingId, req.SyncEnabled, ct).ConfigureAwait(false) })));
+        app.MapPatch("/api/companions/denv-bridge/companions/{companionId:guid}/sync/{bindingId}", (Guid companionId, string bindingId, DenvBridgeCompanionSyncUpdateRequest req, DenvBridgeConnectionManager mgr, ITenantContextAccessor tenant, CancellationToken ct) =>
+            Run(async () => Ok(new { companion_id = companionId, binding_id = bindingId, sync_enabled = await mgr.SetCompanionSyncAsync(tenant.Current.TenantId, companionId, bindingId, req.SyncEnabled, ct).ConfigureAwait(false) })));
+
         return app;
     }
 
@@ -112,6 +145,10 @@ public static class CompanionEndpoints
         catch (CompanionException error)
         {
             return Error(error);
+        }
+        catch (KeyNotFoundException error)
+        {
+            return NotFound("companion_not_found", error.Message);
         }
     }
 
@@ -209,6 +246,87 @@ public static class CompanionEndpoints
             var body = await service.DecideRecruitmentAsync(
                 recruitmentId, IfMatch(request), input.Decision, cancellationToken).ConfigureAwait(false);
             return body is null ? NotFound() : Ok(body);
+        });
+
+    static Task<IResult> ListConversationRecruitmentEvents(
+        Guid conversationId,
+        CompanionRecruitmentService recruitment,
+        CancellationToken cancellationToken = default) =>
+        Run(async () => Ok(await recruitment.ListForConversationAsync(conversationId, cancellationToken).ConfigureAwait(false)));
+
+    static int? OptionalIfMatchInt(HttpRequest request)
+    {
+        var raw = IfMatch(request);
+        return raw >= 0 && raw <= int.MaxValue ? (int)raw : null;
+    }
+
+    static async Task<CompanionRecruitmentDecisionRequest?> ReadOptionalDecisionBodyAsync(HttpRequest request, CancellationToken cancellationToken)
+    {
+        if (request.ContentLength is > 0 || request.HasJsonContentType())
+        {
+            try
+            {
+                return await request.ReadFromJsonAsync<CompanionRecruitmentDecisionRequest>(JsonOptions, cancellationToken).ConfigureAwait(false);
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    static Task<IResult> ApproveRecruitmentEvent(
+        Guid eventId,
+        HttpRequest request,
+        CompanionRecruitmentService recruitment,
+        CancellationToken cancellationToken = default) =>
+        Run(async () =>
+        {
+            var input = await ReadOptionalDecisionBodyAsync(request, cancellationToken).ConfigureAwait(false);
+            var expectedRevision = input?.ExpectedRevision ?? input?.Revision ?? OptionalIfMatchInt(request);
+            var body = await recruitment.ApproveAsync(eventId, expectedRevision, cancellationToken).ConfigureAwait(false);
+            return body is null ? NotFound("recruitment_event_not_found", "Recruitment event not found.") : Ok(body);
+        });
+
+    static Task<IResult> RejectRecruitmentEvent(
+        Guid eventId,
+        HttpRequest request,
+        CompanionRecruitmentService recruitment,
+        CancellationToken cancellationToken = default) =>
+        Run(async () =>
+        {
+            var input = await ReadOptionalDecisionBodyAsync(request, cancellationToken).ConfigureAwait(false);
+            var expectedRevision = input?.ExpectedRevision ?? input?.Revision ?? OptionalIfMatchInt(request);
+            var body = await recruitment.RejectAsync(eventId, expectedRevision, cancellationToken).ConfigureAwait(false);
+            return body is null ? NotFound("recruitment_event_not_found", "Recruitment event not found.") : Ok(body);
+        });
+
+    static Task<IResult> UndoRecruitmentEvent(
+        Guid eventId,
+        HttpRequest request,
+        CompanionRecruitmentService recruitment,
+        CancellationToken cancellationToken = default) =>
+        Run(async () =>
+        {
+            var archiveCompanion = false;
+            int? expectedRevision = null;
+            if (request.ContentLength is > 0 || request.HasJsonContentType())
+            {
+                try
+                {
+                    var input = await request.ReadFromJsonAsync<CompanionRecruitmentUndoRequest>(JsonOptions, cancellationToken).ConfigureAwait(false);
+                    archiveCompanion = input?.ArchiveCompanion ?? false;
+                    expectedRevision = input?.ExpectedRevision ?? input?.Revision;
+                }
+                catch (JsonException)
+                {
+                    // Allow empty or non-JSON body on undo POST.
+                }
+            }
+            expectedRevision ??= OptionalIfMatchInt(request);
+            var body = await recruitment.UndoAsync(eventId, archiveCompanion, expectedRevision, cancellationToken).ConfigureAwait(false);
+            return body is null ? NotFound("recruitment_event_not_found", "Recruitment event not found.") : Ok(body);
         });
 
     static Task<IResult> ListMandates(

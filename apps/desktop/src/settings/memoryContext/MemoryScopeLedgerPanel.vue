@@ -265,25 +265,27 @@ function submitAdd() {
 
           <div class="mc-row-actions">
             <UiButton
-              size="sm"
-              variant="outline"
+              size="icon"
+              variant="ghost"
               :disabled="disabled || busyId === item.id"
+              :title="t('memoryContext.ledger.revertBtn')"
+              :aria-label="t('memoryContext.ledger.revertBtn')"
               data-testid="memory-item-revert-btn"
               @click="emit('revert', item)"
             >
-              <RotateCcw :size="12" aria-hidden="true" />
-              <span>{{ t('memoryContext.ledger.revertBtn') }}</span>
+              <RotateCcw :size="13" aria-hidden="true" />
             </UiButton>
             <UiButton
               v-if="item.status !== 'revoked' && item.action !== 'revoke'"
-              size="sm"
+              size="icon"
               variant="ghost"
               :disabled="disabled || busyId === item.id"
+              :title="t('memoryContext.ledger.deleteBtn')"
+              :aria-label="t('memoryContext.ledger.deleteBtn')"
               data-testid="memory-item-delete-btn"
               @click="emit('revoke', item)"
             >
-              <Trash2 :size="12" aria-hidden="true" />
-              <span>{{ t('memoryContext.ledger.deleteBtn') }}</span>
+              <Trash2 :size="13" aria-hidden="true" />
             </UiButton>
           </div>
         </div>
@@ -423,6 +425,7 @@ function submitAdd() {
 
 .mc-ledger-row {
   display: flex;
+  flex-shrink: 0;
   flex-direction: column;
   gap: 6px;
   padding: 10px 12px;

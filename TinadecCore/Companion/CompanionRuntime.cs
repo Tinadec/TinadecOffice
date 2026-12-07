@@ -60,6 +60,7 @@ public sealed class CompanionRuntime : BackgroundService, ICompanionRuntime
     private readonly ICompanionStreamBroker? _streamBroker;
     private readonly IServiceProvider? _services;
     private readonly IContextMemoryService? _contextMemory;
+    private readonly CompanionRecruitmentService? _recruitment;
 
     public CompanionRuntime(
         IDbContextFactory<CompanionDbContext> dbFactory,
@@ -70,7 +71,8 @@ public sealed class CompanionRuntime : BackgroundService, ICompanionRuntime
         ICompanionWorkGateway? workGateway = null,
         ICompanionStreamBroker? streamBroker = null,
         IServiceProvider? services = null,
-        IContextMemoryService? contextMemory = null)
+        IContextMemoryService? contextMemory = null,
+        CompanionRecruitmentService? recruitment = null)
     {
         _dbFactory = dbFactory;
         _chatClients = chatClients;
@@ -80,6 +82,7 @@ public sealed class CompanionRuntime : BackgroundService, ICompanionRuntime
         _streamBroker = streamBroker;
         _services = services;
         _contextMemory = contextMemory ?? services?.GetService<IContextMemoryService>();
+        _recruitment = recruitment ?? services?.GetService<CompanionRecruitmentService>();
     }
 
     private static CompanionRunOptions ReadOptions(Microsoft.Extensions.Configuration.IConfiguration? configuration)
@@ -427,7 +430,9 @@ public sealed class CompanionRuntime : BackgroundService, ICompanionRuntime
         string Instructions,
         List<ChatMessage> Messages,
         string TriggerBody,
-        string TriggerAuthorKind);
+        string TriggerAuthorKind,
+        string RecruitmentMode,
+        IReadOnlyList<string>? ToolScope);
 
     private async Task<FrozenPrompt?> FreezeAsync(CompanionRunRecord run, string claimToken, CancellationToken cancellationToken)
     {
@@ -583,6 +588,8 @@ public sealed class CompanionRuntime : BackgroundService, ICompanionRuntime
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         var messages = await TranscriptAsync(db, row, topicContext, cancellationToken).ConfigureAwait(false);
+        var recruitmentMode = CompanionContracts.NormalizeRecruitmentMode(companion.RecruitmentMode);
+        var toolScope = CompanionContracts.ParseToolScope(companion.ToolScopeJson);
         return new FrozenPrompt(
             companion.ModelProviderId,
             companion.ModelName,
@@ -590,7 +597,9 @@ public sealed class CompanionRuntime : BackgroundService, ICompanionRuntime
             Instructions(companion, memories, coreCompanionMarkdown, principalProfileMarkdown, projectMemoryOverviews, skills, todos, topicContext),
             messages,
             triggerBody,
-            triggerAuthorKind);
+            triggerAuthorKind,
+            recruitmentMode,
+            toolScope);
     }
 
     private static string Instructions(
@@ -620,6 +629,10 @@ public sealed class CompanionRuntime : BackgroundService, ICompanionRuntime
         text.AppendLine("- 工作区与会话指挥：`companion_list_modes` / `companion_list_workspaces` / `companion_create_workspace` / `companion_list_sessions` / `companion_create_session` / `companion_session_detail` / `companion_read_run` / `companion_dispatch` / `companion_steer_run` / `companion_cancel_run` / `companion_side_question` / `companion_list_approvals` / `companion_relay`");
         text.AppendLine("- 记忆检索与维护：`companion_memory_remember`（维护你自己的私有记忆）/ `companion_memory_search`（检索私有记忆 + 只读 L3 用户画像与 L2 项目记忆）/ `companion_project_note`（仅当策略允许时写入带溯源标记的项目笔记，否则请通过 `companion_dispatch` 交由工程会话验证并沉淀）");
         text.AppendLine("- 个人日程/计划/待办：`companion_list_schedules` / `companion_upsert_schedule` / `companion_delete_schedule` / `companion_list_plans` / `companion_upsert_plan` / `companion_list_todos` / `companion_upsert_todo`");
+        if (CompanionContracts.NormalizeRecruitmentMode(companion.RecruitmentMode) != "disabled")
+        {
+            text.AppendLine("- 团队拉人与按需招募：`pull_companion`（将已有伙伴拉入当前群聊/话题协作）/ `recruit_companion`（当任务需要尚未具备的专长时，按需创建新的专长伙伴并拉入当前会话）");
+        }
 
         if (!string.IsNullOrWhiteSpace(principalProfileMarkdown))
         {
@@ -729,10 +742,12 @@ public sealed class CompanionRuntime : BackgroundService, ICompanionRuntime
         CancellationToken cancellationToken)
     {
         var planning = _services?.GetService<CompanionPlanningService>();
-        var hasTools = _workGateway is not null || planning is not null || _contextMemory is not null;
+        var recruitment = _recruitment ?? _services?.GetService<CompanionRecruitmentService>();
+        var hasTools = _workGateway is not null || planning is not null || _contextMemory is not null || recruitment is not null;
         List<AITool> tools = !hasTools
             ? []
             : CompanionToolCatalog.Tools
+                .Where(tool => IsToolAllowedForCompanion(tool.Id, prompt.RecruitmentMode, prompt.ToolScope, _workGateway is not null, planning is not null, _contextMemory is not null, recruitment is not null))
                 .Select(tool => (AITool)AIFunctionFactory.CreateDeclaration(tool.Id, tool.Description, tool.InputSchema, null))
                 .ToList();
         var options = new ChatOptions
@@ -771,7 +786,8 @@ public sealed class CompanionRuntime : BackgroundService, ICompanionRuntime
 
                 var toolOutput = await ExecuteToolAsync(
                     run.TenantId, run.CompanionId, run.ConversationId, run.Id,
-                    call.Name, call.Arguments, _workGateway, planning, cancellationToken).ConfigureAwait(false);
+                    call.Name, call.Arguments, _workGateway, planning, cancellationToken,
+                    sourceChannel: run.ChannelKind, externalThreadKey: run.ThreadKey).ConfigureAwait(false);
                 var isError = toolOutput.Contains("\"error\":", StringComparison.Ordinal);
 
                 _streamBroker?.PublishToolCall(
@@ -865,6 +881,47 @@ public sealed class CompanionRuntime : BackgroundService, ICompanionRuntime
         return $"companion-dispatch-{scopeId:N}-{Convert.ToHexString(hash)[..16].ToLowerInvariant()}";
     }
 
+    internal static bool IsToolAllowedForCompanion(
+        string toolId,
+        string recruitmentMode,
+        IReadOnlyList<string>? toolScope,
+        bool hasWorkGateway,
+        bool hasPlanning,
+        bool hasContextMemory,
+        bool hasRecruitment)
+    {
+        if (toolId is CompanionToolCatalog.PullCompanion or CompanionToolCatalog.RecruitCompanion)
+        {
+            if (!hasRecruitment || string.Equals(recruitmentMode, "disabled", StringComparison.OrdinalIgnoreCase))
+                return false;
+        }
+        else if (toolId is CompanionToolCatalog.ListSchedules or CompanionToolCatalog.UpsertSchedule or CompanionToolCatalog.DeleteSchedule
+            or CompanionToolCatalog.ListPlans or CompanionToolCatalog.UpsertPlan
+            or CompanionToolCatalog.ListTodos or CompanionToolCatalog.UpsertTodo)
+        {
+            if (!hasPlanning && !hasWorkGateway) return false;
+        }
+        else if (toolId is CompanionToolCatalog.MemoryRemember or CompanionToolCatalog.MemorySearch or CompanionToolCatalog.ProjectNote)
+        {
+            if (!hasContextMemory && !hasWorkGateway) return false;
+        }
+        else if (!hasWorkGateway)
+        {
+            return false;
+        }
+
+        if (toolScope is null || toolScope.Count == 0) return true;
+        foreach (var entry in toolScope)
+        {
+            if (entry is "*" or "all") return true;
+            if (string.Equals(entry, toolId, StringComparison.OrdinalIgnoreCase)) return true;
+            if (string.Equals(entry, "recruitment", StringComparison.OrdinalIgnoreCase)
+                && toolId is CompanionToolCatalog.PullCompanion or CompanionToolCatalog.RecruitCompanion)
+                return true;
+        }
+        return false;
+    }
+
     internal async Task<string> ExecuteToolAsync(
         Guid tenantId,
         Guid companionId,
@@ -874,11 +931,59 @@ public sealed class CompanionRuntime : BackgroundService, ICompanionRuntime
         IDictionary<string, object?>? arguments,
         ICompanionWorkGateway? gateway,
         CompanionPlanningService? planning,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? sourceChannel = null,
+        string? externalThreadKey = null)
     {
         var args = JsonSerializer.SerializeToElement(arguments ?? new Dictionary<string, object?>(), SnakeCase);
         switch (name)
         {
+            case CompanionToolCatalog.PullCompanion:
+            case "companion_pull_companion":
+            {
+                var recruitment = _recruitment ?? _services?.GetService<CompanionRecruitmentService>();
+                if (recruitment is null)
+                    return Failure("tool_unavailable", "Companion recruitment service is not registered.");
+                Guid? targetId = TryGuidArg(args, "companion_id", out var parsedTargetId) ? parsedTargetId : null;
+                return await recruitment.ExecutePullToolAsync(
+                    tenantId,
+                    companionId,
+                    conversationId,
+                    runId: scopeId,
+                    sourceChannel,
+                    externalThreadKey,
+                    targetId,
+                    StringArg(args, "name"),
+                    StringArg(args, "rationale"),
+                    cancellationToken).ConfigureAwait(false);
+            }
+
+            case CompanionToolCatalog.RecruitCompanion:
+            case "companion_recruit_companion":
+            {
+                var recruitment = _recruitment ?? _services?.GetService<CompanionRecruitmentService>();
+                if (recruitment is null)
+                    return Failure("tool_unavailable", "Companion recruitment service is not registered.");
+                var draft = new CompanionRecruitmentDraftSpecDto(
+                    Name: StringArg(args, "name") ?? string.Empty,
+                    RoleSummary: StringArg(args, "role_summary") ?? StringArg(args, "tagline"),
+                    SystemPrompt: StringArg(args, "system_prompt") ?? StringArg(args, "persona"),
+                    Avatar: StringArg(args, "avatar"),
+                    Model: StringArg(args, "model"),
+                    ModelPurpose: StringArg(args, "model_purpose"),
+                    ToolScope: StringArrayArg(args, "tool_scope"));
+                return await recruitment.ExecuteRecruitToolAsync(
+                    tenantId,
+                    companionId,
+                    conversationId,
+                    runId: scopeId,
+                    sourceChannel,
+                    externalThreadKey,
+                    draft,
+                    StringArg(args, "rationale"),
+                    cancellationToken).ConfigureAwait(false);
+            }
+
             case CompanionToolCatalog.ListSchedules:
                 return planning is null
                     ? Failure("tool_unavailable", "Companion planning service is not registered.")
@@ -1688,6 +1793,29 @@ public sealed class CompanionRuntime : BackgroundService, ICompanionRuntime
             ? value.GetString()
             : null;
 
+    private static IReadOnlyList<string>? StringArrayArg(JsonElement args, string name)
+    {
+        if (args.ValueKind != JsonValueKind.Object
+            || !args.TryGetProperty(name, out var value))
+            return null;
+        if (value.ValueKind == JsonValueKind.Array)
+        {
+            var items = new List<string>();
+            foreach (var element in value.EnumerateArray())
+            {
+                if (element.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(element.GetString()))
+                    items.Add(element.GetString()!.Trim());
+            }
+            return items;
+        }
+        if (value.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(value.GetString()))
+        {
+            return value.GetString()!
+                .Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        }
+        return null;
+    }
+
     private static bool? BoolArg(JsonElement args, string name) =>
         args.ValueKind == JsonValueKind.Object
         && args.TryGetProperty(name, out var value)
@@ -1953,6 +2081,11 @@ public sealed class CompanionRuntime : BackgroundService, ICompanionRuntime
             message = await CompanionMessages.AppendAsync(
                 db, row.TenantId, row.ConversationId, "companion", row.CompanionId, reply, peerMentions, null, now, cancellationToken)
                 .ConfigureAwait(false);
+            var runRecruitmentEvents = await db.RecruitmentEvents
+                .Where(x => x.TenantId == row.TenantId && x.RunId == row.Id && x.MessageId == null)
+                .ToListAsync(cancellationToken).ConfigureAwait(false);
+            foreach (var recruitmentEvent in runRecruitmentEvents)
+                recruitmentEvent.MessageId = message.Id;
             row.Status = "completed";
             row.ReplyMessageId = message.Id;
             row.Rounds = Math.Max(1, row.Rounds + 1);

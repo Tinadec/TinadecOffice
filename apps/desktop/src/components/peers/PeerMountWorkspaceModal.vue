@@ -366,6 +366,7 @@ async function handleSave() {
 
 .peer-mount-item {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 10px;
   padding: 10px 12px;

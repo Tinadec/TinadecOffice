@@ -174,10 +174,10 @@ defineExpose({ reload: load })
           type="button"
           class="doc-reader-action doc-reader-action--edit"
           :title="t('docReader.openInEditor')"
+          :aria-label="t('docReader.openInEditor')"
           @click="emit('edit')"
         >
           <Pencil :size="13" aria-hidden="true" />
-          <span>{{ t('docReader.edit') }}</span>
         </button>
       </div>
     </div>

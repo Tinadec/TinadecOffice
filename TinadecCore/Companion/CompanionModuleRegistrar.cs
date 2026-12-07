@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using TinadecCore.Abstractions;
 using TinadecCore.Abstractions.Ports;
+using TinadecCore.Companion.DenvBridge;
 using TinadecCore.Persistence;
 
 namespace TinadecCore.Companion;
@@ -20,6 +21,7 @@ public sealed class CompanionModuleRegistrar : IModuleRegistrar
         builder.Services.AddSingleton<CompanionSessionBackflowService>();
         builder.Services.AddSingleton<ICompanionSessionBackflow>(sp => sp.GetRequiredService<CompanionSessionBackflowService>());
         builder.Services.AddSingleton<CompanionService>();
+        builder.Services.AddSingleton<CompanionRecruitmentService>();
         builder.Services.AddSingleton<CompanionAvatarStore>();
         builder.Services.AddSingleton<CompanionRuntime>();
         builder.Services.AddSingleton<ICompanionRuntime>(sp => sp.GetRequiredService<CompanionRuntime>());
@@ -32,6 +34,7 @@ public sealed class CompanionModuleRegistrar : IModuleRegistrar
         builder.Services.AddSingleton<CompanionAutonomyService>();
         builder.Services.AddSingleton<CompanionAutonomyWorker>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<CompanionAutonomyWorker>());
+        builder.Services.AddDenvBridge();
         builder.RegisterModule(new ModuleDescriptor
         {
             ModuleId = ModuleId,
@@ -61,7 +64,8 @@ public sealed class CompanionModuleRegistrar : IModuleRegistrar
                 "companion_live2d_sdk",
                 "companion_work_session_connector",
                 "companion_session_backflow",
-                "companion_browser_connector"
+                "companion_browser_connector",
+                "companion_autonomous_recruitment"
             ],
             Language = "C#",
             HarnessPrimitives = [],

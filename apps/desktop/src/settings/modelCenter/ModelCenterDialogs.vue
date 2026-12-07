@@ -165,10 +165,9 @@ function readinessStatusLabel(status: string) {
         <header class="model-diagnostics-header">
           <div>
             <DialogTitle class="model-diagnostics-title">{{ t('settings.advancedDiagnostics') }}</DialogTitle>
-            <DialogDescription class="model-diagnostics-description">{{ t('settings.diagnosticsDescription') }}</DialogDescription>
           </div>
           <DialogClose as-child>
-            <UiButton variant="ghost" size="icon" :aria-label="t('common.close')">
+            <UiButton variant="ghost" size="icon" :title="t('common.close')" :aria-label="t('common.close')">
               <X :size="16" />
             </UiButton>
           </DialogClose>
@@ -180,7 +179,6 @@ function readinessStatusLabel(status: string) {
               <Database :size="17" />
               <div>
                 <span>{{ t('settings.modelProviderManagement') }}</span>
-                <strong>{{ t('settings.modelProviderManagementHint') }}</strong>
               </div>
               <UiBadge :variant="overview?.capabilities.provider_crud ? 'default' : 'secondary'">
                 {{ overview?.capabilities.provider_crud ? t('settings.writable') : t('settings.readOnly') }}
@@ -210,7 +208,6 @@ function readinessStatusLabel(status: string) {
             <div class="model-health-head">
               <div>
                 <h3>{{ t('settings.modelHealth') }}</h3>
-                <span>{{ t('settings.modelHealthHint') }}</span>
               </div>
               <UiBadge v-if="modelReadiness" :variant="readinessVariant(modelReadiness.status)">
                 <Circle :size="8" />
@@ -322,7 +319,7 @@ function readinessStatusLabel(status: string) {
                 </div>
               </div>
               <DialogClose as-child>
-                <UiButton variant="ghost" size="icon" :aria-label="t('common.close')">
+                <UiButton variant="ghost" size="icon" :title="t('common.close')" :aria-label="t('common.close')">
                   <X :size="16" />
                 </UiButton>
               </DialogClose>
@@ -457,13 +454,10 @@ function readinessStatusLabel(status: string) {
                 </span>
                 <div class="modal-header-info">
                   <DialogTitle as-child><h3>{{ t('settings.addProviderTemplate') }}</h3></DialogTitle>
-                  <DialogDescription as-child>
-                    <span class="modal-header-sub">{{ t('settings.templatePickerHint') }}</span>
-                  </DialogDescription>
                 </div>
               </div>
               <DialogClose as-child>
-                <UiButton variant="ghost" size="icon" :aria-label="t('common.close')">
+                <UiButton variant="ghost" size="icon" :title="t('common.close')" :aria-label="t('common.close')">
                   <X :size="16" />
                 </UiButton>
               </DialogClose>

@@ -149,7 +149,7 @@ onBeforeUnmount(() => {
         data-slot="dropdown-menu-content"
         :data-placement="placement"
         :class="cn(
-          'absolute z-50 min-w-[8rem] overflow-hidden rounded-[var(--radius-control-md,8px)] border border-[var(--border-default)] bg-[var(--surface-raised)] p-1 text-[var(--text-primary)] shadow-[var(--shadow-panel)] outline-none',
+          'absolute z-50 min-w-[8rem] max-h-[340px] overflow-y-auto overflow-x-hidden rounded-[var(--radius-control-md,8px)] border border-[var(--border-default)] bg-[var(--surface-raised)] p-1 text-[var(--text-primary)] shadow-[var(--shadow-panel)] outline-none',
           placement === 'top' ? 'bottom-full mb-1.5' : 'top-full mt-1.5',
           props.class,
         )"
@@ -162,6 +162,10 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+[data-slot="dropdown-menu-content"] > :deep(*) {
+  flex-shrink: 0;
+}
+
 .ui-pop-enter-active {
   transition: opacity 160ms var(--ease-spring-soft, cubic-bezier(0.16, 1, 0.3, 1)),
               transform 160ms var(--ease-spring-soft, cubic-bezier(0.16, 1, 0.3, 1));

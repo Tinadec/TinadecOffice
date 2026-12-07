@@ -405,7 +405,6 @@ onMounted(() => {
     <header class="oobe-stage-head">
       <span class="oobe-eyebrow">02 / 03</span>
       <h1>{{ label('oobe.provider.title', '连接模型或本机引擎') }}</h1>
-      <p>{{ label('oobe.provider.subtitle', '可直接启用本机已安装的 CLI / ACP 编程引擎，或填写 API 供应商密钥完成连通验证。') }}</p>
     </header>
 
     <div class="oobe-track-tabs" role="tablist" :aria-label="label('oobe.provider.title', '连接方式')">
@@ -454,13 +453,14 @@ onMounted(() => {
         </span>
         <UiButton
           variant="ghost"
-          size="xs"
+          size="icon"
           :disabled="cliScanning"
+          :title="label('oobe.provider.cliRescan', 'Rescan')"
+          :aria-label="label('oobe.provider.cliRescan', 'Rescan')"
           data-testid="oobe-rescan-cli"
           @click="refreshProvidersAndHarnesses"
         >
-          <RefreshCw :size="12" :class="{ spinning: cliScanning }" />
-          <span>{{ label('oobe.provider.cliRescan', '重新检测') }}</span>
+          <RefreshCw :size="13" :class="{ spinning: cliScanning }" aria-hidden="true" />
         </UiButton>
       </div>
 
@@ -521,7 +521,6 @@ onMounted(() => {
       </ul>
 
       <div v-else-if="!cliScanning" class="oobe-cli-empty" data-testid="oobe-cli-empty">
-        <p>{{ label('oobe.provider.cliEmptyDesc', '若本机安装了 Claude Code、Codex、Gemini CLI 或 OpenCode，完成登录后点击「重新检测」即可启用；也可以直接通过 API 密钥接入。') }}</p>
         <UiButton variant="outline" size="sm" @click="selectTrack('api')">
           <span>{{ label('oobe.provider.switchToApi', '改用 API 供应商密钥') }}</span>
           <ArrowRight :size="13" />
@@ -641,9 +640,15 @@ onMounted(() => {
       >
         <AlertTriangle :size="14" class="oobe-probe-error__icon" aria-hidden="true" />
         <p>{{ probeErrorMessage(probeError) }}</p>
-        <UiButton variant="outline" size="xs" :disabled="saving" @click="retryProbeOnly">
-          <RefreshCw :size="12" />
-          <span>{{ label('oobe.provider.retryProbe', '重试') }}</span>
+        <UiButton
+          variant="outline"
+          size="icon"
+          :disabled="saving"
+          :title="label('oobe.provider.retryProbe', 'Retry')"
+          :aria-label="label('oobe.provider.retryProbe', 'Retry')"
+          @click="retryProbeOnly"
+        >
+          <RefreshCw :size="13" aria-hidden="true" />
         </UiButton>
       </div>
     </div>

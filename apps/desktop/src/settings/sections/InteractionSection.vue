@@ -118,13 +118,11 @@ async function handleResetDefaults(): Promise<void> {
 <template>
   <div class="interaction-section" data-testid="interaction-section">
     <h2>{{ t('settings.interaction') }}</h2>
-    <p class="appearance-lead">{{ t('uiPreferences.interactionLead') }}</p>
 
     <!-- 1. Workspace Drop Default Action -->
     <section class="appearance-group">
       <div class="appearance-group-head">
         <h3>{{ t('uiPreferences.dropActionTitle') }}</h3>
-        <p>{{ t('uiPreferences.dropActionHint') }}</p>
       </div>
       <div class="pref-choice-stack" role="radiogroup" :aria-label="t('uiPreferences.dropActionTitle')">
         <button
@@ -151,7 +149,6 @@ async function handleResetDefaults(): Promise<void> {
     <section class="appearance-group">
       <div class="appearance-group-head">
         <h3>{{ t('uiPreferences.spatialPromoteTitle') }}</h3>
-        <p>{{ t('uiPreferences.spatialPromoteHint') }}</p>
       </div>
       <div class="pref-choice-stack" role="radiogroup" :aria-label="t('uiPreferences.spatialPromoteTitle')">
         <button
@@ -178,7 +175,6 @@ async function handleResetDefaults(): Promise<void> {
     <section class="appearance-group">
       <div class="appearance-group-head">
         <h3>{{ t('uiPreferences.reducedMotionTitle') }}</h3>
-        <p>{{ t('uiPreferences.reducedMotionHint') }}</p>
       </div>
       <div class="pref-choice-row" role="radiogroup" :aria-label="t('uiPreferences.reducedMotionTitle')">
         <button
@@ -205,29 +201,30 @@ async function handleResetDefaults(): Promise<void> {
     <section class="appearance-group" data-testid="preferences-config-card">
       <div class="appearance-group-head">
         <h3>{{ t('uiPreferences.configCardTitle') }}</h3>
-        <p>{{ t('uiPreferences.configCardHint') }}</p>
       </div>
       <div class="pref-toml-box">
         <code class="pref-toml-path" data-testid="preferences-toml-path">{{ resolvedTomlPath }}</code>
         <div class="pref-toml-actions">
           <UiButton
-            variant="outline"
-            size="sm"
+            variant="ghost"
+            size="icon"
+            :title="t('uiPreferences.revealInFolder')"
+            :aria-label="t('uiPreferences.revealInFolder')"
             data-testid="preferences-reveal-btn"
             @click="handleRevealInFolder"
           >
             <FolderOpen :size="14" />
-            <span>{{ t('uiPreferences.revealInFolder') }}</span>
           </UiButton>
           <UiButton
-            variant="outline"
-            size="sm"
+            variant="ghost"
+            size="icon"
             :disabled="saving"
+            :title="t('uiPreferences.resetDefaults')"
+            :aria-label="t('uiPreferences.resetDefaults')"
             data-testid="preferences-reset-btn"
             @click="handleResetDefaults"
           >
             <RotateCcw :size="14" />
-            <span>{{ t('uiPreferences.resetDefaults') }}</span>
           </UiButton>
         </div>
       </div>

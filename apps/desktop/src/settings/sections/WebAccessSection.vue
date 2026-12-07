@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Globe, KeyRound, Lock, LogOut, RefreshCw, Save, ShieldCheck } from '@lucide/vue'
 import { UiBadge, UiButton, UiInput, UiLabel, UiSwitch, UiTextarea } from '@/components/ui'
+import InfoTip from '@/components/ui/InfoTip.vue'
 import { ApiError } from '@/lib/apiError'
 import { useHostAccess } from '@/lib/hostAccess'
 import { resolveWebGatewayBase } from '@/lib/hostConnection'
@@ -203,7 +204,6 @@ defineExpose({
         <Globe :size="18" />
         <div>
           <h2>{{ t('webAccess.title') }}</h2>
-          <p>{{ t('webAccess.description') }}</p>
         </div>
       </div>
       <div class="web-access-badges">
@@ -211,8 +211,9 @@ defineExpose({
         <UiBadge variant="secondary">{{ currentAuthMethod }}</UiBadge>
         <UiButton
           variant="ghost"
-          size="sm"
+          size="icon"
           :disabled="loading || !canAccessBackend"
+          :title="t('common.refresh')"
           :aria-label="t('common.refresh')"
           @click="loadSettings"
         >
@@ -224,8 +225,10 @@ defineExpose({
     <div class="web-access-card">
       <div class="web-access-row">
         <div>
-          <strong>{{ t('webAccess.loopbackAutoLogin') }}</strong>
-          <p>{{ t('webAccess.loopbackAutoLoginHint') }}</p>
+          <strong class="inline-flex items-center gap-1.5">
+            {{ t('webAccess.loopbackAutoLogin') }}
+            <InfoTip :text="t('webAccess.loopbackAutoLoginHint')" />
+          </strong>
         </div>
         <UiSwitch v-model="allowLoopbackAutoLogin" @update:model-value="dirty = true" />
       </div>
@@ -277,7 +280,6 @@ defineExpose({
           <KeyRound :size="16" />
           <div>
             <strong>{{ t('webAccess.oidcSection') }}</strong>
-            <p>{{ t('webAccess.oidcHint') }}</p>
           </div>
         </div>
         <UiSwitch v-model="oidcEnabled" @update:model-value="dirty = true" />
@@ -311,8 +313,10 @@ defineExpose({
         <div class="web-access-card-head-inline">
           <ShieldCheck :size="16" />
           <div>
-            <strong>{{ t('webAccess.cloudflareSection') }}</strong>
-            <p>{{ t('webAccess.cloudflareHint', { trustProxy }) }}</p>
+            <strong class="inline-flex items-center gap-1.5">
+              {{ t('webAccess.cloudflareSection') }}
+              <InfoTip :text="t('webAccess.cloudflareHint', { trustProxy })" />
+            </strong>
           </div>
         </div>
         <UiSwitch v-model="cloudflareAccessEnabled" @update:model-value="dirty = true" />
@@ -337,7 +341,6 @@ defineExpose({
           />
         </div>
       </div>
-      <p class="web-access-cf-limit-note">{{ t('webAccess.cloudflareLimitNote') }}</p>
     </div>
 
     <footer class="web-access-footer">

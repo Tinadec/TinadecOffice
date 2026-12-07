@@ -2,6 +2,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch, type ComputedRef, typ
 import {
   COMPANION_DELTA_EVENT,
   COMPANION_PROPOSAL_EVENT,
+  COMPANION_RECRUITMENT_EVENT,
   COMPANION_RUN_EVENT,
   COMPANION_SETTINGS_EVENT,
   COMPANION_STAGE_CUE_EVENT,
@@ -9,6 +10,7 @@ import {
   COMPANION_TOPIC_UPDATED_EVENT,
   COMPANION_WORK_SESSION_EVENT,
   type CompanionEventNotice,
+  type CompanionRecruitmentEventNotice,
   type CompanionTopicUpdatedNotice,
   type CompanionWorkSessionNotice,
 } from '@/events/companionEventTypes'
@@ -91,6 +93,8 @@ export const feedFilter: Ref<CompanionFeedFilter> = ref('all')
 export const streamingTurns: Ref<Record<string, CompanionLiveTurn>> = ref({})
 export const stageCues: Ref<Record<string, CompanionStageCue>> = ref({})
 export const liveProposals: Ref<CompanionProposalNotice[]> = ref([])
+/** Latest live autonomous recruitment events keyed by conversationId, updated by `companion.recruitment` SSE frames. */
+export const liveRecruitmentEvents: Ref<Record<string, CompanionRecruitmentEventNotice[]>> = ref({})
 /** Latest live topic summaries keyed by parent root message ID, updated immediately by `companion.topic_updated`. */
 export const liveTopicSummaries: Ref<Record<string, CompanionTopicUpdatedNotice>> = ref({})
 
@@ -346,7 +350,27 @@ export function applyBrowserTakenOver(sessionId: string): void {
   updateCachedWorkSession(sessionId, updated)
 }
 
+export function upsertLiveRecruitmentEvent(event: CompanionRecruitmentEventNotice): void {
+  const convId = event.conversation_id
+  if (!convId) return
+  const existing = liveRecruitmentEvents.value[convId] ?? []
+  const idx = existing.findIndex((item) => item.id === event.id)
+  const nextList = idx >= 0
+    ? existing.map((item, at) => (at === idx ? event : item))
+    : [...existing, event]
+  liveRecruitmentEvents.value = {
+    ...liveRecruitmentEvents.value,
+    [convId]: nextList,
+  }
+}
+
 export function applyLiveStreamNotice(notice: CompanionEventNotice): boolean {
+  if (notice.type === COMPANION_RECRUITMENT_EVENT) {
+    if (notice.recruitmentEvent) {
+      upsertLiveRecruitmentEvent(notice.recruitmentEvent)
+    }
+    return false
+  }
   if (notice.type === COMPANION_TOPIC_UPDATED_EVENT) {
     const updated = notice.topicUpdated
     if (updated?.rootMessageId) {
@@ -479,6 +503,7 @@ export function applyLiveStreamNotice(notice: CompanionEventNotice): boolean {
 
 function sourcesFor(notice: CompanionEventNotice): CompanionSource[] {
   if (notice.type === COMPANION_SETTINGS_EVENT) return ['settings', 'companions']
+  if (notice.type === COMPANION_RECRUITMENT_EVENT) return ['companions', 'conversations', 'activity']
   const sources: CompanionSource[] = ['activity']
   if (notice.conversationId) sources.push('conversations')
   if (notice.type === COMPANION_RUN_EVENT || notice.kind === 'message_sent' || notice.kind?.startsWith('autonomy_')) {
@@ -648,6 +673,7 @@ export function useCompanionCenter() {
     streamingTurns,
     stageCues,
     liveProposals,
+    liveRecruitmentEvents,
     liveTopicSummaries,
     workSessionsByCompanion,
     liveWorkSessions,
@@ -674,6 +700,7 @@ export function resetCompanionStore(): void {
   streamingTurns.value = {}
   stageCues.value = {}
   liveProposals.value = []
+  liveRecruitmentEvents.value = {}
   liveTopicSummaries.value = {}
   workSessionsByCompanion.value = {}
   liveWorkSessions.value = {}

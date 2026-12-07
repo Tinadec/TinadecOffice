@@ -236,6 +236,8 @@ function onGroupDrop(event: DragEvent, group: BoardTaskGroup) {
                 v-if="hasField('spatial_ref') && task.spatial_ref"
                 type="button"
                 class="board-list-spatial ui-pressable"
+                :title="t('board.jumpToSpatial')"
+                :aria-label="t('board.jumpToSpatial')"
                 @click.stop="emit('jump-spatial', task)"
               >
                 <Waypoints :size="11" />

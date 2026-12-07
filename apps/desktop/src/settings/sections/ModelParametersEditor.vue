@@ -146,7 +146,6 @@ async function save() {
   <form class="model-parameters-editor" :aria-busy="busy" @submit.prevent="save">
     <fieldset :disabled="busy">
       <legend>{{ t('settings.modelParametersFor', { model }) }}</legend>
-      <p class="quiet" id="model-parameters-help">{{ t('settings.modelParametersHint') }}</p>
       <div class="model-parameters-fields">
         <div v-if="supportsReasoning" class="settings-field model-reasoning-field">
           <ReasoningEffortSlider id="model-reasoning" v-model="form.effort" :label="t('settings.modelReasoningEffort')" />
@@ -154,7 +153,7 @@ async function save() {
         <div v-for="field in numberFields" :key="field.key" class="settings-field" :data-invalid="invalidFields.has(field.key) || undefined" :data-disabled="field.disabled || undefined">
           <label :for="`model-parameter-${field.key}`">{{ t(field.label) }}</label>
           <UiInput :id="`model-parameter-${field.key}`" v-model="form[field.key]" type="number" :min="field.min" :max="field.max" :step="field.step" :disabled="field.disabled"
-            :aria-invalid="invalidFields.has(field.key)" :aria-describedby="invalidFields.has(field.key) ? `model-error-${field.key}` : 'model-parameters-help'" :placeholder="t('settings.modelDefaultParameter')" />
+            :aria-invalid="invalidFields.has(field.key)" :aria-describedby="invalidFields.has(field.key) ? `model-error-${field.key}` : undefined" :placeholder="t('settings.modelDefaultParameter')" />
           <span v-if="invalidFields.has(field.key)" :id="`model-error-${field.key}`" class="model-parameter-error">{{ t(field.key === 'maxTokens' ? 'settings.modelIntegerRequired' : 'settings.modelRangeRequired', { max: field.max }) }}</span>
         </div>
       </div>

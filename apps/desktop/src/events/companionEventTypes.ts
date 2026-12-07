@@ -25,6 +25,8 @@ export const COMPANION_STAGE_CUE_EVENT = 'companion.stage_cue'
 export const COMPANION_WORK_SESSION_EVENT = 'companion.work_session'
 /** Live topic summary update pushed whenever a topic is created, renamed, or receives a reply. */
 export const COMPANION_TOPIC_UPDATED_EVENT = 'companion.topic_updated'
+/** Live autonomous recruitment event (`pull` or `recruit`, auto_notify or require_approval). */
+export const COMPANION_RECRUITMENT_EVENT = 'companion.recruitment'
 
 export const COMPANION_EVENT_TYPES = [
   COMPANION_ACTIVITY_EVENT,
@@ -36,6 +38,7 @@ export const COMPANION_EVENT_TYPES = [
   COMPANION_STAGE_CUE_EVENT,
   COMPANION_WORK_SESSION_EVENT,
   COMPANION_TOPIC_UPDATED_EVENT,
+  COMPANION_RECRUITMENT_EVENT,
 ] as const
 
 export type CompanionEventType = (typeof COMPANION_EVENT_TYPES)[number]
@@ -86,6 +89,39 @@ export interface CompanionTopicUpdatedNotice {
   mirroredMessageId: string | null
 }
 
+export interface CompanionRecruitmentDraftNotice {
+  name: string
+  role_summary: string | null
+  system_prompt: string | null
+  avatar: string | null
+  model: string | null
+  model_purpose: string | null
+  tool_scope: string[] | null
+}
+
+export interface CompanionRecruitmentEventNotice {
+  id: string
+  kind: 'pull' | 'recruit'
+  status: 'applied' | 'pending_approval' | 'approved' | 'rejected' | 'undone'
+  actor_companion_id: string | null
+  actor_name: string | null
+  target_companion_id: string | null
+  target_name: string
+  target_avatar: string | null
+  role_summary: string | null
+  rationale: string | null
+  conversation_id: string
+  topic_id: string | null
+  message_id: string | null
+  run_id: string | null
+  draft_spec: CompanionRecruitmentDraftNotice | null
+  can_undo: boolean
+  revision?: number
+  created_at: string
+  updated_at: string | null
+  decided_at: string | null
+}
+
 /**
  * The `data:` body of one SSE frame. Field names match Core's snake_case wire shape across both
  * durable journal rows and ephemeral `ICompanionStreamBroker` frames.
@@ -94,6 +130,18 @@ export interface CompanionEventPayload {
   seq?: number
   id?: string
   kind?: string
+  actor_companion_id?: string | null
+  actor_name?: string | null
+  target_companion_id?: string | null
+  target_name?: string | null
+  target_avatar?: string | null
+  role_summary?: string | null
+  rationale?: string | null
+  message_id?: string | null
+  draft_spec?: Record<string, unknown> | null
+  can_undo?: boolean | null
+  revision?: number | null
+  decided_at?: string | null
   companion_id?: string | null
   conversation_id?: string | null
   parent_conversation_id?: string | null
@@ -176,6 +224,7 @@ export interface CompanionEventNotice {
   gesture?: string | null
   workSession?: CompanionWorkSessionNotice | null
   topicUpdated?: CompanionTopicUpdatedNotice | null
+  recruitmentEvent?: CompanionRecruitmentEventNotice | null
 }
 
 export const COMPANION_EVENT_CHANNEL = 'tinadec.companion-events'

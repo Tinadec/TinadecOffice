@@ -19,7 +19,8 @@ public sealed class CompanionConversationService(
     ITenantContextAccessor tenant,
     ICompanionRuntime runtime,
     ICompanionChannel? channel = null,
-    ICompanionStreamBroker? streamBroker = null)
+    ICompanionStreamBroker? streamBroker = null,
+    CompanionService? companionService = null)
 {
     private const int DefaultTurnBudget = 6;
     private readonly ICompanionChannel _channel = channel ?? new CompanionChannelService(dbFactory, runtime, streamBroker);
@@ -758,6 +759,7 @@ public sealed class CompanionConversationService(
                 CreatedAt = now
             });
             await CompanionActivities.SaveAsync(db, tenantId, cancellationToken).ConfigureAwait(false);
+            companionService?.RaiseMembershipChanged(tenantId, group.Id, null, companionId, "added");
             return new CompanionConversationOutcome(
                 await BuildConversationAsync(db, tenantId, group, cancellationToken).ConfigureAwait(false), group.Id, title);
         }
@@ -808,6 +810,7 @@ public sealed class CompanionConversationService(
             CreatedAt = now
         });
         await CompanionActivities.SaveAsync(db, tenantId, cancellationToken).ConfigureAwait(false);
+        companionService?.RaiseMembershipChanged(tenantId, conversation.Id, null, companionId, "added");
         return new CompanionConversationOutcome(
             await BuildConversationAsync(db, tenantId, conversation, cancellationToken).ConfigureAwait(false),
             conversation.Id, conversation.Title);
@@ -847,6 +850,7 @@ public sealed class CompanionConversationService(
                 CreatedAt = now
             });
             await CompanionActivities.SaveAsync(db, tenantId, cancellationToken).ConfigureAwait(false);
+            companionService?.RaiseMembershipChanged(tenantId, conversationId, null, companionId, "removed");
         }
         return await BuildConversationAsync(db, tenantId, conversation, cancellationToken).ConfigureAwait(false);
     }
@@ -899,12 +903,23 @@ public sealed class CompanionConversationService(
             db, tenantId, conversationId, rows.Select(x => x.Id).ToList(), cancellationToken).ConfigureAwait(false);
         var sourceTopicTitles = await CompanionTopicAggregator.LoadTopicTitlesAsync(
             db, tenantId, rows.Select(x => x.SourceTopicId), cancellationToken).ConfigureAwait(false);
+        var messageIds = rows.Select(x => x.Id).ToList();
+        var recruitmentByMessage = messageIds.Count == 0
+            ? new Dictionary<Guid, List<object>>()
+            : (await db.RecruitmentEvents.AsNoTracking()
+                .Where(x => x.TenantId == tenantId && x.MessageId != null && messageIds.Contains(x.MessageId.Value))
+                .ToListAsync(cancellationToken).ConfigureAwait(false))
+                .OrderBy(x => x.CreatedAt)
+                .ThenBy(x => x.Id)
+                .GroupBy(x => x.MessageId!.Value)
+                .ToDictionary(g => g.Key, g => g.Select(CompanionContracts.RecruitmentEventJson).ToList());
         return rows.Select(row => CompanionContracts.MessageJson(
             row,
             AuthorName(row, names),
             CompanionMessages.DeserializeAddressed(row.AddressedToJson),
             topicSummaries.GetValueOrDefault(row.Id),
-            row.SourceTopicId is { } sourceTopicId ? sourceTopicTitles.GetValueOrDefault(sourceTopicId) : null)).ToList();
+            row.SourceTopicId is { } sourceTopicId ? sourceTopicTitles.GetValueOrDefault(sourceTopicId) : null,
+            recruitmentByMessage.GetValueOrDefault(row.Id))).ToList();
     }
 
     /// <summary>

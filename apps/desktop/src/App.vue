@@ -24,6 +24,7 @@ import { evaluateOobeAdmission } from '@/composables/useOobe'
 import AppSplash from '@/components/AppSplash.vue'
 import NotificationIslandHost from '@/components/NotificationIslandHost.vue'
 import NotificationDetailDialog from '@/components/NotificationDetailDialog.vue'
+import UpdateReminderIsland from '@/components/ui/UpdateReminderIsland.vue'
 import SelectionContextMenu from '@/components/SelectionContextMenu.vue'
 import CommandPalette from '@/components/CommandPalette.vue'
 import OobeWizardModal from '@/components/oobe/OobeWizardModal.vue'
@@ -395,6 +396,7 @@ onBeforeUnmount(() => {
   </div>
   <NotificationIslandHost />
   <NotificationDetailDialog />
+  <UpdateReminderIsland v-if="!isChildWindow && !isPetWindow" />
   <SelectionContextMenu />
   <CommandPalette />
   <RecoveryCheckDialog

@@ -2,7 +2,7 @@
 import type { editor } from 'monaco-editor'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Columns2, Rows3 } from '@lucide/vue'
+import { Columns2, Plus, RotateCcw, Rows3 } from '@lucide/vue'
 import { useMonacoDiff } from '@/composables/useMonacoDiff'
 import { parseUnifiedDiff } from '@/gitDiffParser'
 import { recordPerfMark } from '@/lib/perfFreezeProbe'
@@ -277,6 +277,7 @@ watch(sideBySide, () => {
           type="button"
           class="icon-button diff-viewer-mode"
           :title="sideBySide ? t('context.gitDiffInlineMode') : t('context.gitDiffSideBySideMode')"
+          :aria-label="sideBySide ? t('context.gitDiffInlineMode') : t('context.gitDiffSideBySideMode')"
           @click="sideBySide = !sideBySide"
         >
           <component :is="sideBySide ? Rows3 : Columns2" :size="14" />
@@ -284,22 +285,24 @@ watch(sideBySide, () => {
         <button
           v-if="enableHunkActions"
           type="button"
-          class="secondary-button diff-viewer-action"
+          class="icon-button diff-viewer-mode"
           :disabled="!currentEntry || currentBinary"
           :title="t('context.gitDiffStageHunk')"
+          :aria-label="t('context.gitDiffStageHunk')"
           @click="stageCurrent"
         >
-          <span>{{ t('context.gitDiffStageHunk') }}</span>
+          <Plus :size="14" />
         </button>
         <button
           v-if="enableHunkActions"
           type="button"
-          class="secondary-button diff-viewer-action"
+          class="icon-button diff-viewer-mode"
           :disabled="!currentEntry || currentBinary"
           :title="t('context.gitDiffDiscardHunk')"
+          :aria-label="t('context.gitDiffDiscardHunk')"
           @click="discardCurrent"
         >
-          <span>{{ t('context.gitDiffDiscardHunk') }}</span>
+          <RotateCcw :size="14" />
         </button>
       </div>
     </div>

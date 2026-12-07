@@ -7,28 +7,28 @@
  *    and `max_bot_hop_depth` (`0..10`, default `3`; `0` disables bot-to-bot auto-relay).
  *    (`buddy_companion_id` is purged per Phase 7 unification.)
  * 2. Unified Companion Avatar Library (`PetsSection` embedded: pixel sprites + Live2D + BYO SDK).
- * 3. Companion Bots directory + inline editor + `CompanionEditorDrawer` slide-over support.
+ * 3. Companion Bots directory unified with Main-Stage `CompanionProfileStudio` & `CompanionDenvBridgePanel`.
  */
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Archive, Bot, PanelRightOpen, Plus, RefreshCw } from '@lucide/vue'
+import { Archive, Plus, RefreshCw, Server } from '@lucide/vue'
 import { UiBadge, UiButton, UiSwitch } from '@/components/ui'
-import AgentPetAvatar from '@/components/pets/AgentPetAvatar.vue'
+import InfoTip from '@/components/ui/InfoTip.vue'
+import CompanionAvatar from '@/components/companion/CompanionAvatar.vue'
+import CompanionProfileStudio, { type CompanionStudioTab } from '@/components/companion/CompanionProfileStudio.vue'
+import CompanionDenvBridgePanel from '@/components/companion/CompanionDenvBridgePanel.vue'
 import { useNotifications } from '@/composables/useNotifications'
 import { toErrorState, type ErrorState } from '@/composables/useErrorState'
 import { useHostAccess } from '@/lib/hostAccess'
 import { isCompanionRevisionConflict } from '@/lib/companionConflict'
-import { avatarKindOf } from '@/pets/avatarKind'
 import type { CompanionSettingsTab } from '@/lib/pageRequests'
 import {
   companionApi,
-  type CompanionAvatar,
+  type CompanionAvatar as Live2dCompanionAvatar,
   type CompanionDetail,
   type CompanionSettings,
   type CompanionSummary,
 } from '@/lib/companionApi'
-import CompanionEditor from './companion/CompanionEditor.vue'
-import CompanionEditorDrawer from './CompanionEditorDrawer.vue'
 import PetsSection from './PetsSection.vue'
 
 type CompanionSettingsWithHop = CompanionSettings & {
@@ -53,15 +53,9 @@ const settingsConflict = ref(false)
 const savingGlobal = ref(false)
 const busyId = ref<string | null>(null)
 
-const createOpen = ref(false)
-const creating = ref(false)
-const createError = ref('')
-const createForm = reactive({ name: '', tagline: '' })
+const studioView = ref<'edit' | 'create' | 'denv-bridge'>('edit')
 
-const drawerOpen = ref(false)
-const drawerCompanionId = ref<string | null>(null)
-
-const avatars = ref<CompanionAvatar[]>([])
+const avatars = ref<Live2dCompanionAvatar[]>([])
 const avatarsLoading = ref(false)
 const avatarsFailure = ref<ErrorState | null>(null)
 
@@ -69,6 +63,21 @@ const pendingSelectId = ref<string | null>(props.companionRequest?.id ?? null)
 const editorTab = ref<CompanionSettingsTab>(props.companionRequest?.tab ?? 'identity')
 const editorRequestSeq = ref(0)
 let readGeneration = 0
+
+function mapSettingsTabToStudioTab(tab: CompanionSettingsTab): CompanionStudioTab {
+  switch (tab) {
+    case 'memory':
+    case 'skills':
+    case 'connections':
+      return 'memorySkills'
+    case 'autonomy':
+      return 'autonomy'
+    default:
+      return 'persona'
+  }
+}
+
+const studioInitialTab = computed<CompanionStudioTab>(() => mapSettingsTabToStudioTab(editorTab.value))
 
 const activeCompanions = computed(() => companions.value.filter((item) => item.status !== 'archived'))
 const archivedCompanions = computed(() => companions.value.filter((item) => item.status === 'archived'))
@@ -155,21 +164,7 @@ watch(() => props.companionRequest, (request) => {
 function selectCompanion(id: string) {
   if (!companions.value.some((item) => item.id === id)) return
   selectedId.value = id
-}
-
-function openDrawerForCompanion(id: string | null) {
-  drawerCompanionId.value = id
-  drawerOpen.value = true
-}
-
-async function onDrawerCreated(created: CompanionDetail) {
-  pendingSelectId.value = created.id
-  await loadList()
-  selectedId.value = created.id
-}
-
-async function onDrawerSaved() {
-  await loadList()
+  studioView.value = 'edit'
 }
 
 async function patchGlobal(patch: {
@@ -219,46 +214,30 @@ function onMaxBotHopDepthChange(event: Event) {
 }
 
 function openCreate() {
-  createForm.name = ''
-  createForm.tagline = ''
-  createError.value = ''
-  createOpen.value = true
+  studioView.value = 'create'
 }
 
-function closeCreate() {
-  createOpen.value = false
-  creating.value = false
+function openDenvBridge() {
+  studioView.value = 'denv-bridge'
 }
 
-async function createCompanion() {
-  const name = createForm.name.trim()
-  if (!name) {
-    createError.value = t('settings.companions.createNameRequired')
+async function onStudioCreated(created: CompanionDetail) {
+  pendingSelectId.value = created.id
+  studioView.value = 'edit'
+  await loadList()
+  selectedId.value = created.id
+}
+
+async function onStudioSaved() {
+  await loadList()
+}
+
+function onStudioBack() {
+  if (studioView.value !== 'edit') {
+    studioView.value = 'edit'
     return
   }
-  creating.value = true
-  createError.value = ''
-  try {
-    const created = await companionApi.createCompanion({
-      name,
-      tagline: createForm.tagline.trim() || null,
-      model_purpose: 'chat',
-    })
-    pendingSelectId.value = created.id
-    createOpen.value = false
-    createForm.name = ''
-    createForm.tagline = ''
-    await loadList()
-    selectedId.value = created.id
-  } catch (error) {
-    if (isCompanionRevisionConflict(error)) {
-      createError.value = t('settings.companions.conflictBody')
-      return
-    }
-    createError.value = toErrorState(error, t('settings.companions.createFailed')).message
-  } finally {
-    creating.value = false
-  }
+  selectedId.value = null
 }
 
 async function archiveCompanion(companion: CompanionSummary) {
@@ -293,11 +272,9 @@ async function archiveCompanion(companion: CompanionSummary) {
     <header class="companion-head">
       <div class="companion-head-copy">
         <h2>{{ t('settings.companions.title') }}</h2>
-        <p class="companion-subtitle">{{ t('settings.companions.subtitle') }}</p>
       </div>
-      <UiButton variant="outline" size="sm" data-testid="companion-refresh" :disabled="loading || !canAccessBackend" @click="refresh">
+      <UiButton variant="ghost" size="icon" data-testid="companion-refresh" :disabled="loading || !canAccessBackend" :title="t('common.refresh')" :aria-label="t('common.refresh')" @click="refresh">
         <RefreshCw :size="14" />
-        <span>{{ t('common.refresh') }}</span>
       </UiButton>
     </header>
 
@@ -333,12 +310,10 @@ async function archiveCompanion(companion: CompanionSummary) {
             {{ companion.name }}
           </option>
         </select>
-        <p class="companion-hint">{{ t('settings.companions.mainCompanionHint') }}</p>
       </div>
       <div class="companion-switch-row">
         <div class="companion-switch-copy">
           <strong>{{ t('settings.companions.globalPause') }}</strong>
-          <p class="companion-hint">{{ t('settings.companions.globalPauseHint') }}</p>
         </div>
         <UiSwitch
           data-testid="companion-global-pause"
@@ -350,7 +325,6 @@ async function archiveCompanion(companion: CompanionSummary) {
       <div class="companion-switch-row">
         <div class="companion-switch-copy">
           <strong>{{ t('settings.companions.recruitLimit') }}</strong>
-          <p class="companion-hint">{{ t('settings.companions.recruitLimitHint') }}</p>
         </div>
         <input
           class="companion-recruit-limit"
@@ -366,8 +340,10 @@ async function archiveCompanion(companion: CompanionSummary) {
       </div>
       <div class="companion-switch-row">
         <div class="companion-switch-copy">
-          <strong>{{ t('settings.companions.maxBotHopDepth') }}</strong>
-          <p class="companion-hint">{{ t('settings.companions.maxBotHopDepthHint') }}</p>
+          <strong class="inline-flex items-center gap-1.5">
+            {{ t('settings.companions.maxBotHopDepth') }}
+            <InfoTip :text="t('settings.companions.maxBotHopDepthHint')" />
+          </strong>
         </div>
         <input
           class="companion-recruit-limit"
@@ -396,15 +372,14 @@ async function archiveCompanion(companion: CompanionSummary) {
         <h3>{{ t('settings.companions.listTitle') }}</h3>
         <div class="companion-list-head-actions">
           <UiButton
-            v-if="selectedId"
             variant="outline"
             size="sm"
-            data-testid="companion-open-drawer"
+            data-testid="companion-settings-denv-bridge"
             :disabled="!canAccessBackend"
-            @click="openDrawerForCompanion(selectedId)"
+            @click="openDenvBridge"
           >
-            <PanelRightOpen :size="14" />
-            <span>{{ t('settings.companions.openDrawerEdit') }}</span>
+            <Server :size="14" />
+            <span>{{ t('companionCenter.denvBridge.entryButton') }}</span>
           </UiButton>
           <UiButton size="sm" data-testid="companion-create-open" :disabled="!canAccessBackend" @click="openCreate">
             <Plus :size="14" />
@@ -430,10 +405,10 @@ async function archiveCompanion(companion: CompanionSummary) {
           :data-testid="`companion-row-${companion.id}`"
         >
           <button type="button" class="companion-row-main" :aria-pressed="companion.id === selectedId" @click="selectCompanion(companion.id)">
-            <AgentPetAvatar
+            <CompanionAvatar
               class="companion-avatar"
-              :pet-slug="companion.avatar ?? ''"
-              :avatar-kind="avatarKindOf(companion.avatar, live2dIds) ?? 'sprite'"
+              :companion="companion"
+              :live2d-ids="live2dIds"
               :size="26"
               :alt="companion.name"
             />
@@ -447,13 +422,14 @@ async function archiveCompanion(companion: CompanionSummary) {
           <UiButton
             v-if="companion.status !== 'archived'"
             variant="ghost"
-            size="sm"
+            size="icon"
             :disabled="busyId !== null"
+            :title="t('settings.companions.archiveAction')"
+            :aria-label="t('settings.companions.archiveAction')"
             :data-testid="`companion-archive-${companion.id}`"
             @click="archiveCompanion(companion)"
           >
             <Archive :size="14" />
-            <span>{{ t('settings.companions.archiveAction') }}</span>
           </UiButton>
         </li>
       </ul>
@@ -462,49 +438,36 @@ async function archiveCompanion(companion: CompanionSummary) {
       </p>
     </section>
 
-    <div v-if="createOpen" class="companion-modal-backdrop" @click.self="closeCreate">
-      <div class="companion-modal" role="dialog" aria-modal="true" :aria-label="t('settings.companions.createTitle')">
-        <div class="companion-modal-head">
-          <Bot :size="16" aria-hidden="true" />
-          <h3>{{ t('settings.companions.createTitle') }}</h3>
-        </div>
-        <div class="companion-field">
-          <label for="companion-create-name">{{ t('settings.companions.createName') }}</label>
-          <input id="companion-create-name" v-model="createForm.name" class="settings-select" data-testid="companion-create-name" type="text" />
-        </div>
-        <div class="companion-field">
-          <label for="companion-create-tagline">{{ t('settings.companions.createTagline') }}</label>
-          <input id="companion-create-tagline" v-model="createForm.tagline" class="settings-select" data-testid="companion-create-tagline" type="text" />
-        </div>
-        <p v-if="createError" role="alert" class="companion-error-text" data-testid="companion-create-error">{{ createError }}</p>
-        <div class="companion-modal-actions">
-          <UiButton variant="ghost" size="sm" :disabled="creating" @click="closeCreate">{{ t('common.cancel') }}</UiButton>
-          <UiButton size="sm" data-testid="companion-create-confirm" :disabled="creating" @click="createCompanion">
-            {{ t('settings.companions.createConfirm') }}
-          </UiButton>
-        </div>
-      </div>
-    </div>
-
-    <CompanionEditor
-      v-if="selectedId && !drawerOpen"
+    <CompanionDenvBridgePanel
+      v-if="studioView === 'denv-bridge'"
+      :companions="activeCompanions"
+      :live2d-slugs="live2dIds"
+      class="companion-studio-host"
+      @back="onStudioBack"
+    />
+    <CompanionProfileStudio
+      v-else-if="studioView === 'create'"
+      key="settings-create"
+      :companion-id="null"
+      :live2d-avatars="avatars"
+      class="companion-studio-host"
+      @back="onStudioBack"
+      @created="onStudioCreated"
+      @saved="onStudioSaved"
+      @open-denv-bridge="openDenvBridge"
+    />
+    <CompanionProfileStudio
+      v-else-if="selectedId"
       :key="`${selectedId}:${editorRequestSeq}`"
       :companion-id="selectedId"
-      :initial-tab="editorTab"
+      :initial-tab="studioInitialTab"
       :live2d-avatars="avatars"
-      class="companion-editor-host"
-      @saved="loadList"
+      class="companion-studio-host"
+      @back="onStudioBack"
+      @saved="onStudioSaved"
+      @open-denv-bridge="openDenvBridge"
     />
-    <p v-else-if="!selectedId && !loading" class="companion-empty">{{ t('settings.companions.selectCompanion') }}</p>
-
-    <CompanionEditorDrawer
-      v-model:open="drawerOpen"
-      :companion-id="drawerCompanionId"
-      :initial-tab="editorTab"
-      :live2d-avatars="avatars"
-      @created="onDrawerCreated"
-      @saved="onDrawerSaved"
-    />
+    <p v-else-if="!loading" class="companion-empty">{{ t('settings.companions.selectCompanion') }}</p>
   </div>
 </template>
 

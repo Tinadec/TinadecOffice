@@ -3054,10 +3054,10 @@ function collaboratorInitial(name: string): string {
               type="button"
               class="space-blocker-pill"
               :title="t('space.cluster.blockers')"
+              :aria-label="t('space.cluster.blockers')"
               @click="locateBlocker"
             >
               <AlertTriangle :size="13" aria-hidden="true" />
-              <span>{{ t('space.cluster.blockers') }}</span>
             </button>
           </div>
 
@@ -3387,6 +3387,7 @@ function collaboratorInitial(name: string): string {
                   class="space-draw-mode-btn"
                   :class="{ 'is-active': activeTool === 'pen' }"
                   :title="t('space.whiteboard.penMode')"
+                  :aria-label="t('space.whiteboard.penMode')"
                   data-draw-mode="pen"
                   @click="activeTool = 'pen'; activeStrokeWidth = SPATIAL_WHITEBOARD_DEFAULTS.pen.strokeWidth"
                 >
@@ -3397,6 +3398,7 @@ function collaboratorInitial(name: string): string {
                   class="space-draw-mode-btn"
                   :class="{ 'is-active': activeTool === 'highlighter' }"
                   :title="t('space.whiteboard.highlighterMode')"
+                  :aria-label="t('space.whiteboard.highlighterMode')"
                   data-draw-mode="highlighter"
                   @click="activeTool = 'highlighter'; activeStrokeWidth = SPATIAL_WHITEBOARD_DEFAULTS.highlighter.strokeWidth"
                 >
@@ -3407,6 +3409,7 @@ function collaboratorInitial(name: string): string {
                   class="space-draw-mode-btn"
                   :class="{ 'is-active': activeTool === 'eraser' }"
                   :title="t('space.figma.toolEraser')"
+                  :aria-label="t('space.figma.toolEraser')"
                   data-draw-mode="eraser"
                   @click="activeTool = 'eraser'"
                 >
@@ -3534,7 +3537,6 @@ function collaboratorInitial(name: string): string {
                   </template>
                   <section class="space-related-list" :aria-label="t('space.cluster.relations')">
                     <strong>{{ t('space.cluster.relations') }}</strong>
-                    <p>{{ t('space.cluster.constraintOnly') }}</p>
                     <div v-for="relation in related" :key="relation.id" class="space-relation-record">
                       <button type="button" @click="locate(relation.source)">{{ titleOf(relation.source) }}</button>
                       <span>{{ t('space.cluster.requires') }} →</span>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { FolderTree, GitBranch, Plus, RefreshCw, Trash2 } from '@lucide/vue'
+import { ArrowRightLeft, FolderTree, GitBranch, Plus, RefreshCw, Trash2 } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { api } from '@/api'
@@ -139,6 +139,7 @@ watch(newBranch, (value) => {
           type="button"
           class="icon-button"
           :title="t('context.refreshGitPlan')"
+          :aria-label="t('context.refreshGitPlan')"
           :disabled="loading"
           @click="refresh"
         >
@@ -147,10 +148,11 @@ watch(newBranch, (value) => {
         <UiButton
           variant="secondary"
           size="xs"
+          :title="t('context.gitWorktreeCreate')"
+          :aria-label="t('context.gitWorktreeCreate')"
           @click="showCreateForm = !showCreateForm"
         >
           <Plus :size="12" />
-          <span>{{ t('context.gitWorktreeCreate') }}</span>
         </UiButton>
       </div>
     </div>
@@ -189,7 +191,6 @@ watch(newBranch, (value) => {
           {{ t('context.gitCompareCancel') }}
         </UiButton>
       </div>
-      <small class="worktree-manager-form-hint">{{ t('context.gitWorktreeNeedsApproval') }}</small>
     </div>
 
     <div v-if="normalized.length > 0" class="worktree-manager-list">
@@ -212,17 +213,20 @@ watch(newBranch, (value) => {
         <div class="worktree-row-actions">
           <button
             type="button"
-            class="secondary-button worktree-action"
+            class="icon-button worktree-action-icon"
             :disabled="worktree.is_current"
+            :title="t('context.gitWorktreeSwitch')"
+            :aria-label="t('context.gitWorktreeSwitch')"
             @click="switchTo(worktree.path)"
           >
-            {{ t('context.gitWorktreeSwitch') }}
+            <ArrowRightLeft :size="13" />
           </button>
           <button
             type="button"
             class="icon-button worktree-action-icon"
             :disabled="worktree.is_current || worktree.is_main"
             :title="t('context.gitWorktreeRemove')"
+            :aria-label="t('context.gitWorktreeRemove')"
             @click="removeWorktree(worktree.path)"
           >
             <Trash2 :size="13" />

@@ -132,6 +132,7 @@ defineExpose({ reload: loadStashes })
           type="button"
           class="git-stash-refresh-btn"
           :title="t('common.refresh')"
+          :aria-label="t('common.refresh')"
           :disabled="loading || !cwd"
           @click="loadStashes"
         >
@@ -174,28 +175,29 @@ defineExpose({ reload: loadStashes })
               type="button"
               class="git-stash-act-btn"
               :title="lbl('context.gitStashApply', 'Apply')"
+              :aria-label="lbl('context.gitStashApply', 'Apply')"
               :disabled="operationLoading"
               data-testid="git-stash-apply-btn"
               @click="emit('stash-apply', entry.ref_name)"
             >
               <Play :size="11" aria-hidden="true" />
-              <span>{{ lbl('context.gitStashApply', 'Apply') }}</span>
             </button>
             <button
               type="button"
               class="git-stash-act-btn"
               :title="lbl('context.gitStashPop', 'Pop')"
+              :aria-label="lbl('context.gitStashPop', 'Pop')"
               :disabled="operationLoading"
               data-testid="git-stash-pop-btn"
               @click="emit('stash-pop', entry.ref_name)"
             >
               <ArchiveRestore :size="11" aria-hidden="true" />
-              <span>{{ lbl('context.gitStashPop', 'Pop') }}</span>
             </button>
             <button
               type="button"
               class="git-stash-act-btn is-danger"
               :title="lbl('context.gitStashDrop', 'Drop')"
+              :aria-label="lbl('context.gitStashDrop', 'Drop')"
               :disabled="operationLoading"
               data-testid="git-stash-drop-btn"
               @click="emit('stash-drop', entry.ref_name, loadStashes)"

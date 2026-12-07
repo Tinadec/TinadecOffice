@@ -217,7 +217,6 @@ function handleParametersSaved() {
     <div class="center-resource-heading">
       <div>
         <h3>{{ t('settings.centerModelLibrary') }}</h3>
-        <p>{{ t('settings.modelLibraryHint') }}</p>
       </div>
       <UiBadge variant="outline" :title="t('settings.configuredModelsHint')">
         {{ modelCatalogModeLabel(overview?.capabilities.model_catalog_mode) }}
@@ -238,9 +237,8 @@ function handleParametersSaved() {
         <span class="model-provider-count">
           {{ t('settings.providerResultCount', { visible: modelCatalogCount, total: overview?.models.length ?? 0 }) }}
         </span>
-        <UiButton v-if="hasActiveFilters" variant="ghost" size="sm" @click="clearFilters">
+        <UiButton v-if="hasActiveFilters" variant="ghost" size="icon" :title="t('settings.modelLibraryClearFilters')" :aria-label="t('settings.modelLibraryClearFilters')" @click="clearFilters">
           <X :size="13" />
-          <span>{{ t('settings.modelLibraryClearFilters') }}</span>
         </UiButton>
       </div>
 

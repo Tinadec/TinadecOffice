@@ -4,6 +4,7 @@ import { ApiError } from '@/lib/apiError'
 
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { RefreshCw } from '@lucide/vue'
 import { UiButton, UiInput, UiSelectField } from '@/components/ui'
 import { api } from '@/api'
 import { useNotifications } from '@/composables/useNotifications'
@@ -302,7 +303,7 @@ const failureRecovery = computed(() => recoveryActions(failure.error.value, {
 
 <template>
   <section class="storage-settings" :aria-busy="working">
-    <div class="model-center-heading"><div><h2>{{ t('storage.title') }}</h2><p>{{ t('storage.description') }}</p></div><UiButton variant="outline" :disabled="working" @click="refresh()">{{ t('common.refresh') }}</UiButton></div>
+    <div class="model-center-heading"><div><h2>{{ t('storage.title') }}</h2></div><UiButton variant="ghost" size="icon" :disabled="working" :title="t('common.refresh')" :aria-label="t('common.refresh')" @click="refresh()"><RefreshCw :size="14" /></UiButton></div>
     <p v-if="!canAccessBackend" role="status">{{ hostReason }}</p>
     <!-- A slow scope read says what it is doing instead of freezing the section silently.
          Cache walks reach tens of thousands of files on a working install. -->
@@ -333,7 +334,7 @@ const failureRecovery = computed(() => recoveryActions(failure.error.value, {
       <table v-if="stats" class="storage-table"><thead><tr><th>{{ t('storage.category') }}</th><th>{{ t('storage.sizeFiles') }}</th><th>{{ t('storage.action') }}</th></tr></thead><tbody><tr v-for="category in stats.categories" :key="category.category"><td><strong>{{ categoryLabel(category.category) }}</strong><code>{{ category.path }}</code><span v-if="category.truncated" class="quiet"> · {{ t('storage.statsPartial') }}</span></td><td>{{ bytes(category.size_bytes) }} / {{ category.file_count }}<template v-if="category.truncated">+</template></td><td><UiButton v-if="category.clearable" variant="outline" size="sm" :disabled="working" @click="previewCleanup(category.category)">{{ t('storage.previewCleanup') }}</UiButton></td></tr></tbody></table>
       <div v-if="preview" class="tools-validation" role="status"><strong>{{ t('storage.cleanupPreview') }} · {{ categoryLabel(preview.category) }}</strong><p><code>{{ preview.path }}</code></p><p>{{ bytes(preview.size_bytes) }} · {{ preview.file_count }} {{ t('storage.files') }} · {{ t('storage.expires') }} {{ formatTime(preview.expires_at) }}</p><UiButton variant="destructive" :disabled="working" @click="cleanup">{{ t('storage.executePreview') }}</UiButton><UiButton variant="ghost" :disabled="working" @click="preview = null">{{ t('common.cancel') }}</UiButton></div>
       <div class="storage-actions"><UiButton variant="outline" size="sm" :disabled="working" @click="previewContent">{{ t('storage.previewContent') }}</UiButton><UiButton v-if="scope.scope_kind === 'project'" variant="outline" size="sm" :disabled="working" @click="previewDelete">{{ t('storage.previewDelete') }}</UiButton></div>
-      <div v-if="contentPreview" class="tools-validation" role="status"><strong>{{ t('storage.contentPreview') }}</strong><p>{{ bytes(contentPreview.size_bytes) }} · {{ contentPreview.file_count }} {{ t('storage.files') }} · {{ formatTime(contentPreview.expires_at) }}</p><p>{{ t('storage.referenceChecks') }}: <code>{{ JSON.stringify(contentPreview.references) }}</code></p><p>{{ t('storage.referenceChecksHint') }}</p><UiButton variant="destructive" :disabled="working" @click="collectContent">{{ t('storage.collectPreview') }}</UiButton><UiButton variant="ghost" :disabled="working" @click="contentPreview = null">{{ t('common.cancel') }}</UiButton></div>
+      <div v-if="contentPreview" class="tools-validation" role="status"><strong>{{ t('storage.contentPreview') }}</strong><p>{{ bytes(contentPreview.size_bytes) }} · {{ contentPreview.file_count }} {{ t('storage.files') }} · {{ formatTime(contentPreview.expires_at) }}</p><p>{{ t('storage.referenceChecks') }}: <code>{{ JSON.stringify(contentPreview.references) }}</code></p><UiButton variant="destructive" :disabled="working" @click="collectContent">{{ t('storage.collectPreview') }}</UiButton><UiButton variant="ghost" :disabled="working" @click="contentPreview = null">{{ t('common.cancel') }}</UiButton></div>
       <div v-if="deletePreview" class="tools-validation" role="alert"><strong>{{ t('storage.deletePreview') }}</strong><p><code>{{ deletePreview.path }}</code></p><p>{{ bytes(deletePreview.size_bytes) }} · {{ deletePreview.file_count }} {{ t('storage.files') }} · {{ formatTime(deletePreview.expires_at) }}</p><UiButton variant="destructive" :disabled="working" @click="deleteProjectStorage">{{ t('storage.deleteThis') }}</UiButton><UiButton variant="ghost" :disabled="working" @click="deletePreview = null">{{ t('common.cancel') }}</UiButton></div>
       <h3>{{ t('storage.documentTitle') }}</h3>
       <label class="storage-field">{{ t('storage.module') }}<UiSelectField :value="documentId" :disabled="working" :aria-label="t('storage.module')" :options="modules.map((module) => ({ value: module, label: `${module}.toml` }))" @change="selectDocument" /></label>

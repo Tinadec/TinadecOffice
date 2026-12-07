@@ -423,22 +423,50 @@ defineExpose({ fitView: scheduleFit, autoLayout, connect: handleConnect })
         </button>
       </div>
       <div class="pp-toolbar-group">
-        <button type="button" class="pp-tool-btn" :disabled="readonly || rawNodes.length < 2" :title="t('canvas.autoLayout')" @click="autoLayout">
-          <LayoutGrid :size="12" /><span>{{ t('canvas.autoLayout') }}</span>
+        <button
+          type="button"
+          class="pp-tool-btn pp-tool-btn--icon"
+          :disabled="readonly || rawNodes.length < 2"
+          :title="t('canvas.autoLayout')"
+          :aria-label="t('canvas.autoLayout')"
+          @click="autoLayout"
+        >
+          <LayoutGrid :size="13" aria-hidden="true" />
         </button>
-        <button type="button" class="pp-tool-btn" :disabled="rawNodes.length === 0" :title="t('canvas.fitView')" @click="scheduleFit">
-          <Maximize2 :size="12" /><span>{{ t('canvas.fitView') }}</span>
+        <button
+          type="button"
+          class="pp-tool-btn pp-tool-btn--icon"
+          :disabled="rawNodes.length === 0"
+          :title="t('canvas.fitView')"
+          :aria-label="t('canvas.fitView')"
+          @click="scheduleFit"
+        >
+          <Maximize2 :size="13" aria-hidden="true" />
         </button>
-        <button type="button" class="pp-tool-btn danger" :disabled="readonly || (!localSelectedNodeId && !localSelectedEdgeId)" @click="deleteSelected">
-          <Trash2 :size="12" /><span>{{ t('settings.deleteAction') }}</span>
+        <button
+          type="button"
+          class="pp-tool-btn pp-tool-btn--icon danger"
+          :disabled="readonly || (!localSelectedNodeId && !localSelectedEdgeId)"
+          :title="t('settings.deleteAction')"
+          :aria-label="t('settings.deleteAction')"
+          @click="deleteSelected"
+        >
+          <Trash2 :size="13" aria-hidden="true" />
         </button>
       </div>
       <div class="pp-toolbar-group pp-toolbar-persist">
-        <button type="button" class="pp-tool-btn" :disabled="readonly || saving || !dirty" @click="emit('save-draft')">
-          <Save :size="12" /><span>{{ t('settings.promptStudio.saveDraftAction') }}</span>
+        <button
+          type="button"
+          class="pp-tool-btn pp-tool-btn--icon"
+          :disabled="readonly || saving || !dirty"
+          :title="t('settings.promptStudio.saveDraftAction')"
+          :aria-label="t('settings.promptStudio.saveDraftAction')"
+          @click="emit('save-draft')"
+        >
+          <Save :size="13" aria-hidden="true" />
         </button>
         <button type="button" class="pp-tool-btn primary" :disabled="readonly || publishing" @click="emit('publish')">
-          <Rocket :size="12" /><span>{{ t('settings.publishAction') }}</span>
+          <Rocket :size="12" aria-hidden="true" /><span>{{ t('settings.publishAction') }}</span>
         </button>
       </div>
     </div>
@@ -463,7 +491,7 @@ defineExpose({ fitView: scheduleFit, autoLayout, connect: handleConnect })
         @node-drag-stop="onNodeDragStop"
       >
         <Background :gap="20" />
-        <Panel position="top-right" class="vf-panel">{{ readonly ? t('canvas.readonlyHint') : t('canvas.pipelineHint') }}</Panel>
+        <Panel v-if="readonly" position="top-right" class="vf-panel">{{ t('canvas.readonlyHint') }}</Panel>
         <template #node-custom="{ data }">
           <div class="pp-node" :class="[{ sel: data.selected }, `type-${data.nodeType}`]">
             <Handle type="target" :position="Position.Left" :connectable="!readonly" :class="{ 'pp-handle-readonly': readonly }" />
@@ -512,6 +540,12 @@ defineExpose({ fitView: scheduleFit, autoLayout, connect: handleConnect })
   font-size: 11px;
   font-weight: 500;
   cursor: pointer;
+}
+.pp-tool-btn--icon {
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
 }
 .pp-tool-btn:hover:not(:disabled) {
   border-color: var(--accent-primary);

@@ -32,7 +32,7 @@ const DEFAULTS = {
   minWidth: 0,
   gap: 6,
   margin: 8,
-  maxHeightCap: 280,
+  maxHeightCap: 340,
 } as const
 
 /**

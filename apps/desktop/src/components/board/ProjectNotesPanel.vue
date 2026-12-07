@@ -308,50 +308,54 @@ defineExpose({
       </div>
 
       <div class="notes-toolbar-right">
-        <!-- Edit | Split | Preview Switcher -->
+        <!-- Edit | Split | Preview Switcher (icon-only + tooltip) -->
         <div class="notes-mode-switcher" role="group" :aria-label="t('board.notes.viewModeAria')">
           <button
             type="button"
             class="notes-mode-btn ui-pressable"
             :class="{ active: viewMode === 'edit' }"
+            :title="t('board.notes.modeEdit')"
+            :aria-label="t('board.notes.modeEdit')"
             data-testid="notes-mode-edit"
             @click="viewMode = 'edit'"
           >
-            <PencilLine :size="12" />
-            <span>{{ t('board.notes.modeEdit') }}</span>
+            <PencilLine :size="13" />
           </button>
           <button
             type="button"
             class="notes-mode-btn ui-pressable"
             :class="{ active: viewMode === 'split' }"
+            :title="t('board.notes.modeSplit')"
+            :aria-label="t('board.notes.modeSplit')"
             data-testid="notes-mode-split"
             @click="viewMode = 'split'"
           >
-            <Columns2 :size="12" />
-            <span>{{ t('board.notes.modeSplit') }}</span>
+            <Columns2 :size="13" />
           </button>
           <button
             type="button"
             class="notes-mode-btn ui-pressable"
             :class="{ active: viewMode === 'preview' }"
+            :title="t('board.notes.modePreview')"
+            :aria-label="t('board.notes.modePreview')"
             data-testid="notes-mode-preview"
             @click="viewMode = 'preview'"
           >
-            <Eye :size="12" />
-            <span>{{ t('board.notes.modePreview') }}</span>
+            <Eye :size="13" />
           </button>
         </div>
 
         <UiButton
           type="button"
           variant="outline"
-          size="sm"
+          size="icon"
           :disabled="loading || saving"
+          :title="t('board.notes.reload')"
+          :aria-label="t('board.notes.reload')"
           data-testid="notes-reload-btn"
           @click="handleReload"
         >
           <RefreshCw :size="13" :class="{ 'animate-spin': loading }" />
-          <span>{{ t('board.notes.reload') }}</span>
         </UiButton>
 
         <button
@@ -370,7 +374,6 @@ defineExpose({
 
     <!-- Quick Structured Template Insertion Strip -->
     <div class="notes-templates-strip" data-testid="notes-templates-strip">
-      <span class="notes-templates-caption">{{ t('board.notes.quickTemplatesLabel') }}</span>
       <button
         type="button"
         class="notes-template-chip ui-pressable"
@@ -398,7 +401,6 @@ defineExpose({
         <Plus :size="11" />
         <span>{{ t('board.notes.templateDecisions') }}</span>
       </button>
-      <span class="notes-shortcut-hint">{{ t('board.notes.saveShortcutHint') }}</span>
     </div>
 
     <!-- 409 Revision Conflict / Non-Destructive External Update Prompt -->
@@ -418,7 +420,6 @@ defineExpose({
                 : t('board.notes.externalChangeTitle', { rev: pendingExternalNotes?.revision ?? currentRevision })
             }}
           </strong>
-          <p>{{ t('board.notes.conflictDescription') }}</p>
         </div>
       </div>
       <div class="notes-conflict-actions">

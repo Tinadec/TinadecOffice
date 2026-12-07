@@ -17,6 +17,7 @@ import {
   ArrowRightLeft,
   ChevronRight,
   FolderOpen,
+  Globe,
   GripVertical,
   ListChecks,
   MessageSquare,
@@ -49,6 +50,7 @@ import PeerDeviceBadge from '@/components/peers/PeerDeviceBadge.vue'
 import InlineRenameInput from '@/components/InlineRenameInput.vue'
 import RowContextMenu, { type RowMenuItem } from '@/components/RowContextMenu.vue'
 import { UiButton, UiCheckbox, UiSelectField } from '@/components/ui'
+import InfoTip from '@/components/ui/InfoTip.vue'
 import { useNotifications } from '@/composables/useNotifications'
 import { usePlatform } from '@/composables/usePlatform'
 import { usePeerDevices, type PeerMountedWorkspaceDto } from '@/composables/usePeerDevices'
@@ -58,10 +60,13 @@ import { errorCodeMessage } from '@/lib/apiError'
 import { userProfile } from '@/lib/userProfile'
 import { profileNameFits } from '@/lib/profileNameFit'
 import { auth } from '@/lib/auth'
+import { useDenvWindow } from '@/composables/useDenvWindow'
+import { hasOfficeUpdate } from '@/lib/updateReminderState'
 
 const { t, te, locale } = useI18n()
 const { confirm } = useNotifications()
 const { isElectronMac, isFullScreen } = usePlatform()
+const { denvStatus, denvOpening, openDenvWindow } = useDenvWindow()
 
 const props = withDefaults(defineProps<{
   projects?: ProjectDto[]
@@ -1053,9 +1058,10 @@ watch([displayName, () => props.collapsed], async () => {
             class="peer-return-local-btn"
             :disabled="sidebarReconnectingPeer"
             :title="t('peers.shadowBanner.reconnectBtn')"
+            :aria-label="t('peers.shadowBanner.reconnectBtn')"
             data-testid="sidebar-peer-reconnect-btn"
             @click="handleReconnectActivePeer"
-          >{{ t('peers.shadowBanner.reconnectBtn') }}</button>
+          ><RefreshCw :size="12" :class="{ 'animate-spin': sidebarReconnectingPeer }" /></button>
           <button
             type="button"
             class="peer-return-local-btn"
@@ -1142,7 +1148,7 @@ watch([displayName, () => props.collapsed], async () => {
                     <button class="session-item" :aria-current="isActiveSession(session) ? 'page' : undefined" :title="session.title" @click="handleSessionClick(selectionKey(session))" @dblclick.stop="renaming = { kind: 'session', id: selectionKey(session) }">
                       <InlineRenameInput v-if="renaming?.kind === 'session' && renaming.id === selectionKey(session)" :model-value="session.title" class="session-title" @submit="submitRename" @cancel="cancelRename" /><span v-else class="session-title">{{ session.title }}</span>
                     </button>
-                    <button class="session-more" :title="t('sidebar.moreActions')" @click.stop="openMenuAtButton($event, 'session', selectionKey(session), session.title)"><MoreHorizontal :size="13" /></button>
+                    <button class="session-more" :title="t('sidebar.moreActions')" :aria-label="t('sidebar.moreActions')" @click.stop="openMenuAtButton($event, 'session', selectionKey(session), session.title)"><MoreHorizontal :size="13" /></button>
                   </div>
                 </template>
                 <!-- Project activity: the same conversations, drawn as activity cards. The group header already
@@ -1263,17 +1269,46 @@ watch([displayName, () => props.collapsed], async () => {
         <UiButton
           variant="ghost"
           size="icon"
-          class="sidebar-footer-action"
-          :title="t('sidebar.settings')"
+          class="sidebar-footer-action sidebar-footer-action--denv"
+          :class="{ 'is-denv-open': denvStatus.open }"
+          :disabled="denvOpening"
+          :title="denvStatus.open ? `${t('sidebar.openDenv')} · ${t('sidebar.denvOpenDot')}` : t('sidebar.openDenv')"
+          :aria-label="t('sidebar.openDenv')"
+          :aria-pressed="denvStatus.open ? 'true' : 'false'"
+          data-testid="sidebar-denv-btn"
+          @click="openDenvWindow"
+        >
+          <Globe :size="16" aria-hidden="true" />
+          <span
+            v-if="denvStatus.open"
+            class="sidebar-action-dot sidebar-action-dot--denv"
+            data-testid="sidebar-denv-online-dot"
+            aria-hidden="true"
+          />
+        </UiButton>
+        <UiButton
+          variant="ghost"
+          size="icon"
+          class="sidebar-footer-action sidebar-footer-action--settings"
+          :title="hasOfficeUpdate ? `${t('sidebar.settings')} · ${t('updateReminder.badgeTitle')}` : t('sidebar.settings')"
+          :aria-label="t('sidebar.settings')"
+          data-testid="sidebar-settings-btn"
           @click="emit('go-settings')"
         >
-          <Settings :size="16" />
+          <Settings :size="16" aria-hidden="true" />
+          <span
+            v-if="hasOfficeUpdate"
+            class="sidebar-action-dot sidebar-action-dot--update"
+            data-testid="settings-update-dot"
+            aria-hidden="true"
+          />
         </UiButton>
         <UiButton
           variant="ghost"
           size="icon"
           class="sidebar-footer-action"
           :title="collapsed ? t('sidebar.expand') : t('sidebar.collapse')"
+          :aria-label="collapsed ? t('sidebar.expand') : t('sidebar.collapse')"
           @click="emit('toggle-collapse')"
         >
           <component :is="collapsed ? PanelLeftOpen : PanelLeftClose" :size="16" />
@@ -1346,8 +1381,7 @@ watch([displayName, () => props.collapsed], async () => {
       <form @submit.prevent="submitMigration">
         <h2 id="migration-title">{{ t('sidebar.migrateSession') }}</h2>
         <p>{{ migrationSession?.name }}</p>
-        <label>{{ t('sidebar.migrationTarget') }}<UiSelectField v-model="migrationProject" :aria-label="t('sidebar.migrationTarget')" :options="migrationProjects.map((project) => ({ value: selectionKey(project), label: `${project.name} · ${project.path}` }))" /></label>
-        <p class="quiet">{{ t('sidebar.migrationExplanation') }}</p>
+        <label><span class="sidebar-migration-label-row">{{ t('sidebar.migrationTarget') }}<InfoTip :text="t('sidebar.migrationExplanation')" /></span><UiSelectField v-model="migrationProject" :aria-label="t('sidebar.migrationTarget')" :options="migrationProjects.map((project) => ({ value: selectionKey(project), label: `${project.name} · ${project.path}` }))" /></label>
         <div><UiButton type="button" variant="ghost" @click="migrationDialog?.close()">{{ t('common.cancel') }}</UiButton><UiButton type="submit" :disabled="!migrationProject || busy">{{ t('sidebar.migrateSession') }}</UiButton></div>
       </form>
     </dialog>
@@ -1371,6 +1405,29 @@ watch([displayName, () => props.collapsed], async () => {
 .sidebar-nav-item:active:not(:disabled),
 .sidebar-footer-action:active:not(:disabled) {
   transform: scale(0.96);
+}
+.sidebar-footer-action--denv,
+.sidebar-footer-action--settings {
+  position: relative;
+}
+.sidebar-footer-action--denv.is-denv-open {
+  color: var(--text-primary);
+}
+.sidebar-action-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  pointer-events: none;
+  box-shadow: 0 0 0 1.5px var(--bg-sidebar, var(--surface-base, #ffffff));
+}
+.sidebar-action-dot--denv {
+  background: var(--accent-success, #22c55e);
+}
+.sidebar-action-dot--update {
+  background: var(--text-primary, #18181b);
 }
 .sidebar-nav-board.active {
   background: var(--surface-selected);
@@ -1611,6 +1668,11 @@ watch([displayName, () => props.collapsed], async () => {
 .peer-mounted-main {
   min-width: 0;
   flex: 1;
+}
+.sidebar-migration-label-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 @media (prefers-reduced-motion: reduce) {
   .sidebar-nav-item,

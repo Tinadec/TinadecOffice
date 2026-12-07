@@ -147,6 +147,7 @@ beforeEach(() => {
   vi.spyOn(companionApi, 'listMessages').mockResolvedValue([initialMsg])
   vi.spyOn(companionApi, 'listMandates').mockResolvedValue([])
   vi.spyOn(companionApi, 'listRecruitments').mockResolvedValue([])
+  vi.spyOn(companionApi, 'listConversationRecruitmentEvents').mockResolvedValue([])
   vi.spyOn(companionApi, 'listWorkSessions').mockResolvedValue([])
   vi.spyOn(companionApi, 'listCompanions').mockResolvedValue([botAlice, botBob])
   vi.spyOn(companionApi, 'listActivity').mockResolvedValue([])
@@ -363,7 +364,9 @@ describe('CompanionCenterPage right-drawer & center-focus topic layout switching
           CompanionRightDock: {
             template: '<aside data-testid="stub-right-dock" />',
           },
-          CompanionEditorDrawer: true,
+          CompanionProfileStudio: true,
+          CompanionDenvBridgePanel: true,
+          CompanionBusinessCardPopover: true,
         },
       },
     }))

@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { AlertTriangle, Bot, FolderOpen, GitCommitHorizontal, KeyRound, RefreshCw, ShieldCheck, X } from '@lucide/vue'
 import { UiBadge, UiButton, UiInput, UiSwitch, UiTextarea } from '@/components/ui'
+import InfoTip from '@/components/ui/InfoTip.vue'
 import { api, type ExternalCliEcosystemDto, type InstallToolSkillResultDto } from '@/api'
 import { canPickHostDirectories, pickWorkspaceFolders } from '@/lib/hostConnection'
 import { useNotifications } from '@/composables/useNotifications'
@@ -352,9 +353,8 @@ async function submitInstall() {
       <div class="tool-center-modal-header">
         <div>
           <h3>{{ t('toolsSettings.center.skills.addBtn') }}</h3>
-          <p class="setting-desc">{{ t('toolsSettings.skillHint') }}</p>
         </div>
-        <UiButton variant="ghost" size="icon" :aria-label="t('app.close')" @click="emit('close')">
+        <UiButton variant="ghost" size="icon" :title="t('app.close')" :aria-label="t('app.close')" @click="emit('close')">
           <X :size="16" />
         </UiButton>
       </div>
@@ -405,9 +405,8 @@ async function submitInstall() {
             <span>{{ t('toolsSettings.center.skills.localPath') }}</span>
             <div class="tool-center-inline-row">
               <UiInput v-model="localPath" :placeholder="t('toolsSettings.center.skills.localPathPlaceholder')" required />
-              <UiButton v-if="canBrowseFolder" type="button" variant="outline" @click="pickFolder">
+              <UiButton v-if="canBrowseFolder" type="button" variant="ghost" size="icon" :title="t('toolsSettings.center.skills.pickFolder')" :aria-label="t('toolsSettings.center.skills.pickFolder')" @click="pickFolder">
                 <FolderOpen :size="14" />
-                {{ t('toolsSettings.center.skills.pickFolder') }}
               </UiButton>
             </div>
           </label>
@@ -415,26 +414,22 @@ async function submitInstall() {
 
         <template v-else-if="mode === 'git_url'">
           <label class="tool-center-field">
-            <span>{{ t('toolsSettings.center.skills.gitUrl') }}</span>
+            <span class="inline-flex items-center gap-1.5">
+              {{ t('toolsSettings.center.skills.gitUrl') }}
+              <InfoTip :text="t('toolsSettings.center.skills.gitSecurityHint')" />
+            </span>
             <UiInput v-model="gitUrl" :placeholder="t('toolsSettings.center.skills.gitUrlPlaceholder')" required />
           </label>
           <label class="tool-center-field">
             <span>{{ t('toolsSettings.center.skills.subpath') }}</span>
             <UiInput v-model="subpath" :placeholder="t('toolsSettings.center.skills.subpathPlaceholder')" />
           </label>
-          <p class="tool-center-hint">
-            {{ t('toolsSettings.center.skills.gitSecurityHint') }}
-          </p>
         </template>
 
         <template v-else>
           <div class="tool-center-form-row-between">
-            <p class="tool-center-hint">
-              {{ t('toolsSettings.center.skills.externalHintWithApm') }}
-            </p>
-            <UiButton type="button" size="sm" variant="outline" :disabled="scanning" @click="scanExternalCli">
+            <UiButton type="button" size="icon" variant="ghost" :disabled="scanning" :title="scanning ? t('toolsSettings.center.skills.scanning') : t('toolsSettings.center.skills.scanBtn')" :aria-label="scanning ? t('toolsSettings.center.skills.scanning') : t('toolsSettings.center.skills.scanBtn')" @click="scanExternalCli">
               <RefreshCw :size="14" />
-              {{ scanning ? t('toolsSettings.center.skills.scanning') : t('toolsSettings.center.skills.scanBtn') }}
             </UiButton>
           </div>
 
@@ -566,10 +561,8 @@ async function submitInstall() {
             <div class="skill-secret-box-head">
               <KeyRound :size="14" aria-hidden="true" />
               <strong>{{ t('toolsSettings.center.mcp.secretPlaceholdersTitle') }}</strong>
+              <InfoTip :text="t('toolsSettings.center.mcp.secretPlaceholdersHint')" />
             </div>
-            <p class="tool-center-hint">
-              {{ t('toolsSettings.center.mcp.secretPlaceholdersHint') }}
-            </p>
             <div class="skill-secret-grid">
               <label v-for="varName in selectedExternalPlaceholders" :key="varName" class="tool-center-field">
                 <span class="skill-secret-var-label">{{ '${' + varName + '}' }}</span>

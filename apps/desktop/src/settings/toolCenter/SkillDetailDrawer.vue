@@ -176,17 +176,19 @@ async function onDelete() {
           />
           <UiButton
             v-if="projectId && isReadOnly"
-            size="sm"
-            variant="outline"
+            size="icon"
+            variant="ghost"
+            :title="t('toolsSettings.copyToProject')"
+            :aria-label="t('toolsSettings.copyToProject')"
             @click="onCopyToProject"
           >
             <Copy :size="14" />
-            {{ t('toolsSettings.copyToProject') }}
           </UiButton>
           <UiButton
             v-if="!isReadOnly"
-            size="sm"
+            size="icon"
             variant="ghost"
+            :title="t('toolsSettings.delete')"
             :aria-label="t('toolsSettings.delete')"
             @click="onDelete"
           >
@@ -194,10 +196,6 @@ async function onDelete() {
           </UiButton>
         </div>
       </div>
-
-      <p v-if="isReadOnly" class="tool-center-hint">
-        {{ t('toolsSettings.center.skills.readOnlyHint') }}
-      </p>
 
       <div class="tool-center-skill-split">
         <aside class="tool-center-subfiles-nav">

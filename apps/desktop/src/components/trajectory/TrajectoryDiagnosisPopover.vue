@@ -351,12 +351,13 @@ async function handleCopyDraft(): Promise<void> {
       <button
         type="button"
         class="tdp-btn tdp-btn--secondary"
+        :title="copied ? tr('trajectoryPath.diagnosis.copied', 'Copied') : tr('trajectoryPath.diagnosis.copyDraft', 'Copy draft')"
+        :aria-label="copied ? tr('trajectoryPath.diagnosis.copied', 'Copied') : tr('trajectoryPath.diagnosis.copyDraft', 'Copy draft')"
         data-testid="diagnosis-copy-btn"
         @click="handleCopyDraft"
       >
-        <Check v-if="copied" :size="12" aria-hidden="true" />
-        <Copy v-else :size="12" aria-hidden="true" />
-        <span>{{ copied ? tr('trajectoryPath.diagnosis.copied', '已复制') : tr('trajectoryPath.diagnosis.copyDraft', '复制草稿') }}</span>
+        <Check v-if="copied" :size="13" aria-hidden="true" />
+        <Copy v-else :size="13" aria-hidden="true" />
       </button>
     </footer>
   </div>

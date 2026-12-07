@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Radar, RefreshCw, Save, ShieldCheck } from '@lucide/vue'
 import { UiBadge, UiButton, UiInput, UiLabel, UiSelectField, UiSwitch } from '@/components/ui'
+import InfoTip from '@/components/ui/InfoTip.vue'
 import { api as baseApi } from '@/api'
 import { scopedApi } from '@/lib/storageScope'
 const api = scopedApi(baseApi, () => 'user')
@@ -387,7 +388,6 @@ void dismissConfirm
     <div class="general-settings-heading">
       <div>
         <h2>{{ t('settings.general') }}</h2>
-        <p>{{ t('settings.generalSubtitle') }}</p>
       </div>
     </div>
 
@@ -395,7 +395,6 @@ void dismissConfirm
       <div class="general-settings-group-heading">
         <div>
           <h3 id="gateway-settings-title">{{ t('settings.gatewayConnection') }}</h3>
-          <p>{{ t('settings.gatewayConnectionHint') }}</p>
         </div>
         <UiBadge :variant="gatewayConnectionState === 'ready' ? 'secondary' : gatewayConnectionState === 'failed' ? 'destructive' : 'outline'">
           {{ gatewayConnectionState === 'testing'
@@ -412,9 +411,6 @@ void dismissConfirm
         <div class="service-discovery-heading">
           <div>
             <UiLabel>{{ t('settings.serviceDiscovery') }}</UiLabel>
-            <div class="gateway-config-meta">
-              <span>{{ t('settings.serviceDiscoveryHint') }}</span>
-            </div>
           </div>
           <UiButton
             variant="outline"
@@ -457,13 +453,13 @@ void dismissConfirm
         <div v-else-if="scanState === 'scanned'" class="gateway-config-meta">
           <span>{{ t('settings.serviceDiscoveryEmpty') }}</span>
         </div>
-        <div v-else-if="scanState !== 'scanning'" class="gateway-config-meta">
-          <span>{{ t('settings.serviceDiscoveryIdleHint') }}</span>
-        </div>
       </div>
 
       <div class="gateway-config-field">
-        <UiLabel for="gateway-url">{{ t('settings.gatewayUrl') }}</UiLabel>
+        <UiLabel for="gateway-url" class="inline-flex items-center gap-1.5">
+          {{ t('settings.gatewayUrl') }}
+          <InfoTip :text="t('settings.gatewayHttpsHint')" />
+        </UiLabel>
         <UiInput
           id="gateway-url"
           v-model="gatewayUrlDraft"
@@ -475,7 +471,6 @@ void dismissConfirm
         <div class="gateway-config-meta">
           <span>{{ t('settings.gatewayConfigSource') }}: {{ t(`settings.gatewaySource_${appConfig.source}`) }}</span>
           <code v-if="appConfig.path">{{ appConfig.path }}</code>
-          <span>{{ t('settings.gatewayHttpsHint') }}</span>
         </div>
       </div>
 
@@ -485,9 +480,8 @@ void dismissConfirm
       </p>
 
       <div class="gateway-config-actions">
-        <UiButton variant="outline" :disabled="gatewayConnectionState === 'testing'" @click="testGatewayConnection">
+        <UiButton variant="ghost" size="icon" :disabled="gatewayConnectionState === 'testing'" :title="t('settings.testConnection')" :aria-label="t('settings.testConnection')" @click="testGatewayConnection">
           <RefreshCw :size="14" :class="{ spinning: gatewayConnectionState === 'testing' }" />
-          {{ t('settings.testConnection') }}
         </UiButton>
         <UiButton variant="outline" :disabled="appConfig.managed || gatewayConfigBusy" @click="resetGatewayConfiguration">
           {{ t('settings.restoreDefault') }}
@@ -503,7 +497,6 @@ void dismissConfirm
       <div class="general-settings-group-heading">
         <div>
           <h3 id="dispatch-settings-title">{{ t('settings.dispatchBehavior') }}</h3>
-          <p>{{ t('settings.dispatchBehaviorHint') }}</p>
         </div>
       </div>
 
@@ -519,9 +512,6 @@ void dismissConfirm
           ]"
           @change="onEnterPrefChange"
         />
-        <div class="gateway-config-meta">
-          <span>{{ t('settings.enterKeyBehaviorMeta') }}</span>
-        </div>
       </div>
     </section>
 
@@ -529,7 +519,6 @@ void dismissConfirm
       <div class="general-settings-group-heading">
         <div>
           <h3 id="conversation-flow-title">{{ t('settings.conversationFlow') }}</h3>
-          <p>{{ t('settings.conversationFlowHint') }}</p>
         </div>
       </div>
 
@@ -564,7 +553,6 @@ void dismissConfirm
       <div class="general-settings-group-heading">
         <div>
           <h3 id="window-settings-title">{{ t('settings.windowAndTray') }}</h3>
-          <p>{{ t('settings.windowAndTrayHint') }}</p>
         </div>
       </div>
 
@@ -572,9 +560,6 @@ void dismissConfirm
         <div class="setting-switch-row">
           <div>
             <UiLabel>{{ t('settings.closeToTray') }}</UiLabel>
-            <div class="gateway-config-meta">
-              <span>{{ t('settings.closeToTrayHint') }}</span>
-            </div>
           </div>
           <UiSwitch
             id="close-to-tray"
@@ -591,9 +576,6 @@ void dismissConfirm
         <div class="setting-switch-row">
           <div>
             <UiLabel>{{ t('settings.launchAtLogin') }}</UiLabel>
-            <div class="gateway-config-meta">
-              <span>{{ t('settings.launchAtLoginHint') }}</span>
-            </div>
           </div>
           <UiSwitch
             id="launch-at-login"
@@ -611,7 +593,6 @@ void dismissConfirm
       <div class="general-settings-group-heading">
         <div>
           <h3 id="companion-settings-title">{{ t('settings.companionMode') }}</h3>
-          <p>{{ t('settings.companionModeHint') }}</p>
         </div>
       </div>
 
@@ -619,9 +600,6 @@ void dismissConfirm
         <div class="setting-switch-row">
           <div>
             <UiLabel>{{ t('settings.companionModeEnable') }}</UiLabel>
-            <div class="gateway-config-meta">
-              <span>{{ t('settings.companionModeEnableHint') }}</span>
-            </div>
           </div>
           <UiSwitch
             id="companion-mode"
@@ -638,9 +616,6 @@ void dismissConfirm
         <div class="setting-switch-row">
           <div>
             <UiLabel>{{ t('settings.speakReplies') }}</UiLabel>
-            <div class="gateway-config-meta">
-              <span>{{ t('settings.speakRepliesHint') }}</span>
-            </div>
           </div>
           <UiSwitch
             id="companion-speak-replies"

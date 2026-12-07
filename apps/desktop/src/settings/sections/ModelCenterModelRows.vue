@@ -218,9 +218,10 @@ function clearProfile(modelId: string) {
         </UiButton>
         <UiButton
           variant="ghost"
-          size="sm"
+          size="icon"
           :disabled="busy"
           :title="t('settings.removeModel')"
+          :aria-label="t('settings.removeModel')"
           @click="emit('remove', providerId, model.model_id)"
         >
           <Trash2 :size="14" />
@@ -241,7 +242,6 @@ function clearProfile(modelId: string) {
           <div class="model-profile-head">
             <div>
               <strong>{{ t('settings.modelProfileTitle') }}</strong>
-              <p class="quiet">{{ t('settings.modelProfileHint') }}</p>
             </div>
             <div class="model-profile-head-actions">
               <UiBadge :variant="savedProfileFor(model.model_id) ? 'default' : 'outline'">

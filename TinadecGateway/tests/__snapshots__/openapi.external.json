@@ -2007,6 +2007,19 @@
             "nullable": true,
             "type": "string"
           },
+          "recruited_by_companion_id": {
+            "format": "uuid",
+            "nullable": true,
+            "type": "string"
+          },
+          "recruitment_mode": {
+            "enum": [
+              "auto_notify",
+              "require_approval",
+              "disabled"
+            ],
+            "type": "string"
+          },
           "revision": {
             "type": "integer"
           },
@@ -2032,6 +2045,13 @@
             "nullable": true,
             "type": "string"
           },
+          "tool_scope": {
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          },
           "updated_at": {
             "format": "date-time",
             "type": "string"
@@ -2044,6 +2064,9 @@
           "avatar",
           "status",
           "role",
+          "recruitment_mode",
+          "tool_scope",
+          "recruited_by_companion_id",
           "model_purpose",
           "model_provider_id",
           "model",
@@ -2358,6 +2381,12 @@
             },
             "type": "array"
           },
+          "recruitment_events": {
+            "items": {
+              "$ref": "#/components/schemas/CompanionRecruitmentEvent"
+            },
+            "type": "array"
+          },
           "reply_count": {
             "type": "integer"
           },
@@ -2540,6 +2569,166 @@
           "updated_at"
         ],
         "type": "object"
+      },
+      "CompanionRecruitmentDraftSpec": {
+        "additionalProperties": true,
+        "properties": {
+          "avatar": {
+            "nullable": true,
+            "type": "string"
+          },
+          "model": {
+            "nullable": true,
+            "type": "string"
+          },
+          "model_purpose": {
+            "nullable": true,
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role_summary": {
+            "nullable": true,
+            "type": "string"
+          },
+          "system_prompt": {
+            "nullable": true,
+            "type": "string"
+          },
+          "tool_scope": {
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "CompanionRecruitmentEvent": {
+        "additionalProperties": true,
+        "properties": {
+          "actor_companion_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "actor_name": {
+            "type": "string"
+          },
+          "can_undo": {
+            "type": "boolean"
+          },
+          "conversation_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "decided_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "draft_spec": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompanionRecruitmentDraftSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "pull",
+              "recruit"
+            ],
+            "type": "string"
+          },
+          "message_id": {
+            "format": "uuid",
+            "nullable": true,
+            "type": "string"
+          },
+          "rationale": {
+            "nullable": true,
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer"
+          },
+          "role_summary": {
+            "nullable": true,
+            "type": "string"
+          },
+          "run_id": {
+            "format": "uuid",
+            "nullable": true,
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "applied",
+              "pending_approval",
+              "approved",
+              "rejected",
+              "undone"
+            ],
+            "type": "string"
+          },
+          "target_avatar": {
+            "nullable": true,
+            "type": "string"
+          },
+          "target_companion_id": {
+            "format": "uuid",
+            "nullable": true,
+            "type": "string"
+          },
+          "target_name": {
+            "type": "string"
+          },
+          "topic_id": {
+            "format": "uuid",
+            "nullable": true,
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "status",
+          "actor_companion_id",
+          "actor_name",
+          "target_name",
+          "conversation_id",
+          "can_undo",
+          "revision",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "CompanionRecruitmentEventList": {
+        "items": {
+          "$ref": "#/components/schemas/CompanionRecruitmentEvent"
+        },
+        "type": "array"
       },
       "CompanionRecruitmentList": {
         "items": {
@@ -3011,6 +3200,19 @@
           "name": {
             "type": "string"
           },
+          "recruited_by_companion_id": {
+            "format": "uuid",
+            "nullable": true,
+            "type": "string"
+          },
+          "recruitment_mode": {
+            "enum": [
+              "auto_notify",
+              "require_approval",
+              "disabled"
+            ],
+            "type": "string"
+          },
           "revision": {
             "type": "integer"
           },
@@ -3036,6 +3238,13 @@
             "nullable": true,
             "type": "string"
           },
+          "tool_scope": {
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          },
           "updated_at": {
             "format": "date-time",
             "type": "string"
@@ -3048,6 +3257,9 @@
           "avatar",
           "status",
           "role",
+          "recruitment_mode",
+          "tool_scope",
+          "recruited_by_companion_id",
           "model_purpose",
           "model_provider_id",
           "model",
@@ -15506,6 +15718,130 @@
   },
   "openapi": "3.0.3",
   "paths": {
+    "/api/companions/conversations/{conversationId}/recruitment-events": {
+      "get": {
+        "operationId": "getApiCompanionsConversationsByConversationIdRecruitment-events",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversationId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanionRecruitmentEventList"
+                }
+              }
+            },
+            "description": "List autonomous companion recruitment & pull-in events for a conversation"
+          }
+        },
+        "summary": "List autonomous companion recruitment & pull-in events for a conversation",
+        "tags": [
+          "Companions"
+        ]
+      }
+    },
+    "/api/companions/recruitment-events/{eventId}/approve": {
+      "post": {
+        "operationId": "postApiCompanionsRecruitment-eventsByEventIdApprove",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eventId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanionRecruitmentEvent"
+                }
+              }
+            },
+            "description": "Approve a pending autonomous recruitment or pull-in event"
+          }
+        },
+        "summary": "Approve a pending autonomous recruitment or pull-in event",
+        "tags": [
+          "Companions"
+        ]
+      }
+    },
+    "/api/companions/recruitment-events/{eventId}/reject": {
+      "post": {
+        "operationId": "postApiCompanionsRecruitment-eventsByEventIdReject",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eventId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanionRecruitmentEvent"
+                }
+              }
+            },
+            "description": "Reject a pending autonomous recruitment or pull-in event"
+          }
+        },
+        "summary": "Reject a pending autonomous recruitment or pull-in event",
+        "tags": [
+          "Companions"
+        ]
+      }
+    },
+    "/api/companions/recruitment-events/{eventId}/undo": {
+      "post": {
+        "operationId": "postApiCompanionsRecruitment-eventsByEventIdUndo",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eventId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanionRecruitmentEvent"
+                }
+              }
+            },
+            "description": "Undo an applied or approved recruitment/pull-in event"
+          }
+        },
+        "summary": "Undo an applied or approved recruitment/pull-in event",
+        "tags": [
+          "Companions"
+        ]
+      }
+    },
     "/api/v1/acp/adapters": {
       "get": {
         "operationId": "getApiV1AcpAdapters",
@@ -17842,6 +18178,37 @@
         ]
       }
     },
+    "/api/v1/companion-conversations/{conversationId}/recruitment-events": {
+      "get": {
+        "operationId": "getApiV1Companion-conversationsByConversationIdRecruitment-events",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversationId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanionRecruitmentEventList"
+                }
+              }
+            },
+            "description": "List autonomous companion recruitment & pull-in events for a conversation (v1 alias)"
+          }
+        },
+        "summary": "List autonomous companion recruitment & pull-in events for a conversation (v1 alias)",
+        "tags": [
+          "Companions"
+        ]
+      }
+    },
     "/api/v1/companion-conversations/{conversationId}/topics": {
       "get": {
         "operationId": "getApiV1Companion-conversationsByConversationIdTopics",
@@ -17918,6 +18285,99 @@
           }
         },
         "summary": "Companion activity SSE (companion.activity | companion.run | companion.settings, 15s heartbeat)",
+        "tags": [
+          "Companions"
+        ]
+      }
+    },
+    "/api/v1/companion-recruitment-events/{eventId}/approve": {
+      "post": {
+        "operationId": "postApiV1Companion-recruitment-eventsByEventIdApprove",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eventId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanionRecruitmentEvent"
+                }
+              }
+            },
+            "description": "Approve a pending autonomous recruitment or pull-in event (v1 alias)"
+          }
+        },
+        "summary": "Approve a pending autonomous recruitment or pull-in event (v1 alias)",
+        "tags": [
+          "Companions"
+        ]
+      }
+    },
+    "/api/v1/companion-recruitment-events/{eventId}/reject": {
+      "post": {
+        "operationId": "postApiV1Companion-recruitment-eventsByEventIdReject",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eventId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanionRecruitmentEvent"
+                }
+              }
+            },
+            "description": "Reject a pending autonomous recruitment or pull-in event (v1 alias)"
+          }
+        },
+        "summary": "Reject a pending autonomous recruitment or pull-in event (v1 alias)",
+        "tags": [
+          "Companions"
+        ]
+      }
+    },
+    "/api/v1/companion-recruitment-events/{eventId}/undo": {
+      "post": {
+        "operationId": "postApiV1Companion-recruitment-eventsByEventIdUndo",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eventId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanionRecruitmentEvent"
+                }
+              }
+            },
+            "description": "Undo an applied or approved recruitment/pull-in event (v1 alias)"
+          }
+        },
+        "summary": "Undo an applied or approved recruitment/pull-in event (v1 alias)",
         "tags": [
           "Companions"
         ]

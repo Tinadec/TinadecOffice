@@ -1846,6 +1846,7 @@ function decideApproval(a: ApprovalDto | null, decision: 'approved' | 'rejected'
 
 .git-worktree-group {
   display: flex;
+  flex-shrink: 0;
   flex-direction: column;
   gap: 5px;
   padding: 8px;
@@ -2240,6 +2241,10 @@ function decideApproval(a: ApprovalDto | null, decision: 'approved' | 'rejected'
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.git-branch-popover-body > * {
+  flex-shrink: 0;
 }
 
 .git-branch-popover-title {

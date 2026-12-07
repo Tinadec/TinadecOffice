@@ -28,8 +28,75 @@ public sealed class CompanionService(
     private static readonly string[] BrowserDrivers = ["builtin_electron", "ego_lite"];
     private static readonly string[] AuthorizationStates = ["configured", "authorized", "revoked"];
     private static readonly string[] CompanionRoles = ["autonomous", "session_partner"];
+    private static readonly string[] RecruitmentModes = ["auto_notify", "require_approval", "disabled"];
+
+    public event EventHandler<CompanionChangedEventArgs>? CompanionChanged;
+    public event EventHandler<CompanionMembershipChangedEventArgs>? CompanionMembershipChanged;
+    public event EventHandler<RecruitmentEventNotificationArgs>? RecruitmentEventCreated;
+
+    internal void RaiseCompanionChanged(Guid tenantId, string changeKind, CompanionAgentRecord snapshot)
+    {
+        var handler = CompanionChanged;
+        if (handler is null) return;
+        var args = new CompanionChangedEventArgs(tenantId, snapshot.Id, changeKind, snapshot);
+        foreach (var single in handler.GetInvocationList())
+        {
+            try { ((EventHandler<CompanionChangedEventArgs>)single)(this, args); }
+            catch { /* Bridge/subscriber errors must never break core persistence. */ }
+        }
+    }
+
+    internal void RaiseMembershipChanged(
+        Guid tenantId,
+        Guid conversationId,
+        Guid? topicId,
+        Guid companionId,
+        string action,
+        string? sourceChannel = null,
+        string? externalThreadKey = null,
+        Guid? actorCompanionId = null)
+    {
+        var handler = CompanionMembershipChanged;
+        if (handler is null) return;
+        var args = new CompanionMembershipChangedEventArgs(
+            tenantId, conversationId, topicId, companionId, action, sourceChannel, externalThreadKey, actorCompanionId);
+        foreach (var single in handler.GetInvocationList())
+        {
+            try { ((EventHandler<CompanionMembershipChangedEventArgs>)single)(this, args); }
+            catch { /* Bridge/subscriber errors must never break core persistence. */ }
+        }
+    }
+
+    internal void RaiseRecruitmentEventCreated(
+        Guid tenantId,
+        string changeKind,
+        CompanionRecruitmentEventRecord record,
+        CompanionAgentRecord? targetCompanion = null)
+    {
+        var handler = RecruitmentEventCreated;
+        if (handler is null) return;
+        var args = new RecruitmentEventNotificationArgs(tenantId, changeKind, record, targetCompanion);
+        foreach (var single in handler.GetInvocationList())
+        {
+            try { ((EventHandler<RecruitmentEventNotificationArgs>)single)(this, args); }
+            catch { /* Bridge/subscriber errors must never break core persistence. */ }
+        }
+    }
 
     private Guid TenantId => tenant.Current.TenantId;
+
+    public async Task<IReadOnlyList<CompanionAgentRecord>> ListActiveCompanionsCoreAsync(
+        Guid tenantId,
+        CancellationToken cancellationToken = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        return (await db.Companions.AsNoTracking()
+                .Where(x => x.TenantId == tenantId && x.Status != "archived")
+                .ToListAsync(cancellationToken).ConfigureAwait(false))
+            .OrderByDescending(x => x.CreatedAt)
+            .ThenBy(x => x.Id)
+            .ToList();
+    }
 
     public async Task<object> ListAsync(bool includeArchived, CancellationToken cancellationToken = default)
     {
@@ -47,6 +114,16 @@ public sealed class CompanionService(
 
     public async Task<object> CreateAsync(CompanionCreateRequest input, CancellationToken cancellationToken = default)
     {
+        var row = await CreateCoreAsync(TenantId, input, recruitedByCompanionId: null, cancellationToken).ConfigureAwait(false);
+        return CompanionContracts.ToDetailJson(row, EmptyCounts);
+    }
+
+    public async Task<CompanionAgentRecord> CreateCoreAsync(
+        Guid tenantId,
+        CompanionCreateRequest input,
+        Guid? recruitedByCompanionId = null,
+        CancellationToken cancellationToken = default)
+    {
         var name = RequireName(input.Name);
         var persona = input.PersonaDocument;
         EnsurePersona(persona);
@@ -54,7 +131,7 @@ public sealed class CompanionService(
         var row = new CompanionAgentRecord
         {
             Id = Guid.NewGuid(),
-            TenantId = TenantId,
+            TenantId = tenantId,
             Name = name,
             Tagline = TrimToNull(input.Tagline),
             AvatarKey = TrimToNull(input.Avatar),
@@ -62,6 +139,9 @@ public sealed class CompanionService(
             ModelPurpose = NormalizePurpose(input.ModelPurpose, "chat"),
             Status = "active",
             Role = NormalizeChoice(input.Role, "autonomous", CompanionRoles, "role"),
+            RecruitmentMode = NormalizeChoice(input.RecruitmentMode, "auto_notify", RecruitmentModes, "recruitment_mode"),
+            ToolScopeJson = CompanionContracts.SerializeToolScope(input.ToolScope),
+            RecruitedByCompanionId = recruitedByCompanionId,
             Revision = 1,
             CreatedAt = now,
             UpdatedAt = now
@@ -76,7 +156,8 @@ public sealed class CompanionService(
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         db.Companions.Add(row);
         await SaveAsync(db, cancellationToken).ConfigureAwait(false);
-        return CompanionContracts.ToDetailJson(row, EmptyCounts);
+        RaiseCompanionChanged(tenantId, "created", row);
+        return row;
     }
 
     public async Task<object?> GetAsync(Guid companionId, CancellationToken cancellationToken = default)
@@ -108,6 +189,10 @@ public sealed class CompanionService(
         }
         if (input.ModelPurpose is not null) row.ModelPurpose = NormalizePurpose(input.ModelPurpose, row.ModelPurpose);
         if (input.Role is not null) row.Role = NormalizeChoice(input.Role, CompanionContracts.NormalizeRole(row.Role), CompanionRoles, "role");
+        if (input.RecruitmentMode is not null)
+            row.RecruitmentMode = NormalizeChoice(input.RecruitmentMode, CompanionContracts.NormalizeRecruitmentMode(row.RecruitmentMode), RecruitmentModes, "recruitment_mode");
+        if (input.ToolScope is not null)
+            row.ToolScopeJson = CompanionContracts.SerializeToolScope(input.ToolScope);
         if (input.Model is { } model)
         {
             // "Absent" and "clear" differ here: an empty string drops the pin and falls back to the
@@ -120,6 +205,7 @@ public sealed class CompanionService(
         row.Revision++;
         row.UpdatedAt = DateTimeOffset.UtcNow;
         await SaveAsync(db, cancellationToken).ConfigureAwait(false);
+        RaiseCompanionChanged(tenantId, "updated", row);
 
         var counts = await LoadCountsAsync(db, tenantId, [row.Id], cancellationToken).ConfigureAwait(false);
         return CompanionContracts.ToDetailJson(row, counts.GetValueOrDefault(row.Id, EmptyCounts));
@@ -136,6 +222,7 @@ public sealed class CompanionService(
         row.Revision++;
         row.UpdatedAt = DateTimeOffset.UtcNow;
         await SaveAsync(db, cancellationToken).ConfigureAwait(false);
+        RaiseCompanionChanged(tenantId, "archived", row);
 
         var counts = await LoadCountsAsync(db, tenantId, [row.Id], cancellationToken).ConfigureAwait(false);
         return CompanionContracts.ToDetailJson(row, counts.GetValueOrDefault(row.Id, EmptyCounts));
@@ -1299,6 +1386,7 @@ public sealed class CompanionService(
 
         var now = DateTimeOffset.UtcNow;
         Guid? createdId = null;
+        CompanionAgentRecord? createdCompanion = null;
         if (status == "approved")
         {
             var limit = await db.Settings.AsNoTracking()
@@ -1311,15 +1399,21 @@ public sealed class CompanionService(
             if (limit <= 0 || recruited >= limit)
                 throw new CompanionException("recruit_limit_reached", "The recruit limit leaves no room for another companion.", 409);
 
+            var existingAvatars = await db.Companions.AsNoTracking()
+                .Where(x => x.TenantId == tenantId && x.Status != "archived")
+                .Select(x => x.AvatarKey)
+                .ToListAsync(cancellationToken).ConfigureAwait(false);
             var created = new CompanionAgentRecord
             {
                 Id = Guid.NewGuid(),
                 TenantId = tenantId,
                 Name = row.Name,
+                AvatarKey = CompanionVectorAvatarCatalog.ResolveOrPickVectorAvatar(null, row.Name, existingAvatars),
                 PersonaDocument = row.PersonaDocument,
                 ModelPurpose = "chat",
                 Status = "active",
                 Role = "autonomous",
+                RecruitmentMode = "auto_notify",
                 RecruitedByCompanionId = row.ProposerId,
                 Revision = 1,
                 CreatedAt = now,
@@ -1327,6 +1421,7 @@ public sealed class CompanionService(
             };
             db.Companions.Add(created);
             createdId = created.Id;
+            createdCompanion = created;
         }
 
         row.Status = status;
@@ -1350,6 +1445,8 @@ public sealed class CompanionService(
             CreatedAt = now
         });
         await CompanionActivities.SaveAsync(db, tenantId, token => SaveAsync(db, token), cancellationToken).ConfigureAwait(false);
+        if (createdCompanion is not null)
+            RaiseCompanionChanged(tenantId, "created", createdCompanion);
         return CompanionContracts.RecruitmentJson(row);
     }
 

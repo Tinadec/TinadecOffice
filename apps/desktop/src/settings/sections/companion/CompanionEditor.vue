@@ -240,9 +240,8 @@ function applyUpdatedCompanion(updated: CompanionDetail) {
             <span data-testid="companion-editor-revision">{{ t('settings.companions.revision', { revision: detail.revision }) }}</span>
           </p>
         </div>
-        <UiButton variant="outline" size="sm" data-testid="companion-editor-reload" :disabled="loading" @click="reload">
+        <UiButton variant="ghost" size="icon" data-testid="companion-editor-reload" :disabled="loading" :title="t('settings.companions.reload')" :aria-label="t('settings.companions.reload')" @click="reload">
           <RefreshCw :size="14" />
-          <span>{{ t('settings.companions.reload') }}</span>
         </UiButton>
       </header>
 
@@ -300,7 +299,6 @@ function applyUpdatedCompanion(updated: CompanionDetail) {
             </option>
           </select>
           <p v-if="modelOptionsFailed" class="companion-hint">{{ t('settings.companions.modelListFailed') }}</p>
-          <p v-else class="companion-hint">{{ t('settings.companions.modelHint') }}</p>
         </div>
         <div class="companion-field">
           <label for="companion-identity-persona">{{ t('settings.companions.persona') }}</label>

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import {
   AlertTriangle,
-  ArrowDownToLine,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -35,6 +34,7 @@ import { useI18n } from 'vue-i18n'
 import { approvalSummary } from '@/userToolAction'
 import { useStatusLabels } from '@/lib/statusLabels'
 import { UiSelectField } from '@/components/ui'
+import InfoTip from '@/components/ui/InfoTip.vue'
 import type { ApprovalDto } from '../../api'
 import {
   type GitStatusFile,
@@ -678,6 +678,7 @@ function handleCommitKeydown(e: KeyboardEvent) {
           <button
             class="icon-button git-section-refresh"
             :title="t('context.refreshGitPlan')"
+            :aria-label="t('context.refreshGitPlan')"
             :disabled="loading"
             @click="emit('refresh')"
           >
@@ -691,7 +692,7 @@ function handleCommitKeydown(e: KeyboardEvent) {
           <AlertTriangle :size="14" />
           <span>{{ t('context.gitConflictBanner', { n: conflictedFiles.length }, conflictedFiles.length) }}</span>
         </div>
-        <!-- Controls bar: Tree/List toggle + Select All + Refresh -->
+        <!-- Controls bar: Tree/List toggle -->
         <div class="git-view-controls-bar">
           <div class="git-mode-switch-group">
             <button
@@ -699,20 +700,20 @@ function handleCommitKeydown(e: KeyboardEvent) {
               class="git-mode-btn"
               :class="{ active: viewMode === 'tree' }"
               :title="t('context.gitViewModeTree')"
+              :aria-label="t('context.gitViewModeTree')"
               @click="viewMode = 'tree'"
             >
               <FolderTree :size="13" />
-              <span>{{ t('context.gitViewModeTree') }}</span>
             </button>
             <button
               type="button"
               class="git-mode-btn"
               :class="{ active: viewMode === 'flat' }"
               :title="t('context.gitViewModeList')"
+              :aria-label="t('context.gitViewModeList')"
               @click="viewMode = 'flat'"
             >
               <List :size="13" />
-              <span>{{ t('context.gitViewModeList') }}</span>
             </button>
           </div>
         </div>
@@ -800,6 +801,7 @@ function handleCommitKeydown(e: KeyboardEvent) {
                   type="button"
                   class="git-sub-action-btn"
                   :title="t('context.gitUnstageAll')"
+                  :aria-label="t('context.gitUnstageAll')"
                   :disabled="operationLoading || stagedFiles.length === 0"
                   @click.stop="unstageAllStaged"
                 >
@@ -924,6 +926,7 @@ function handleCommitKeydown(e: KeyboardEvent) {
                   type="button"
                   class="git-sub-action-btn"
                   :title="t('context.gitStageAll')"
+                  :aria-label="t('context.gitStageAll')"
                   :disabled="operationLoading || trackedUnstagedFiles.length === 0"
                   @click.stop="stageFolder(trackedUnstagedFiles.map((f) => f.path))"
                 >
@@ -933,6 +936,7 @@ function handleCommitKeydown(e: KeyboardEvent) {
                   type="button"
                   class="git-sub-action-btn is-discard"
                   :title="lbl('context.gitRollback', t('context.gitDiscardAll'))"
+                  :aria-label="lbl('context.gitRollback', t('context.gitDiscardAll'))"
                   :disabled="operationLoading || trackedUnstagedFiles.length === 0"
                   @click.stop="openDiscardConfirm(trackedUnstagedFiles.map((f) => f.path))"
                 >
@@ -1057,6 +1061,7 @@ function handleCommitKeydown(e: KeyboardEvent) {
                   type="button"
                   class="git-sub-action-btn"
                   :title="t('context.gitStageAll')"
+                  :aria-label="t('context.gitStageAll')"
                   :disabled="operationLoading"
                   @click.stop="stageFolder(untrackedFiles.map((f) => f.path))"
                 >
@@ -1066,6 +1071,7 @@ function handleCommitKeydown(e: KeyboardEvent) {
                   type="button"
                   class="git-sub-action-btn is-discard"
                   :title="lbl('context.gitRollback', t('context.gitDiscardAll'))"
+                  :aria-label="lbl('context.gitRollback', t('context.gitDiscardAll'))"
                   :disabled="operationLoading"
                   @click.stop="openDiscardConfirm(untrackedFiles.map((f) => f.path))"
                 >
@@ -1167,12 +1173,13 @@ function handleCommitKeydown(e: KeyboardEvent) {
             </div>
             <button
               v-if="resolveConflictApproval.status === 'approved'"
-              class="secondary-button git-action-btn git-execute-btn"
+              class="icon-button git-execute-btn"
+              :title="t('context.gitExecuteResolveConflict')"
+              :aria-label="t('context.gitExecuteResolveConflict')"
               :disabled="operationLoading"
               @click="emit('execute-resolve-conflict')"
             >
               <CheckCircle2 :size="13" />
-              <span>{{ t('context.gitExecuteResolveConflict') }}</span>
             </button>
           </div>
         </div>
@@ -1204,12 +1211,13 @@ function handleCommitKeydown(e: KeyboardEvent) {
               </div>
               <button
                 type="button"
-                class="secondary-button git-action-btn"
+                class="icon-button git-icon-action-btn"
+                :title="indexMode === 'stage' ? t('context.gitStageLines') : t('context.gitUnstageLines')"
+                :aria-label="indexMode === 'stage' ? t('context.gitStageLines') : t('context.gitUnstageLines')"
                 :disabled="operationLoading || !selectedTextPatch"
                 @click="requestSelectedLines"
               >
-                <Plus :size="13" />
-                <span>{{ indexMode === 'stage' ? t('context.gitStageLines') : t('context.gitUnstageLines') }}</span>
+                <component :is="indexMode === 'stage' ? Plus : Minus" :size="13" />
               </button>
             </div>
             <div v-for="file in parsedDiff.files" :key="file.id" class="git-line-shelf-file">
@@ -1241,46 +1249,50 @@ function handleCommitKeydown(e: KeyboardEvent) {
         </div>
       </div>
       <template #footer>
-        <!-- Stage/Unstage/Discard actions -->
+        <!-- Stage/Unstage/Discard icon-only actions -->
         <div class="git-stage-actions">
           <button
-            class="secondary-button git-action-btn"
+            class="icon-button git-icon-action-btn"
+            :title="t('context.gitStage')"
+            :aria-label="t('context.gitStage')"
             :disabled="operationLoading || !canStageNow"
             @click="triggerStageSelected"
           >
             <Plus :size="13" />
-            <span>{{ t('context.gitStage') }}</span>
           </button>
           <button
-            class="secondary-button git-action-btn"
+            class="icon-button git-icon-action-btn"
+            :title="t('context.gitUnstage')"
+            :aria-label="t('context.gitUnstage')"
             :disabled="operationLoading || !canStageNow"
             @click="triggerUnstageSelected"
           >
-            <span>{{ t('context.gitUnstage') }}</span>
+            <Minus :size="13" />
           </button>
           <button
-            class="secondary-button git-action-btn git-discard-btn"
+            class="icon-button git-icon-action-btn git-discard-btn"
             :disabled="operationLoading || !canDiscardNow"
             :title="t('context.gitDiscardSelectedHint')"
+            :aria-label="t('context.gitDiscardSelected')"
             @click="openDiscardConfirm([...selectedPaths])"
           >
             <Trash2 :size="13" />
-            <span>{{ t('context.gitDiscardSelected') }}</span>
           </button>
           <button
             v-if="!useQuickFlow && indexApproval?.status === 'approved'"
-            class="secondary-button git-action-btn git-execute-btn"
+            class="icon-button git-icon-action-btn git-execute-btn"
+            :title="t('context.gitExecuteIndexUpdate')"
+            :aria-label="t('context.gitExecuteIndexUpdate')"
             :disabled="operationLoading"
             @click="emit('execute-index')"
           >
             <CheckCircle2 :size="13" />
-            <span>{{ t('context.gitExecuteIndexUpdate') }}</span>
           </button>
           <div v-if="!useQuickFlow && canDecideIndexApproval" class="git-approval-decide">
-            <button class="icon-button approve" :title="t('approval.approve')" @click="emit('decide-approval', indexApproval!, 'approved')">
+            <button class="icon-button approve" :title="t('approval.approve')" :aria-label="t('approval.approve')" @click="emit('decide-approval', indexApproval!, 'approved')">
               <CheckCircle2 :size="14" />
             </button>
-            <button class="icon-button reject" :title="t('approval.reject')" @click="emit('decide-approval', indexApproval!, 'rejected')">
+            <button class="icon-button reject" :title="t('approval.reject')" :aria-label="t('approval.reject')" @click="emit('decide-approval', indexApproval!, 'rejected')">
               <ShieldX :size="14" />
             </button>
           </div>
@@ -1300,6 +1312,7 @@ function handleCommitKeydown(e: KeyboardEvent) {
           <div class="git-discard-confirm-head">
             <AlertTriangle :size="14" />
             <span>{{ t('context.gitDiscardConfirmTitle', { count: discardConfirm.paths.length }) }}</span>
+            <InfoTip :text="t('context.gitDiscardIrreversible')" />
           </div>
           <div class="git-discard-confirm-files">
             <code v-for="path in discardConfirm.paths.slice(0, 3)" :key="path" :title="path">{{ path }}</code>
@@ -1314,7 +1327,6 @@ function handleCommitKeydown(e: KeyboardEvent) {
             />
             <span>{{ t('context.gitDiscardIncludeUntracked') }}</span>
           </label>
-          <small class="git-discard-confirm-warn">{{ t('context.gitDiscardIrreversible') }}</small>
           <div class="git-discard-confirm-actions">
             <button
               class="secondary-button git-action-btn git-discard-execute"
@@ -1342,21 +1354,22 @@ function handleCommitKeydown(e: KeyboardEvent) {
           </div>
           <div class="git-discard-approval-actions">
             <div v-if="canDecideDiscardApproval" class="git-approval-decide">
-              <button class="icon-button approve" :title="t('approval.approve')" @click="emit('decide-approval', discardApproval!, 'approved')">
+              <button class="icon-button approve" :title="t('approval.approve')" :aria-label="t('approval.approve')" @click="emit('decide-approval', discardApproval!, 'approved')">
                 <CheckCircle2 :size="14" />
               </button>
-              <button class="icon-button reject" :title="t('approval.reject')" @click="emit('decide-approval', discardApproval!, 'rejected')">
+              <button class="icon-button reject" :title="t('approval.reject')" :aria-label="t('approval.reject')" @click="emit('decide-approval', discardApproval!, 'rejected')">
                 <ShieldX :size="14" />
               </button>
             </div>
             <button
               v-if="discardApproval.status === 'approved'"
-              class="secondary-button git-action-btn git-execute-btn"
+              class="icon-button git-icon-action-btn git-execute-btn"
+              :title="t('context.gitExecuteDiscard')"
+              :aria-label="t('context.gitExecuteDiscard')"
               :disabled="operationLoading"
               @click="emit('execute-discard')"
             >
               <CheckCircle2 :size="13" />
-              <span>{{ t('context.gitExecuteDiscard') }}</span>
             </button>
           </div>
         </div>
@@ -1373,12 +1386,13 @@ function handleCommitKeydown(e: KeyboardEvent) {
 
       <div v-show="showAiAnalysis" class="git-section-body">
         <button
-          class="secondary-button git-ai-btn"
+          class="icon-button git-icon-action-btn"
+          :title="aiAnalyzing ? t('context.gitAiAnalyzing') : t('context.gitAiAnalyze')"
+          :aria-label="aiAnalyzing ? t('context.gitAiAnalyzing') : t('context.gitAiAnalyze')"
           :disabled="!canAiAnalyze || statusFiles.length === 0"
           @click="handleAiAnalyze"
         >
           <component :is="aiAnalyzing ? Loader2 : Sparkles" :size="13" :class="{ spinning: aiAnalyzing }" />
-          <span>{{ aiAnalyzing ? t('context.gitAiAnalyzing') : t('context.gitAiAnalyze') }}</span>
         </button>
 
         <div v-if="aiAnalysis" class="git-ai-analysis">
@@ -1429,15 +1443,16 @@ function handleCommitKeydown(e: KeyboardEvent) {
       </button>
 
       <div v-show="commitExpanded" class="git-section-body" @keydown="handleCommitKeydown">
-        <!-- AI generation panel + Amend checkbox -->
+        <!-- AI generation trigger + Amend checkbox -->
         <div class="git-ai-bar">
           <button
-            class="secondary-button git-ai-btn"
+            class="icon-button git-icon-action-btn"
+            :title="aiGenerating ? t('context.gitAiGenerating') : t('context.gitAiGenerate')"
+            :aria-label="aiGenerating ? t('context.gitAiGenerating') : t('context.gitAiGenerate')"
             :disabled="!canAiGenerate || statusFiles.length === 0"
             @click="handleAiGenerate"
           >
             <component :is="aiGenerating ? Loader2 : Sparkles" :size="13" :class="{ spinning: aiGenerating }" />
-            <span>{{ aiGenerating ? t('context.gitAiGenerating') : t('context.gitAiGenerate') }}</span>
           </button>
           <label class="git-amend-toggle" :title="lbl('context.gitAmendHint', 'Amend the last commit')">
             <UiCheckbox
@@ -1462,16 +1477,6 @@ function handleCommitKeydown(e: KeyboardEvent) {
           <span>{{ conventionCheck.message ?? conventionCheck.warning }}</span>
         </div>
 
-        <!-- Commit scope hint: staged vs auto-stage selected -->
-        <div v-if="commitUsesSelectedPaths && selectedPaths.size > 0" class="git-commit-scope-hint">
-          <Plus :size="12" />
-          <span>{{ t('context.gitCommitAutoStageHint', { count: selectedPaths.size }) }}</span>
-        </div>
-        <div v-else-if="stagedCount > 0" class="git-commit-scope-hint is-staged">
-          <CheckCircle2 :size="12" />
-          <span>{{ t('context.gitCommitStagedHint', { count: stagedCount }) }}</span>
-        </div>
-
         <!-- Split Commit Action (JetBrains Commit / Commit & Push) -->
         <div class="git-commit-split-wrapper">
           <div class="git-split-button-group">
@@ -1488,6 +1493,8 @@ function handleCommitKeydown(e: KeyboardEvent) {
             <button
               type="button"
               class="git-split-menu-btn"
+              :title="t('context.gitCommitAndPush')"
+              :aria-label="t('context.gitCommitAndPush')"
               :disabled="operationLoading"
               @click.stop="splitMenuOpen = !splitMenuOpen"
             >
@@ -1571,12 +1578,6 @@ function handleCommitKeydown(e: KeyboardEvent) {
       </button>
 
       <div v-show="pushExpanded" class="git-section-body">
-        <!-- Pull-only notice: remote behind can be pulled without pushing local work -->
-        <div v-if="behind > 0" class="git-pull-notice">
-          <ArrowDownToLine :size="14" />
-          <span>{{ t('context.gitPullOnlyHint', { count: behind }) }}</span>
-        </div>
-
         <!-- Push readiness -->
         <div class="git-push-status" :class="{ ready: pushReady, blocked: !pushReady }">
           <component :is="pushReady ? CheckCircle2 : AlertTriangle" :size="16" />
@@ -1590,119 +1591,107 @@ function handleCommitKeydown(e: KeyboardEvent) {
           <small v-for="blocker in pushBlockers" :key="blocker">{{ blocker }}</small>
         </div>
 
-        <!-- 1) Fetch: safe preview, always available -->
-        <div class="git-sync-group">
-          <div class="git-sync-group-title">{{ t('context.gitFetchTitle') }}</div>
-          <div class="git-sync-actions">
-            <button
-              class="secondary-button git-action-btn"
-              :disabled="operationLoading || !canFetchNow"
-              :title="t('context.gitFetchHint')"
-              @click="useQuickFlow ? emit('quick-fetch') : emit('request-fetch')"
-            >
-              <RefreshCw :size="13" />
-              <span>{{ useQuickFlow ? t('context.gitFetchTitle') : t('context.gitRequestFetchApproval') }}</span>
-            </button>
-            <button
-              v-if="!useQuickFlow && fetchApproval?.status === 'approved'"
-              class="secondary-button git-action-btn git-execute-btn"
-              :disabled="operationLoading"
-              @click="emit('execute-fetch')"
-            >
-              <CheckCircle2 :size="13" />
-              <span>{{ t('context.gitExecuteFetch') }}</span>
-            </button>
-          </div>
+        <!-- Compact Icon-Only Sync Bar: Fetch / Pull / Push -->
+        <div class="git-sync-actions">
+          <button
+            class="icon-button git-icon-action-btn"
+            :disabled="operationLoading || !canFetchNow"
+            :title="useQuickFlow ? t('context.gitFetchTitle') : t('context.gitRequestFetchApproval')"
+            :aria-label="useQuickFlow ? t('context.gitFetchTitle') : t('context.gitRequestFetchApproval')"
+            @click="useQuickFlow ? emit('quick-fetch') : emit('request-fetch')"
+          >
+            <RefreshCw :size="13" />
+          </button>
+          <button
+            v-if="!useQuickFlow && fetchApproval?.status === 'approved'"
+            class="icon-button git-icon-action-btn git-execute-btn"
+            :title="t('context.gitExecuteFetch')"
+            :aria-label="t('context.gitExecuteFetch')"
+            :disabled="operationLoading"
+            @click="emit('execute-fetch')"
+          >
+            <CheckCircle2 :size="13" />
+          </button>
           <div v-if="!useQuickFlow && canDecideFetchApproval" class="git-approval-decide">
-            <button class="icon-button approve" :title="t('approval.approve')" @click="emit('decide-approval', fetchApproval!, 'approved')">
+            <button class="icon-button approve" :title="t('approval.approve')" :aria-label="t('approval.approve')" @click="emit('decide-approval', fetchApproval!, 'approved')">
               <CheckCircle2 :size="14" />
             </button>
-            <button class="icon-button reject" :title="t('approval.reject')" @click="emit('decide-approval', fetchApproval!, 'rejected')">
+            <button class="icon-button reject" :title="t('approval.reject')" :aria-label="t('approval.reject')" @click="emit('decide-approval', fetchApproval!, 'rejected')">
               <ShieldX :size="14" />
             </button>
           </div>
-        </div>
 
-        <!-- 2) Pull-only: fetch + merge remote, never pushes local commits -->
-        <div class="git-sync-group is-pull">
-          <div class="git-sync-group-title">
-            <span>{{ t('context.gitPullOnlyTitle') }}</span>
-            <small>{{ t('context.gitPullOnlySubtitle') }}</small>
-          </div>
-          <div class="git-sync-actions">
-            <button
-              class="secondary-button git-action-btn git-pull-btn"
-              :disabled="operationLoading || !canPullNow"
-              :title="pullDisabledReason || t('context.gitPullOnlyHintShort')"
-              @click="useQuickFlow ? emit('quick-pull') : emit('request-pull')"
-            >
-              <Download :size="13" />
-              <span>{{ useQuickFlow ? t('context.gitPullOnlyTitle') : t('context.gitRequestPullApproval') }}</span>
-            </button>
-            <label class="git-strategy-select" :title="t('context.gitPullStrategyHint')">
-              <span>{{ t('context.gitPullStrategy') }}</span>
-              <UiSelectField
-                :value="pullStrategy"
-                :disabled="operationLoading"
-                :aria-label="t('context.gitPullStrategy')"
-                :options="[
-                  { value: 'ff-only', label: t('context.gitPullStrategyFfOnly') },
-                  { value: 'merge', label: t('context.gitPullStrategyMerge'), disabled: true },
-                  { value: 'rebase', label: t('context.gitPullStrategyRebase'), disabled: true },
-                ]"
-                @change="emit('update:pullStrategy', $event as 'ff-only' | 'merge' | 'rebase')"
-              />
-            </label>
-          </div>
-          <small v-if="pullDisabledReason" class="git-sync-hint">{{ pullDisabledReason }}</small>
-          <small v-else class="git-sync-hint">{{ t('context.gitPullStrategyFfNote') }}</small>
+          <button
+            class="icon-button git-icon-action-btn git-pull-btn"
+            :disabled="operationLoading || !canPullNow"
+            :title="pullDisabledReason || (useQuickFlow ? t('context.gitPullOnlyTitle') : t('context.gitRequestPullApproval'))"
+            :aria-label="useQuickFlow ? t('context.gitPullOnlyTitle') : t('context.gitRequestPullApproval')"
+            @click="useQuickFlow ? emit('quick-pull') : emit('request-pull')"
+          >
+            <Download :size="13" />
+          </button>
+          <InfoTip v-if="pullDisabledReason" :text="pullDisabledReason" />
           <button
             v-if="!useQuickFlow && pullApproval?.status === 'approved'"
-            class="secondary-button git-action-btn git-execute-btn"
+            class="icon-button git-icon-action-btn git-execute-btn"
+            :title="t('context.gitExecutePull')"
+            :aria-label="t('context.gitExecutePull')"
             :disabled="operationLoading"
             @click="emit('execute-pull')"
           >
-            <Download :size="13" />
-            <span>{{ t('context.gitExecutePull') }}</span>
+            <CheckCircle2 :size="13" />
           </button>
           <div v-if="!useQuickFlow && canDecidePullApproval" class="git-approval-decide">
-            <button class="icon-button approve" :title="t('approval.approve')" @click="emit('decide-approval', pullApproval!, 'approved')">
+            <button class="icon-button approve" :title="t('approval.approve')" :aria-label="t('approval.approve')" @click="emit('decide-approval', pullApproval!, 'approved')">
               <CheckCircle2 :size="14" />
             </button>
-            <button class="icon-button reject" :title="t('approval.reject')" @click="emit('decide-approval', pullApproval!, 'rejected')">
+            <button class="icon-button reject" :title="t('approval.reject')" :aria-label="t('approval.reject')" @click="emit('decide-approval', pullApproval!, 'rejected')">
               <ShieldX :size="14" />
             </button>
           </div>
+
+          <button
+            class="icon-button git-icon-action-btn"
+            :disabled="operationLoading || !canPushNow"
+            :title="useQuickFlow ? t('context.gitPushTitle') : t('context.gitRequestPushApproval')"
+            :aria-label="useQuickFlow ? t('context.gitPushTitle') : t('context.gitRequestPushApproval')"
+            @click="useQuickFlow ? emit('quick-push') : emit('request-push')"
+          >
+            <Upload :size="13" />
+          </button>
+          <button
+            v-if="!useQuickFlow && pushApproval?.status === 'approved'"
+            class="icon-button git-icon-action-btn git-execute-btn"
+            :title="t('context.gitExecutePush')"
+            :aria-label="t('context.gitExecutePush')"
+            :disabled="operationLoading"
+            @click="emit('execute-push')"
+          >
+            <CheckCircle2 :size="13" />
+          </button>
         </div>
 
-        <!-- 3) Push: local -> remote (always confirmed before pushing) -->
-        <div class="git-sync-group">
-          <div class="git-sync-group-title">{{ t('context.gitPushTitle') }}</div>
-          <div class="git-sync-actions">
-            <button
-              class="secondary-button git-action-btn"
-              :disabled="operationLoading || !canPushNow"
-              @click="useQuickFlow ? emit('quick-push') : emit('request-push')"
-            >
-              <Upload :size="13" />
-              <span>{{ useQuickFlow ? t('context.gitPushTitle') : t('context.gitRequestPushApproval') }}</span>
-            </button>
-            <button
-              v-if="!useQuickFlow && pushApproval?.status === 'approved'"
-              class="secondary-button git-action-btn git-execute-btn"
-              :disabled="operationLoading"
-              @click="emit('execute-push')"
-            >
-              <Upload :size="13" />
-              <span>{{ t('context.gitExecutePush') }}</span>
-            </button>
-          </div>
-        </div>
+        <label class="git-strategy-select">
+          <span>{{ t('context.gitPullStrategy') }}</span>
+          <InfoTip :text="t('context.gitPullStrategyHint')" />
+          <UiSelectField
+            :value="pullStrategy"
+            :disabled="operationLoading"
+            :aria-label="t('context.gitPullStrategy')"
+            :options="[
+              { value: 'ff-only', label: t('context.gitPullStrategyFfOnly') },
+              { value: 'merge', label: t('context.gitPullStrategyMerge'), disabled: true },
+              { value: 'rebase', label: t('context.gitPullStrategyRebase'), disabled: true },
+            ]"
+            @change="emit('update:pullStrategy', $event as 'ff-only' | 'merge' | 'rebase')"
+          />
+        </label>
+
         <div v-if="!useQuickFlow && canDecidePushApproval" class="git-approval-decide">
-          <button class="icon-button approve" :title="t('approval.approve')" @click="emit('decide-approval', pushApproval!, 'approved')">
+          <button class="icon-button approve" :title="t('approval.approve')" :aria-label="t('approval.approve')" @click="emit('decide-approval', pushApproval!, 'approved')">
             <CheckCircle2 :size="14" />
           </button>
-          <button class="icon-button reject" :title="t('approval.reject')" @click="emit('decide-approval', pushApproval!, 'rejected')">
+          <button class="icon-button reject" :title="t('approval.reject')" :aria-label="t('approval.reject')" @click="emit('decide-approval', pushApproval!, 'rejected')">
             <ShieldX :size="14" />
           </button>
         </div>
@@ -1781,12 +1770,13 @@ function handleCommitKeydown(e: KeyboardEvent) {
               </div>
               <button
                 type="button"
-                class="secondary-button git-action-btn"
+                class="icon-button git-icon-action-btn"
+                :title="indexMode === 'stage' ? t('context.gitStageLines') : t('context.gitUnstageLines')"
+                :aria-label="indexMode === 'stage' ? t('context.gitStageLines') : t('context.gitUnstageLines')"
                 :disabled="operationLoading || !selectedTextPatch"
                 @click="requestSelectedLines"
               >
-                <Plus :size="13" />
-                <span>{{ indexMode === 'stage' ? t('context.gitStageLines') : t('context.gitUnstageLines') }}</span>
+                <component :is="indexMode === 'stage' ? Plus : Minus" :size="13" />
               </button>
             </div>
           </div>
@@ -1957,6 +1947,32 @@ function handleCommitKeydown(e: KeyboardEvent) {
   justify-content: center;
 }
 
+.git-icon-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--border-muted);
+  border-radius: 6px;
+  background: var(--surface-button, transparent);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.git-icon-action-btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+  border-color: var(--border-default);
+}
+
+.git-icon-action-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .git-section-body {
   padding: 10px 12px;
   display: flex;
@@ -1986,6 +2002,7 @@ function handleCommitKeydown(e: KeyboardEvent) {
 
 .git-file-row {
   display: flex;
+  flex-shrink: 0;
   flex-direction: column;
   gap: 4px;
   min-height: 28px;

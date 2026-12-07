@@ -9,6 +9,7 @@ import {
   PanelLeft,
   Pause,
   Play,
+  Server,
   Settings,
   Sparkles,
   UserPlus,
@@ -20,6 +21,7 @@ import CompanionComposer, { type CompanionComposerSubmitPayload } from './Compan
 import CompanionMessageStream, { type CompanionStreamProposalItem } from './CompanionMessageStream.vue'
 import type { CompanionMirroredTopicRef } from './CompanionMessageItem.vue'
 import type { CompanionMentionCandidate } from './companionMentions'
+import { ApiError } from '@/lib/apiError'
 import { useNotifications } from '@/composables/useNotifications'
 import { useCompanionChatLayout } from '@/composables/useCompanionChatLayout'
 import {
@@ -36,6 +38,7 @@ import {
   type CompanionMandate,
   type CompanionMessage,
   type CompanionRecruitment,
+  type CompanionRecruitmentEvent,
   type CompanionRun,
   type CompanionSummary,
 } from '@/lib/companionApi'
@@ -53,6 +56,7 @@ import {
   autonomousCompanions,
   dismissProposalNotice,
   liveProposals,
+  liveRecruitmentEvents,
   liveWorkSessions,
   maxBotHopDepth,
   refreshCompanionCenter,
@@ -60,6 +64,7 @@ import {
   selectConversation,
   stageCues,
   streamingTurns,
+  upsertLiveRecruitmentEvent,
   workSessionBackflows,
   workSessionsByCompanion,
 } from '@/lib/companionStore'
@@ -78,6 +83,9 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'edit-companion': [companionId: string]
+  'open-profile': [companionId: string]
+  'open-avatar': [payload: { companionId: string; rect: DOMRect }]
+  'open-denv-bridge': []
   'stop': [conversationId: string]
 }>()
 
@@ -92,6 +100,8 @@ const messages = ref<CompanionTopicMessage[]>([])
 const trackedRuns = ref<Record<string, CompanionRun>>({})
 const mandates = ref<CompanionMandate[]>([])
 const recruitments = ref<CompanionRecruitment[]>([])
+const recruitmentEvents = ref<CompanionRecruitmentEvent[]>([])
+const busyRecruitmentIds = ref<Record<string, boolean>>({})
 const draft = ref('')
 const loading = ref(false)
 const sending = ref(false)
@@ -181,16 +191,20 @@ async function loadThread() {
       : await companionApi.ensurePrivateConversation(botId!)
     if (seq !== loadSeq) return
     activeConversation.value = conv
-    const [msgList, botMandates, allRecruits] = await Promise.all([
+    const [msgList, botMandates, allRecruits, convRecEvents] = await Promise.all([
       companionApi.listMessages(conv.id, undefined, 200),
       botId ? companionApi.listMandates(botId).catch(() => [] as CompanionMandate[]) : Promise.resolve([] as CompanionMandate[]),
       companionApi.listRecruitments().catch(() => [] as CompanionRecruitment[]),
+      typeof companionApi.listConversationRecruitmentEvents === 'function'
+        ? companionApi.listConversationRecruitmentEvents(conv.id).catch(() => [] as CompanionRecruitmentEvent[])
+        : Promise.resolve([] as CompanionRecruitmentEvent[]),
     ])
     if (seq !== loadSeq) return
     messages.value = (msgList ?? []) as CompanionTopicMessage[]
     lastSeq = messages.value.reduce((max, row) => Math.max(max, row.seq), 0)
     mandates.value = botMandates ?? []
     recruitments.value = allRecruits ?? []
+    recruitmentEvents.value = convRecEvents ?? []
     if (botId) void refreshWorkSessions(botId)
     await scrollToBottom()
   } catch (error) {
@@ -292,6 +306,121 @@ onMounted(() => {
 })
 
 const orderedMessages = computed(() => [...messages.value].sort((a, b) => a.seq - b.seq))
+
+const mergedRecruitmentEvents = computed<CompanionRecruitmentEvent[]>(() => {
+  const convId = activeConversation.value?.id
+  if (!convId) return []
+  const byId = new Map<string, CompanionRecruitmentEvent>()
+  for (const ev of recruitmentEvents.value) {
+    byId.set(ev.id, ev)
+  }
+  for (const ev of liveRecruitmentEvents.value[convId] ?? []) {
+    byId.set(ev.id, ev)
+  }
+  return [...byId.values()].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))
+})
+
+function applyLocalRecruitmentEvent(updated: CompanionRecruitmentEvent) {
+  const idx = recruitmentEvents.value.findIndex((item) => item.id === updated.id)
+  if (idx >= 0) {
+    recruitmentEvents.value = recruitmentEvents.value.map((item, at) => (at === idx ? updated : item))
+  } else {
+    recruitmentEvents.value = [...recruitmentEvents.value, updated]
+  }
+  upsertLiveRecruitmentEvent(updated)
+}
+
+async function refreshConversationRecruitmentEvents() {
+  const convId = activeConversation.value?.id
+  if (!convId || typeof companionApi.listConversationRecruitmentEvents !== 'function') return
+  try {
+    const fresh = await companionApi.listConversationRecruitmentEvents(convId)
+    recruitmentEvents.value = fresh
+    liveRecruitmentEvents.value = {
+      ...liveRecruitmentEvents.value,
+      [convId]: fresh,
+    }
+    const freshConv = await companionApi.getConversation(convId).catch(() => null)
+    if (freshConv && freshConv.id === convId) {
+      activeConversation.value = freshConv
+    }
+  } catch { /* silent conflict recovery */ }
+}
+
+function isRecruitmentConflict(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 409
+}
+
+async function handleApproveRecruitment(ev: CompanionRecruitmentEvent) {
+  if (busyRecruitmentIds.value[ev.id]) return
+  busyRecruitmentIds.value = { ...busyRecruitmentIds.value, [ev.id]: true }
+  try {
+    const updated = await companionApi.approveRecruitmentEvent(ev.id, ev.revision)
+    applyLocalRecruitmentEvent(updated)
+    if (activeConversation.value?.id) {
+      activeConversation.value = await companionApi.getConversation(activeConversation.value.id).catch(() => activeConversation.value)
+    }
+    void refreshCompanionCenter()
+    notify.success({ title: t('companionCenter.recruitment.approvedNotice'), message: updated.target_name })
+  } catch (error) {
+    if (isRecruitmentConflict(error)) {
+      await refreshConversationRecruitmentEvents()
+      void refreshCompanionCenter()
+    }
+    notify.error(error)
+  } finally {
+    busyRecruitmentIds.value = { ...busyRecruitmentIds.value, [ev.id]: false }
+  }
+}
+
+async function handleRejectRecruitment(ev: CompanionRecruitmentEvent) {
+  if (busyRecruitmentIds.value[ev.id]) return
+  busyRecruitmentIds.value = { ...busyRecruitmentIds.value, [ev.id]: true }
+  try {
+    const updated = await companionApi.rejectRecruitmentEvent(ev.id, ev.revision)
+    applyLocalRecruitmentEvent(updated)
+    notify.success({ title: t('companionCenter.recruitment.rejectedNotice'), message: updated.target_name })
+  } catch (error) {
+    if (isRecruitmentConflict(error)) {
+      await refreshConversationRecruitmentEvents()
+    }
+    notify.error(error)
+  } finally {
+    busyRecruitmentIds.value = { ...busyRecruitmentIds.value, [ev.id]: false }
+  }
+}
+
+async function handleUndoRecruitment(ev: CompanionRecruitmentEvent) {
+  if (busyRecruitmentIds.value[ev.id]) return
+  busyRecruitmentIds.value = { ...busyRecruitmentIds.value, [ev.id]: true }
+  try {
+    const updated = await companionApi.undoRecruitmentEvent(
+      ev.id,
+      typeof ev.revision === 'number' ? { expected_revision: ev.revision } : undefined,
+    )
+    applyLocalRecruitmentEvent(updated)
+    if (activeConversation.value?.id) {
+      activeConversation.value = await companionApi.getConversation(activeConversation.value.id).catch(() => activeConversation.value)
+    }
+    void refreshCompanionCenter()
+    notify.success({ title: t('companionCenter.recruitment.undoneNotice'), message: updated.target_name })
+  } catch (error) {
+    if (isRecruitmentConflict(error)) {
+      await refreshConversationRecruitmentEvents()
+      void refreshCompanionCenter()
+    }
+    notify.error(error)
+  } finally {
+    busyRecruitmentIds.value = { ...busyRecruitmentIds.value, [ev.id]: false }
+  }
+}
+
+function onHeaderAvatarClick(botId: string, event: MouseEvent) {
+  const target = event.currentTarget as HTMLElement | null
+  if (target) {
+    emit('open-avatar', { companionId: botId, rect: target.getBoundingClientRect() })
+  }
+}
 
 const pendingProposals = computed<CompanionStreamProposalItem[]>(() => {
   const botId = props.companion?.id
@@ -795,32 +924,46 @@ onBeforeUnmount(() => {
             class="thread-header-avatar-cluster"
             data-testid="thread-header-avatar-cluster"
           >
-            <CompanionAvatar
+            <button
               v-for="bot in headerAvatars"
               :key="bot.id"
-              :companion="bot"
+              type="button"
+              class="thread-avatar-btn thread-cluster-avatar"
+              :aria-label="bot.name"
+              @click="onHeaderAvatarClick(bot.id, $event)"
+            >
+              <CompanionAvatar
+                :companion="bot"
+                :live2d-ids="live2dSlugsList"
+                :size="24"
+                data-testid="thread-header-avatar"
+              />
+            </button>
+          </div>
+          <button
+            v-else-if="headerAvatars.length === 1"
+            type="button"
+            class="thread-avatar-btn"
+            :aria-label="threadTitle"
+            data-testid="thread-header-avatar-btn"
+            @click="onHeaderAvatarClick(headerAvatars[0]!.id, $event)"
+          >
+            <CompanionAvatar
+              :companion="headerAvatars[0]"
               :live2d-ids="live2dSlugsList"
-              :size="24"
-              class="thread-cluster-avatar"
+              :size="32"
+              :alt="threadTitle"
               data-testid="thread-header-avatar"
             />
-          </div>
-          <CompanionAvatar
-            v-else-if="headerAvatars.length === 1"
-            :companion="headerAvatars[0]"
-            :live2d-ids="live2dSlugsList"
-            :size="32"
-            :alt="threadTitle"
-            data-testid="thread-header-avatar"
-          />
+          </button>
           <div class="thread-title-group">
             <div class="thread-title-row">
               <h2>{{ threadTitle }}</h2>
               <span v-if="activeSpeaking" class="thread-live-pill">{{ t('companionCenter.chat.streaming') }}</span>
               <span v-if="threadPaused" class="thread-paused-pill">{{ t('companionCenter.dutyPaused') }}</span>
             </div>
-            <p class="thread-subtitle">
-              {{ companion?.tagline || t('companionCenter.hopLimitNote', { limit: maxBotHopDepth }) }}
+            <p v-if="companion?.tagline" class="thread-subtitle">
+              {{ companion.tagline }}
             </p>
           </div>
         </div>
@@ -829,18 +972,20 @@ onBeforeUnmount(() => {
           <!-- Dual chat layout switcher (IM Bubble <-> Discord Workbench Compact) -->
           <button
             type="button"
-            class="thread-layout-toggle"
+            class="thread-icon-btn"
             :class="`is-${chatLayout}`"
             :title="chatLayout === 'bubble'
+              ? label('companionCenter.chat.switchToCompact', '切换为工作台紧凑模式', 'Switch to compact workbench layout')
+              : label('companionCenter.chat.switchToBubble', '切换为气泡对话模式', 'Switch to IM bubble layout')"
+            :aria-label="chatLayout === 'bubble'
               ? label('companionCenter.chat.switchToCompact', '切换为工作台紧凑模式', 'Switch to compact workbench layout')
               : label('companionCenter.chat.switchToBubble', '切换为气泡对话模式', 'Switch to IM bubble layout')"
             :data-chat-style="chatLayout"
             data-testid="companion-chat-layout-toggle"
             @click="toggleLayout"
           >
-            <MessageSquare v-if="chatLayout === 'bubble'" :size="13" aria-hidden="true" />
-            <PanelLeft v-else :size="13" aria-hidden="true" />
-            <span>{{ chatLayout === 'bubble' ? label('companionCenter.chat.layoutBubble', '气泡', 'Bubble') : label('companionCenter.chat.layoutCompact', '紧凑', 'Compact') }}</span>
+            <MessageSquare v-if="chatLayout === 'bubble'" :size="14" aria-hidden="true" />
+            <PanelLeft v-else :size="14" aria-hidden="true" />
           </button>
 
           <button
@@ -848,6 +993,7 @@ onBeforeUnmount(() => {
             type="button"
             class="thread-icon-btn"
             :title="t('companion.pat')"
+            :aria-label="t('companion.pat')"
             data-testid="companion-pat-btn"
             @click="sendEmote('pat')"
           >
@@ -857,6 +1003,7 @@ onBeforeUnmount(() => {
             type="button"
             class="thread-icon-btn"
             :title="t(threadPaused ? 'companion.chat.resume' : 'companion.chat.pause')"
+            :aria-label="t(threadPaused ? 'companion.chat.resume' : 'companion.chat.pause')"
             @click="togglePause"
           >
             <Play v-if="threadPaused" :size="15" aria-hidden="true" />
@@ -866,6 +1013,7 @@ onBeforeUnmount(() => {
             type="button"
             class="thread-icon-btn"
             :title="t('companionCenter.chat.inviteBot')"
+            :aria-label="t('companionCenter.chat.inviteBot')"
             :disabled="!inviteCandidates.length"
             data-testid="companion-invite-btn"
             @click="inviteOpen = !inviteOpen; inviteTargetId = inviteCandidates[0]?.id ?? ''"
@@ -873,10 +1021,21 @@ onBeforeUnmount(() => {
             <UserPlus :size="15" aria-hidden="true" />
           </button>
           <button
+            type="button"
+            class="thread-icon-btn"
+            :title="t('companionCenter.denvBridge.entryButton')"
+            :aria-label="t('companionCenter.denvBridge.entryButton')"
+            data-testid="companion-thread-denv-bridge-btn"
+            @click="emit('open-denv-bridge')"
+          >
+            <Server :size="15" aria-hidden="true" />
+          </button>
+          <button
             v-if="companion"
             type="button"
             class="thread-icon-btn"
             :title="t('companionCenter.editBot')"
+            :aria-label="t('companionCenter.editBot')"
             data-testid="companion-thread-edit-btn"
             @click="emit('edit-companion', companion.id)"
           >
@@ -912,6 +1071,8 @@ onBeforeUnmount(() => {
         :live-turn-work-sessions="liveTurnWorkSessions"
         :pending-proposals="pendingProposals"
         :top-work-session-cards="topWorkSessionCards"
+        :recruitment-events="mergedRecruitmentEvents"
+        :busy-recruitment-ids="busyRecruitmentIds"
         :hop-blocked-notice="hopBlockedNotice"
         :active-topic-id="activeTopic?.topicId ?? null"
         :live2d-slugs="live2dSlugsList"
@@ -923,6 +1084,11 @@ onBeforeUnmount(() => {
         @approval-decided="onWorkSessionMutated"
         @run-cancelled="onWorkSessionMutated"
         @browser-takeover="onWorkSessionMutated"
+        @open-avatar="emit('open-avatar', $event)"
+        @open-profile="emit('open-profile', $event)"
+        @approve-recruitment="handleApproveRecruitment"
+        @reject-recruitment="handleRejectRecruitment"
+        @undo-recruitment="handleUndoRecruitment"
       />
 
       <!-- Decoupled Composer aligned with ComposerBar.vue + explicit "发起新话题" entry -->
@@ -975,11 +1141,11 @@ onBeforeUnmount(() => {
               :class="{ 'is-active': newTopicMode }"
               :disabled="!activeConversation"
               :title="label('companionCenter.topic.startNewTopicTooltip', '发起新话题（可填标题）', 'Start a new topic (optional title)')"
+              :aria-label="label('companionCenter.topic.startNewTopic', '新话题', 'New topic')"
               data-testid="companion-start-topic-toggle"
               @click="toggleNewTopicMode"
             >
-              <MessageSquarePlus :size="13" aria-hidden="true" />
-              <span>{{ label('companionCenter.topic.startNewTopic', '新话题', 'New topic') }}</span>
+              <MessageSquarePlus :size="14" aria-hidden="true" />
             </button>
           </template>
         </CompanionComposer>
@@ -1006,6 +1172,15 @@ onBeforeUnmount(() => {
 .thread-header-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
 .thread-header-avatar-cluster {
   display: inline-flex; align-items: center; flex-shrink: 0;
+}
+.thread-avatar-btn {
+  padding: 0; border: 0; background: transparent;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 999px; cursor: pointer; flex-shrink: 0;
+}
+.thread-avatar-btn:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent-primary) 65%, transparent);
+  outline-offset: 2px;
 }
 .thread-cluster-avatar {
   border-radius: 999px;

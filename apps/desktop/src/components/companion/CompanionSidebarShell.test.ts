@@ -168,11 +168,13 @@ describe('AppSidebar unified shell in Companion domain', () => {
     expect(slotHost.text()).toContain('Middle')
     expect(slotHost.html()).toContain('data-collapsed="false"')
 
-    // Unified footer: profile entry + 3 shell actions (view switcher popover, settings, collapse)
+    // Unified footer: profile entry + 4 shell actions (view switcher popover, Denv window, settings, collapse)
     expect(wrapper.find('.sidebar-footer').exists()).toBe(true)
     expect(wrapper.find('.sidebar-profile').exists()).toBe(true)
     const footerActions = wrapper.findAll('.sidebar-footer-action')
-    expect(footerActions).toHaveLength(3)
+    expect(footerActions).toHaveLength(4)
+    expect(wrapper.find('[data-testid="sidebar-denv-btn"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="sidebar-settings-btn"]').exists()).toBe(true)
 
     // 3-mode Popover marks companionCenter active
     const viewButtons = wrapper.findAll('.sidebar-view-menu button')
@@ -182,9 +184,9 @@ describe('AppSidebar unified shell in Companion domain', () => {
     expect(viewButtons[2]!.attributes('aria-pressed')).toBe('true')
 
     // Emits toggle-collapse, go-settings, and change-view cleanly
-    await footerActions[1]!.trigger('click')
+    await wrapper.get('[data-testid="sidebar-settings-btn"]').trigger('click')
     expect(wrapper.emitted('go-settings')).toHaveLength(1)
-    await footerActions[2]!.trigger('click')
+    await footerActions[3]!.trigger('click')
     expect(wrapper.emitted('toggle-collapse')).toHaveLength(1)
     await viewButtons[0]!.trigger('click')
     expect(wrapper.emitted('change-view')?.[0]).toEqual(['flat'])
@@ -388,7 +390,9 @@ describe('CompanionCenterPage unified AppSidebar integration', () => {
           PersonalAvatar: true,
           CompanionThreadWorkspace: true,
           CompanionRightDock: true,
-          CompanionEditorDrawer: true,
+          CompanionProfileStudio: true,
+          CompanionDenvBridgePanel: true,
+          CompanionBusinessCardPopover: true,
         },
       },
     }))
@@ -407,7 +411,8 @@ describe('CompanionCenterPage unified AppSidebar integration', () => {
 
     // Click collapse button in AppSidebar footer
     const footerActions = wrapper.findAll('.sidebar-footer-action')
-    await footerActions[2]!.trigger('click')
+    expect(footerActions).toHaveLength(4)
+    await footerActions[3]!.trigger('click')
     await flushPromises()
 
     expect(shell.classes()).toContain('companion-center-shell--collapsed')
@@ -417,7 +422,7 @@ describe('CompanionCenterPage unified AppSidebar integration', () => {
     expect(localStorage.getItem(COMPANION_SIDEBAR_COLLAPSED_KEY)).toBe('true')
 
     // Click settings button navigates to /settings with companions section requested
-    await footerActions[1]!.trigger('click')
+    await wrapper.get('[data-testid="sidebar-settings-btn"]').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/settings')
     expect(pendingSettingsSection.value).toBe('companions')

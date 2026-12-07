@@ -165,7 +165,6 @@ function handleOpenPanel(): void {
         </span>
 
         <span class="ld-hb-cta">
-          <span>{{ t('liveDigest.heartbeat.open') }}</span>
           <ChevronRight :size="13" aria-hidden="true" />
         </span>
       </span>

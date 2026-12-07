@@ -392,7 +392,6 @@ onBeforeUnmount(() => {
     <div class="avatar-library-head">
       <div class="avatar-library-head-copy">
         <component :is="embedded ? 'h3' : 'h2'">{{ t('settings.companions.avatarLibraryTitle') }}</component>
-        <p class="avatar-library-subtitle">{{ t('settings.companions.avatarLibrarySubtitle') }}</p>
       </div>
       <div class="avatar-library-head-actions">
         <div class="avatar-filter-tabs" role="tablist">
@@ -435,6 +434,7 @@ onBeforeUnmount(() => {
           variant="ghost"
           size="icon"
           :title="t('settings.refresh')"
+          :aria-label="t('settings.refresh')"
           :disabled="petCatalogLoading || resolvedAvatarsLoading"
           @click="refreshAll"
         >
@@ -461,7 +461,6 @@ onBeforeUnmount(() => {
               {{ live2dSdkState.sha256.slice(0, 12) }}
             </code>
           </div>
-          <p class="avatar-library-hint">{{ t('settings.companions.live2d.sdkHint') }}</p>
         </div>
         <div class="live2d-sdk-actions">
           <input
@@ -499,10 +498,6 @@ onBeforeUnmount(() => {
         </UiButton>
       </div>
 
-      <p class="avatar-library-hint" data-testid="companion-live2d-renderer-note">
-        {{ sdkReady ? t('settings.companions.live2d.sdkReady') : t('settings.companions.live2d.rendererNote') }}
-      </p>
-
       <div v-if="resolvedAvatarsFailure" role="alert" class="avatar-error" data-testid="companion-avatar-error">
         <p>{{ resolvedAvatarsFailure.message }}</p>
         <UiButton variant="outline" size="sm" :disabled="resolvedAvatarsLoading || !canAccessBackend" @click="loadStandaloneAvatars">
@@ -539,23 +534,25 @@ onBeforeUnmount(() => {
             </span>
             <div class="live2d-model-actions">
               <UiButton
-                variant="outline"
-                size="sm"
+                variant="ghost"
+                size="icon"
+                :title="t('settings.companions.live2d.previewAction')"
+                :aria-label="t('settings.companions.live2d.previewAction')"
                 :data-testid="`companion-avatar-preview-${model.id}`"
                 @click="togglePreview(model.id)"
               >
                 <Eye :size="14" />
-                <span>{{ t('settings.companions.live2d.previewAction') }}</span>
               </UiButton>
               <UiButton
                 variant="ghost"
-                size="sm"
+                size="icon"
                 :disabled="avatarBusyId !== null"
+                :title="t('settings.companions.live2d.deleteAction')"
+                :aria-label="t('settings.companions.live2d.deleteAction')"
                 :data-testid="`companion-avatar-delete-${model.id}`"
                 @click="removeAvatar(model)"
               >
                 <Trash2 :size="14" />
-                <span>{{ t('settings.companions.live2d.deleteAction') }}</span>
               </UiButton>
             </div>
           </div>
@@ -624,7 +621,7 @@ onBeforeUnmount(() => {
                 </UiButton>
                 <UiDropdownMenu placement="top">
                   <template #trigger>
-                    <UiButton variant="ghost" size="icon" :title="t('settings.petMoreActions')" :disabled="Boolean(petActionSlug)">
+                    <UiButton variant="ghost" size="icon" :title="t('settings.petMoreActions')" :aria-label="t('settings.petMoreActions')" :disabled="Boolean(petActionSlug)">
                       <MoreHorizontal :size="17" />
                     </UiButton>
                   </template>

@@ -148,6 +148,7 @@ watch(
         type="button"
         class="icon-button"
         :title="t('context.refreshGitPlan')"
+        :aria-label="t('context.refreshGitPlan')"
         :disabled="loadingLog"
         @click="refresh"
       >
@@ -285,9 +286,6 @@ watch(
 
     <div v-else-if="comparing" class="commit-compare-empty">
       {{ t('context.loadingGitPlan') }}
-    </div>
-    <div v-else class="commit-compare-empty">
-      {{ t('context.gitCompareHint') }}
     </div>
   </UiIslandCard>
 </template>

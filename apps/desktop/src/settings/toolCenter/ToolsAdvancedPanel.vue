@@ -183,7 +183,6 @@ defineExpose({ reloadAdvanced })
 
       <div class="tool-center-diagnostic-card">
         <h3>{{ t('toolsSettings.center.advanced.title') }}</h3>
-        <p class="setting-desc">{{ t('toolsSettings.center.advanced.subtitle') }}</p>
         <label class="tool-center-field">
           <span>{{ t('toolsSettings.agent') }}</span>
           <UiSelectField
@@ -193,9 +192,6 @@ defineExpose({ reloadAdvanced })
             @update:model-value="val => emit('update:agentId', String(val))"
           />
         </label>
-        <p class="tool-center-hint">
-          {{ agentId ? t('toolsSettings.overrideHint') : t('toolsSettings.nextRun') }}
-        </p>
       </div>
     </div>
 

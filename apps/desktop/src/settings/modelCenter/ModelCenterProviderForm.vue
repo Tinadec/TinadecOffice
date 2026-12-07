@@ -85,7 +85,7 @@ function providerNote(provider: { status?: string | null; status_message?: strin
               <span class="modal-header-sub">{{ currentTemplate ? t(currentTemplate.display_name_key) : form.driver }}</span>
             </div>
           </div>
-          <UiButton type="button" variant="ghost" size="icon" :aria-label="t('common.close')" @click="emit('cancel')">
+          <UiButton type="button" variant="ghost" size="icon" :title="t('common.close')" :aria-label="t('common.close')" @click="emit('cancel')">
             <X :size="16" />
           </UiButton>
         </div>
@@ -129,9 +129,6 @@ function providerNote(provider: { status?: string | null; status_message?: strin
             <div v-if="formFields.model" class="settings-field">
               <UiLabel for="provider-default-model">{{ t('settings.modelLabel') }}</UiLabel>
               <UiInput id="provider-default-model" v-model="form.model" :placeholder="formPlaceholders.model" />
-              <span v-if="!form.id" class="quiet">
-                {{ te('settings.initialModelHint') ? t('settings.initialModelHint') : 'Optional initial model ID — you can fetch or add more after saving.' }}
-              </span>
             </div>
             <div v-if="formProtocolOptions.length > 0" class="settings-field">
               <UiLabel>{{ t('settings.protocol') }}</UiLabel>
@@ -162,6 +159,7 @@ function providerNote(provider: { status?: string | null; status_message?: strin
                 variant="ghost"
                 size="icon"
                 :disabled="form.clear_api_key"
+                :title="showProviderKey ? t('settings.hideApiKey') : t('settings.showApiKey')"
                 :aria-label="showProviderKey ? t('settings.hideApiKey') : t('settings.showApiKey')"
                 :aria-pressed="showProviderKey"
                 @click="showProviderKey = !showProviderKey"
@@ -170,13 +168,11 @@ function providerNote(provider: { status?: string | null; status_message?: strin
                 <Eye v-else :size="15" />
               </UiButton>
             </div>
-            <span v-if="selectedProvider?.has_api_key" class="quiet">{{ t('settings.apiKeyKeepHint') }}</span>
           </div>
           <label v-if="selectedProvider?.has_api_key" class="modal-clear-key">
             <UiCheckbox v-model="form.clear_api_key" :aria-label="t('settings.clearApiKey')" />
             <span>
               <strong>{{ t('settings.clearApiKey') }}</strong>
-              <em>{{ t('settings.clearApiKeyHint') }}</em>
             </span>
           </label>
         </div>
@@ -232,7 +228,6 @@ function providerNote(provider: { status?: string | null; status_message?: strin
           <div class="modal-enabled-row">
             <div>
               <strong>{{ t('settings.enabled') }}</strong>
-              <span class="modal-enabled-hint">{{ form.enabled ? t('settings.enabledHint') : t('settings.disabledHint') }}</span>
             </div>
             <UiSwitch v-model="form.enabled" />
           </div>

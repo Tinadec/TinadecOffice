@@ -158,6 +158,7 @@ function handleUnstageFolder() {
           type="button"
           class="git-hover-btn"
           :title="t('context.gitUnstageFolder')"
+          :aria-label="t('context.gitUnstageFolder')"
           :disabled="operationLoading"
           @click.stop="handleUnstageFolder"
         >
@@ -168,6 +169,7 @@ function handleUnstageFolder() {
           type="button"
           class="git-hover-btn"
           :title="t('context.gitStageFolder')"
+          :aria-label="t('context.gitStageFolder')"
           :disabled="operationLoading"
           @click.stop="handleStageFolder"
         >
@@ -225,6 +227,7 @@ function handleUnstageFolder() {
           type="button"
           class="git-hover-btn"
           :title="lbl('context.gitUnstageAction', t('context.gitUnstageFile'))"
+          :aria-label="lbl('context.gitUnstageAction', t('context.gitUnstageFile'))"
           :disabled="operationLoading"
           @click.stop="emit('unstage-file', node.fileData.path)"
         >
@@ -235,6 +238,7 @@ function handleUnstageFolder() {
           type="button"
           class="git-hover-btn"
           :title="lbl('context.gitStageAction', t('context.gitStageFile'))"
+          :aria-label="lbl('context.gitStageAction', t('context.gitStageFile'))"
           :disabled="operationLoading"
           @click.stop="emit('stage-file', node.fileData.path)"
         >
@@ -246,6 +250,7 @@ function handleUnstageFolder() {
           type="button"
           class="git-hover-btn is-discard"
           :title="lbl('context.gitRollback', t('context.gitDiscardChanges'))"
+          :aria-label="lbl('context.gitRollback', t('context.gitDiscardChanges'))"
           :disabled="operationLoading"
           @click.stop="emit('discard-file', node.fileData.path)"
         >
@@ -256,6 +261,7 @@ function handleUnstageFolder() {
           type="button"
           class="git-hover-btn"
           :title="lbl('context.gitShowHistory', 'Show History')"
+          :aria-label="lbl('context.gitShowHistory', 'Show History')"
           @click.stop="emit('show-history', node.fileData.path)"
         >
           <History :size="12" />
@@ -265,6 +271,7 @@ function handleUnstageFolder() {
           type="button"
           class="git-hover-btn"
           :title="lbl('context.gitAnnotateBlame', 'Annotate')"
+          :aria-label="lbl('context.gitAnnotateBlame', 'Annotate')"
           @click.stop="emit('annotate-blame', node.fileData.path)"
         >
           <UserCheck :size="12" />
@@ -274,6 +281,7 @@ function handleUnstageFolder() {
           type="button"
           class="git-hover-btn"
           :title="lbl('context.gitOpenInEditor', 'Open in Editor')"
+          :aria-label="lbl('context.gitOpenInEditor', 'Open in Editor')"
           @click.stop="emit('open-in-editor', node.fileData.path)"
         >
           <FileCode2 :size="12" />
@@ -283,6 +291,7 @@ function handleUnstageFolder() {
           type="button"
           class="git-hover-btn"
           :title="t('context.gitViewDiff')"
+          :aria-label="t('context.gitViewDiff')"
           @click.stop="emit('select-diff', node.fileData.path)"
         >
           <ExternalLink :size="12" />

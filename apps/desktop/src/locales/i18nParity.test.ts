@@ -130,6 +130,12 @@ const panelSources = import.meta.glob(
     './../pages/DesktopPetPage.vue',
     // The companion window's chat: its empty states, failure reasons and invite dialog all speak.
     './../pages/CompanionPage.vue',
+    // Companion center focus studio, business card floating island, recruitment cards, and Denv bridge panel.
+    './../pages/CompanionCenterPage.vue',
+    './../components/companion/CompanionBusinessCardPopover.vue',
+    './../components/companion/CompanionProfileStudio.vue',
+    './../components/companion/CompanionDenvBridgePanel.vue',
+    './../components/companion/CompanionRecruitmentCard.vue',
     // Companion settings: the user-wide switchboard, the editor and its five panels.
     './../settings/sections/CompanionSection.vue',
     './../settings/sections/companion/*.vue',
@@ -157,6 +163,8 @@ const panelSources = import.meta.glob(
     './../components/workspace/LivingWorkspaceFolder.vue',
     './../components/WorkspaceRootsPanel.vue',
     './../components/AppSidebar.vue',
+    './../components/ui/UpdateReminderIsland.vue',
+    './../composables/useDenvWindow.ts',
     './../components/chat/TerminalCallBlock.vue',
     './../components/chat/AgentActivityBanner.vue',
     './../components/chat/AgentStatusIndicator.vue',

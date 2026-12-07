@@ -162,16 +162,14 @@ defineExpose({ load, participants, conversations, policy, actor, register, creat
 
 <template>
   <div class="tinachat-manage" data-testid="tinachat-section">
-    <h2>{{ t('tinaChat.manage') }}</h2>
-    <p class="section-hint">{{ t('tinaChat.manageHint') }}</p>
-    <div class="section-actions">
-      <UiButton variant="outline" size="sm" :disabled="loading" data-testid="tinachat-reload" @click="load"><RefreshCw :size="13" />{{ t('tinaChat.refresh') }}</UiButton>
+    <div class="section-head-row">
+      <h2>{{ t('tinaChat.manage') }}</h2>
+      <UiButton variant="ghost" size="icon" :disabled="loading" :title="t('tinaChat.refresh')" :aria-label="t('tinaChat.refresh')" data-testid="tinachat-reload" @click="load"><RefreshCw :size="14" /></UiButton>
     </div>
 
     <UiIslandCard variant="section" divided>
       <template #header>
         <div class="card-head"><Users :size="15" /><strong>{{ t('tinaChat.identities') }}</strong><span>{{ participants.length }}</span></div>
-        <p class="card-hint">{{ t('tinaChat.identitiesHint') }}</p>
       </template>
       <div class="identity-toolbar">
         <label class="field"><span>{{ t('tinaChat.actingAs') }}</span>
@@ -186,7 +184,6 @@ defineExpose({ load, participants, conversations, policy, actor, register, creat
             ]"
           />
         </label>
-        <p class="card-hint">{{ t('tinaChat.actingAsHint') }}</p>
       </div>
       <ul class="identity-list" data-testid="tinachat-identities">
         <li v-for="person in participants" :key="person.id" :data-testid="`tinachat-identity-${person.handle}`">
@@ -220,13 +217,11 @@ defineExpose({ load, participants, conversations, policy, actor, register, creat
         <label class="check"><UiCheckbox v-model="draft.discoverable" />{{ t('tinaChat.discoverable') }}</label>
         <UiButton variant="outline" size="sm" :disabled="busy || !draft.handle.trim() || !draft.display_name.trim()" data-testid="tinachat-register" @click="register"><Plus :size="13" />{{ t('tinaChat.register') }}</UiButton>
       </div>
-      <p class="card-hint">{{ t('tinaChat.handleRule') }}</p>
     </UiIslandCard>
 
     <UiIslandCard variant="section" divided>
       <template #header>
         <div class="card-head"><MessageCircle :size="15" /><strong>{{ t('tinaChat.rooms') }}</strong><span>{{ conversations.length }}</span></div>
-        <p class="card-hint">{{ actor ? t('tinaChat.roomsHint') : t('tinaChat.noIdentityYet') }}</p>
       </template>
       <div class="room-create">
         <UiInput v-model="roomDraft.title" :placeholder="t('tinaChat.roomTitle')" :aria-label="t('tinaChat.roomTitle')" data-testid="tinachat-room-title" :disabled="!actor" />
@@ -277,12 +272,10 @@ defineExpose({ load, participants, conversations, policy, actor, register, creat
     <UiIslandCard variant="section" divided>
       <template #header>
         <div class="card-head"><LockKeyhole :size="15" /><strong>{{ t('tinaChat.crossWorkspace') }}</strong></div>
-        <p class="card-hint">{{ t('tinaChat.crossHint') }}</p>
       </template>
       <div v-if="policy" class="policy-rows" data-testid="tinachat-policy">
         <label class="check"><UiSwitch :model-value="policy.allow_cross_workspace_discovery" :disabled="busy" @update:model-value="savePolicy('allow_cross_workspace_discovery', Boolean($event))" />{{ t('tinaChat.allowDiscovery') }}</label>
         <label class="check"><UiSwitch :model-value="policy.allow_cross_workspace_messaging" :disabled="busy" @update:model-value="savePolicy('allow_cross_workspace_messaging', Boolean($event))" />{{ t('tinaChat.allowMessaging') }}</label>
-        <p class="card-hint">{{ t('tinaChat.policyAdminOnly') }}</p>
       </div>
       <p v-else class="card-hint">{{ t('tinaChat.policyUnavailable') }}</p>
     </UiIslandCard>
@@ -291,6 +284,7 @@ defineExpose({ load, participants, conversations, policy, actor, register, creat
 
 <style scoped>
 .tinachat-manage { display: flex; flex-direction: column; gap: 14px; }
+.section-head-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .section-hint, .card-hint { color: var(--text-muted); font-size: 12px; line-height: 1.6; margin: 0; }
 .section-actions { display: flex; gap: 8px; }
 .card-head { display: flex; align-items: center; gap: 7px; }

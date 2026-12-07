@@ -185,7 +185,7 @@ async function downloadImage(): Promise<void> {
   <div class="model-provider-modal personal-share-overlay" @click.self="emit('close')">
     <div class="personal-share-column">
       <div class="personal-share-close-row">
-        <UiButton variant="ghost" size="icon" :title="t('settings.personalShareClose')" @click="emit('close')">
+        <UiButton variant="ghost" size="icon" :title="t('settings.personalShareClose')" :aria-label="t('settings.personalShareClose')" @click="emit('close')">
           <X :size="16" />
         </UiButton>
       </div>

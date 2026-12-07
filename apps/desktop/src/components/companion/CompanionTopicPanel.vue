@@ -474,12 +474,13 @@ function onWorkSessionMutated(): void {
         <button
           v-if="mode === 'focus'"
           type="button"
-          class="topic-back-btn"
+          class="topic-icon-btn"
+          :title="label('companionCenter.topic.backToMain', '返回主对话', 'Back to chat')"
+          :aria-label="label('companionCenter.topic.backToMain', '返回主对话', 'Back to chat')"
           data-testid="topic-back-main-btn"
           @click="emit('close')"
         >
           <ArrowLeft :size="14" aria-hidden="true" />
-          <span>{{ label('companionCenter.topic.backToMain', '返回主对话', 'Back to chat') }}</span>
         </button>
 
         <form v-if="editingTitle" class="topic-title-editor" @submit.prevent="saveTitle">
@@ -491,10 +492,10 @@ function onWorkSessionMutated(): void {
             data-testid="topic-title-input"
             @keydown.esc.prevent="editingTitle = false"
           />
-          <button type="submit" class="topic-icon-btn" :disabled="savingTitle" :title="label('common.save', '保存', 'Save')">
+          <button type="submit" class="topic-icon-btn" :disabled="savingTitle" :title="label('common.save', '保存', 'Save')" :aria-label="label('common.save', '保存', 'Save')">
             <Check :size="13" aria-hidden="true" />
           </button>
-          <button type="button" class="topic-icon-btn" :title="label('common.cancel', '取消', 'Cancel')" @click="editingTitle = false">
+          <button type="button" class="topic-icon-btn" :title="label('common.cancel', '取消', 'Cancel')" :aria-label="label('common.cancel', '取消', 'Cancel')" @click="editingTitle = false">
             <X :size="13" aria-hidden="true" />
           </button>
         </form>
@@ -509,6 +510,7 @@ function onWorkSessionMutated(): void {
             type="button"
             class="topic-icon-btn is-subtle"
             :title="label('companionCenter.topic.editTitle', '编辑话题标题', 'Edit topic title')"
+            :aria-label="label('companionCenter.topic.editTitle', '编辑话题标题', 'Edit topic title')"
             data-testid="topic-edit-title-btn"
             @click="startEditTitle"
           >
@@ -522,16 +524,18 @@ function onWorkSessionMutated(): void {
         <button
           v-if="mode === 'focus'"
           type="button"
-          class="topic-pill-btn"
+          class="topic-icon-btn"
           :title="layout === 'bubble'
+            ? label('companionCenter.chat.switchToCompact', '切换为工作台紧凑模式', 'Switch to compact workbench layout')
+            : label('companionCenter.chat.switchToBubble', '切换为气泡对话模式', 'Switch to IM bubble layout')"
+          :aria-label="layout === 'bubble'
             ? label('companionCenter.chat.switchToCompact', '切换为工作台紧凑模式', 'Switch to compact workbench layout')
             : label('companionCenter.chat.switchToBubble', '切换为气泡对话模式', 'Switch to IM bubble layout')"
           data-testid="topic-layout-toggle"
           @click="emit('toggle-layout')"
         >
-          <MessageSquare v-if="layout === 'bubble'" :size="13" aria-hidden="true" />
-          <PanelLeft v-else :size="13" aria-hidden="true" />
-          <span>{{ layout === 'bubble' ? label('companionCenter.chat.layoutBubble', '气泡', 'Bubble') : label('companionCenter.chat.layoutCompact', '紧凑', 'Compact') }}</span>
+          <MessageSquare v-if="layout === 'bubble'" :size="14" aria-hidden="true" />
+          <PanelLeft v-else :size="14" aria-hidden="true" />
         </button>
 
         <!-- Drawer mode: expand to center focus -->
@@ -540,6 +544,7 @@ function onWorkSessionMutated(): void {
           type="button"
           class="topic-icon-btn"
           :title="label('companionCenter.topic.expandFocus', '放大到中间聚焦', 'Expand to center focus')"
+          :aria-label="label('companionCenter.topic.expandFocus', '放大到中间聚焦', 'Expand to center focus')"
           data-testid="topic-expand-focus-btn"
           @click="emit('expand-focus')"
         >
@@ -550,19 +555,20 @@ function onWorkSessionMutated(): void {
         <button
           v-else
           type="button"
-          class="topic-pill-btn"
+          class="topic-icon-btn"
           :title="label('companionCenter.topic.dockRight', '收回到右侧', 'Dock to right panel')"
+          :aria-label="label('companionCenter.topic.dockRight', '收回到右侧', 'Dock to right panel')"
           data-testid="topic-dock-right-btn"
           @click="emit('dock-right')"
         >
-          <Minimize2 :size="13" aria-hidden="true" />
-          <span>{{ label('companionCenter.topic.dockRight', '收回到右侧', 'Dock right') }}</span>
+          <Minimize2 :size="14" aria-hidden="true" />
         </button>
 
         <button
           type="button"
           class="topic-icon-btn"
           :title="t('common.close')"
+          :aria-label="t('common.close')"
           data-testid="topic-close-btn"
           @click="emit('close')"
         >

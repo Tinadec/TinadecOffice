@@ -183,7 +183,6 @@ defineExpose({ reload: loadHooks })
           <h3>{{ t('settings.lifecycleHooks.title') }}</h3>
           <UiBadge variant="outline">{{ hooks.length }}</UiBadge>
         </div>
-        <p>{{ t('settings.lifecycleHooks.subtitle') }}</p>
       </div>
 
       <div class="lh-actions">
@@ -232,9 +231,10 @@ defineExpose({ reload: loadHooks })
         </UiButton>
 
         <UiButton
-          size="sm"
+          size="icon"
           variant="ghost"
           :disabled="!canAccessBackend || loading || saving"
+          :title="t('settings.refresh')"
           :aria-label="t('settings.refresh')"
           @click="loadHooks"
         >
@@ -329,15 +329,15 @@ defineExpose({ reload: loadHooks })
           </div>
 
           <UiButton
-            size="sm"
+            size="icon"
             variant="ghost"
             class="lh-delete-btn"
             :data-testid="`lifecycle-hook-delete-${hook.id}`"
+            :title="t('settings.deleteAction')"
             :aria-label="t('settings.deleteAction')"
             @click="removeHook(hook.id)"
           >
             <Trash2 :size="14" />
-            <span>{{ t('settings.deleteAction') }}</span>
           </UiButton>
         </div>
       </div>

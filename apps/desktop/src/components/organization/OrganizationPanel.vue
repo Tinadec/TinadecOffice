@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, toValue, watch, type MaybeRefOrGetter } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Archive, ArrowLeft, AtSign, ChevronUp, MessagesSquare, Network, RefreshCw, Send, Users, X } from '@lucide/vue'
+import { Archive, ArrowLeft, AtSign, ChevronUp, Eye, EyeOff, FileSearch, Flag, MessagesSquare, Network, RefreshCw, Send, Server, Users, X } from '@lucide/vue'
 import { UiButton, UiInput, UiTextarea } from '@/components/ui'
 import EvidenceSearch from './EvidenceSearch.vue'
 import EnvironmentList from './EnvironmentList.vue'
@@ -33,6 +33,14 @@ type Section = 'members' | 'rooms' | 'reports' | 'evidence' | 'environments' | '
 type Phase = 'idle' | 'loading' | 'ready' | 'not-started' | 'error'
 
 const SECTIONS: readonly Section[] = ['members', 'rooms', 'reports', 'evidence', 'environments', 'topology']
+const SECTION_ICONS: Record<Section, typeof Users> = {
+  members: Users,
+  rooms: MessagesSquare,
+  reports: Flag,
+  evidence: FileSearch,
+  environments: Server,
+  topology: Network,
+}
 const ROLE_ORDER = ['human', 'conversation', 'governance', 'executor']
 const ROOM_ORDER = ['lobby', 'board', 'plan', 'adhoc']
 /**
@@ -534,7 +542,6 @@ onBeforeUnmount(() => {
     <div v-else-if="phase === 'not-started'" class="org-empty" data-testid="organization-not-started">
       <Network :size="30" />
       <h3>{{ t('organization.notStarted') }}</h3>
-      <p>{{ t('organization.notStartedHint') }}</p>
     </div>
     <div v-else-if="phase === 'error' || !organization" class="org-empty" data-testid="organization-error">
       <h3>{{ t('organization.loadFailed') }}</h3>
@@ -553,11 +560,13 @@ onBeforeUnmount(() => {
           type="button"
           role="tab"
           :aria-selected="section === key"
+          :title="t(`organization.sections.${key}`)"
+          :aria-label="t(`organization.sections.${key}`)"
           :class="{ active: section === key }"
           :data-testid="`organization-tab-${key}`"
           @click="section = key"
         >
-          {{ t(`organization.sections.${key}`) }}
+          <component :is="SECTION_ICONS[key]" :size="14" aria-hidden="true" />
           <span v-if="key === 'reports' && openReports > 0" class="org-count attention">{{ openReports }}</span>
           <span v-else-if="key === 'members'" class="org-count">{{ organization.members.length }}</span>
           <span v-else-if="key === 'rooms'" class="org-count">{{ organization.rooms.length }}</span>
@@ -597,11 +606,13 @@ onBeforeUnmount(() => {
                 type="button"
                 class="org-visibility-toggle"
                 :disabled="mutingVisibility === member.id"
+                :title="member.visibility_scope === 'own' ? t('organization.visibilityRestore', { name: memberDisplayName(member) }) : t('organization.visibilityMute', { name: memberDisplayName(member) })"
                 :aria-label="member.visibility_scope === 'own' ? t('organization.visibilityRestore', { name: memberDisplayName(member) }) : t('organization.visibilityMute', { name: memberDisplayName(member) })"
                 :data-visibility-toggle="member.id"
                 @click="toggleVisibility(member)"
               >
-                {{ member.visibility_scope === 'own' ? t('organization.visibilityRestoreShort') : t('organization.visibilityMuteShort') }}
+                <Eye v-if="member.visibility_scope === 'own'" :size="13" aria-hidden="true" />
+                <EyeOff v-else :size="13" aria-hidden="true" />
               </button>
             </li>
           </ul>
@@ -693,13 +704,14 @@ onBeforeUnmount(() => {
           <div class="org-composer-actions">
             <UiButton
               variant="ghost"
-              size="xs"
+              size="icon"
               :aria-expanded="mentionPickerOpen"
               :title="t('organization.mentionHint')"
+              :aria-label="t('organization.mention')"
               data-testid="organization-mention-toggle"
               @click="mentionPickerOpen = !mentionPickerOpen"
             >
-              <AtSign :size="12" />{{ t('organization.mention') }}
+              <AtSign :size="13" aria-hidden="true" />
             </UiButton>
             <UiButton type="submit" size="xs" :disabled="posting || !draft.trim()" data-testid="organization-send">
               <Send :size="12" />{{ posting ? t('organization.sending') : t('organization.send') }}

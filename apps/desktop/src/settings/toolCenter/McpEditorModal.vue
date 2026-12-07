@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { AlertTriangle, KeyRound, X } from '@lucide/vue'
 import { UiButton, UiInput, UiSwitch, UiTextarea } from '@/components/ui'
+import InfoTip from '@/components/ui/InfoTip.vue'
 import { api, type ImportMcpJsonResultDto } from '@/api'
 import { toErrorState } from '@/composables/useErrorState'
 import type { ToolMcpInput, ToolMcpResource } from '@/settings/toolSettings'
@@ -221,9 +222,8 @@ async function submitJsonImport() {
       <div class="tool-center-modal-header">
         <div>
           <h3>{{ isEditing ? t('toolsSettings.center.mcp.modalEditTitle') : t('toolsSettings.center.mcp.modalCreateTitle') }}</h3>
-          <p class="setting-desc">{{ t('toolsSettings.mcpHint') }}</p>
         </div>
-        <UiButton variant="ghost" size="icon" :aria-label="t('app.close')" @click="emit('close')">
+        <UiButton variant="ghost" size="icon" :title="t('app.close')" :aria-label="t('app.close')" @click="emit('close')">
           <X :size="16" />
         </UiButton>
       </div>
@@ -390,10 +390,8 @@ async function submitJsonImport() {
           <div class="mcp-secret-box-head">
             <KeyRound :size="14" aria-hidden="true" />
             <strong>{{ t('toolsSettings.center.mcp.secretPlaceholdersTitle') }}</strong>
+            <InfoTip :text="t('toolsSettings.center.mcp.secretPlaceholdersHint')" />
           </div>
-          <p class="tool-center-hint">
-            {{ t('toolsSettings.center.mcp.secretPlaceholdersHint') }}
-          </p>
           <div class="mcp-secret-grid">
             <label v-for="varName in detectedPlaceholders" :key="varName" class="tool-center-field">
               <span class="mcp-secret-var-label">{{ '${' + varName + '}' }}</span>

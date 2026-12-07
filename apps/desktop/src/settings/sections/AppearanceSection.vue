@@ -287,13 +287,11 @@ function resetBackgroundToDefault(): void {
 <template>
   <div class="appearance-section">
     <h2>{{ t('settings.appearance') }}</h2>
-    <p class="appearance-lead">{{ t('settings.appearanceLead') }}</p>
 
     <!-- ── 1. Theme ─────────────────────────────────────────────────── -->
     <section class="appearance-group">
       <div class="appearance-group-head">
         <h3>{{ t('settings.theme') }}</h3>
-        <p>{{ t('settings.themeHint') }}</p>
       </div>
       <div class="theme-options" data-testid="theme-options">
         <button :class="['theme-option', { active: theme === 'dark' }]" @click="changeTheme('dark')">
@@ -315,7 +313,6 @@ function resetBackgroundToDefault(): void {
     <section class="appearance-group">
       <div class="appearance-group-head">
         <h3>{{ t('settings.codeFont') }}</h3>
-        <p>{{ t('settings.codeFontHint') }}</p>
       </div>
       <div class="code-font-options" role="radiogroup" :aria-label="t('settings.codeFont')" data-testid="code-font-options">
         <button
@@ -338,7 +335,6 @@ function resetBackgroundToDefault(): void {
     <section class="appearance-group">
       <div class="appearance-group-head">
         <h3>{{ t('settings.accentColor') }}</h3>
-        <p>{{ t('settings.accentColorHint') }}</p>
       </div>
 
       <div class="accent-color-grid" data-testid="accent-colors">
@@ -472,7 +468,6 @@ function resetBackgroundToDefault(): void {
     <section class="appearance-group">
       <div class="appearance-group-head">
         <h3>{{ t('settings.globalMaterial') }}</h3>
-        <p>{{ t('settings.globalMaterialHint') }}</p>
       </div>
       <PanelStyleControl
         :label="t('settings.globalMaterial')"
@@ -485,7 +480,6 @@ function resetBackgroundToDefault(): void {
     <section class="appearance-group" data-testid="appearance-workspace-visuals">
       <div class="appearance-group-head">
         <h3>{{ t('uiPreferences.workspaceVisualsTitle') }}</h3>
-        <p>{{ t('uiPreferences.workspaceVisualsHint') }}</p>
       </div>
 
       <div class="workspace-visuals-grid">
@@ -555,7 +549,6 @@ function resetBackgroundToDefault(): void {
     <section class="appearance-group">
       <div class="appearance-group-head">
         <h3>{{ t('settings.background') }}</h3>
-        <p>{{ t('settings.backgroundHint') }}</p>
       </div>
 
       <div class="background-type-options" data-testid="background-types">

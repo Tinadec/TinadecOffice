@@ -25,6 +25,7 @@ import {
 } from '@/api'
 import ModeContextStrategySection from '@/components/modeEditor/ModeContextStrategySection.vue'
 import { UiBadge, UiButton, UiInput, UiLabel, UiSelectField, UiSwitch, UiTextarea } from '@/components/ui'
+import InfoTip from '@/components/ui/InfoTip.vue'
 import { triggerDiagnoseInComposer } from '@/lib/offlineDiagnosticReport'
 import { useNotifications } from '@/composables/useNotifications'
 import { companionApi, type CompanionSummary } from '@/lib/companionApi'
@@ -711,17 +712,17 @@ defineExpose({ canLeave, reload })
           <Brain :size="18" class="mc-title-icon" aria-hidden="true" />
           <h2>{{ t('memoryContext.title') }}</h2>
         </div>
-        <p>{{ t('memoryContext.subtitle') }}</p>
       </div>
       <UiButton
-        variant="outline"
-        size="sm"
+        variant="ghost"
+        size="icon"
         :disabled="loading || !canAccessBackend"
+        :title="t('memoryContext.refresh')"
+        :aria-label="t('memoryContext.refresh')"
         data-testid="memory-context-refresh-btn"
         @click="reload"
       >
         <RefreshCw :size="14" aria-hidden="true" />
-        <span>{{ t('memoryContext.refresh') }}</span>
       </UiButton>
     </header>
 
@@ -796,7 +797,6 @@ defineExpose({ canLeave, reload })
             {{ t('memoryContext.budget.tokens', { used: principalBudget.used, max: principalBudget.max }) }}
           </span>
         </div>
-        <p class="mc-scope-hint">{{ t('memoryContext.principal.hint') }}</p>
       </div>
 
       <div :class="['mc-dual-grid', `mode-${viewMode}`]">
@@ -816,12 +816,13 @@ defineExpose({ canLeave, reload })
               <UiButton
                 v-if="isScopeDirty('principal')"
                 variant="ghost"
-                size="sm"
+                size="icon"
                 :disabled="savingDoc"
+                :title="t('memoryContext.editor.reset')"
+                :aria-label="t('memoryContext.editor.reset')"
                 @click="resetScopeMarkdown('principal')"
               >
                 <RotateCcw :size="13" aria-hidden="true" />
-                <span>{{ t('memoryContext.editor.reset') }}</span>
               </UiButton>
               <UiButton
                 size="sm"
@@ -885,7 +886,6 @@ defineExpose({ canLeave, reload })
             <code class="mc-doc-path">{{ documents.project?.path || '.tinadec/memory/project-core.md' }}</code>
           </div>
         </div>
-        <p class="mc-scope-hint">{{ t('memoryContext.project.hint') }}</p>
       </div>
 
       <!-- Core Markdown Token Budget Meter -->
@@ -939,12 +939,13 @@ defineExpose({ canLeave, reload })
               <UiButton
                 v-if="isScopeDirty('project')"
                 variant="ghost"
-                size="sm"
+                size="icon"
                 :disabled="savingDoc"
+                :title="t('memoryContext.editor.reset')"
+                :aria-label="t('memoryContext.editor.reset')"
                 @click="resetScopeMarkdown('project')"
               >
                 <RotateCcw :size="13" aria-hidden="true" />
-                <span>{{ t('memoryContext.editor.reset') }}</span>
               </UiButton>
               <UiButton
                 size="sm"
@@ -1013,12 +1014,13 @@ defineExpose({ canLeave, reload })
             </span>
           </div>
         </div>
-        <p class="mc-scope-hint">{{ t('memoryContext.companion.hint') }}</p>
 
         <div class="mc-companion-permission-row">
           <div class="mc-permission-copy">
-            <strong>{{ t('memoryContext.companion.writeProjectLabel') }}</strong>
-            <small>{{ t('memoryContext.companion.writeProjectHint') }}</small>
+            <strong class="inline-flex items-center gap-1.5">
+              {{ t('memoryContext.companion.writeProjectLabel') }}
+              <InfoTip :text="t('memoryContext.companion.writeProjectHint')" />
+            </strong>
           </div>
           <UiSwitch
             :model-value="companionCanWriteProjectDraft"
@@ -1057,12 +1059,13 @@ defineExpose({ canLeave, reload })
               <UiButton
                 v-if="isScopeDirty('companion')"
                 variant="ghost"
-                size="sm"
+                size="icon"
                 :disabled="savingDoc"
+                :title="t('memoryContext.editor.reset')"
+                :aria-label="t('memoryContext.editor.reset')"
                 @click="resetScopeMarkdown('companion')"
               >
                 <RotateCcw :size="13" aria-hidden="true" />
-                <span>{{ t('memoryContext.editor.reset') }}</span>
               </UiButton>
               <UiButton
                 size="sm"
@@ -1162,14 +1165,12 @@ defineExpose({ canLeave, reload })
               <CheckCircle2 :size="15" class="mc-always-icon" aria-hidden="true" />
               <strong>{{ t('memoryContext.policy.kvCachePill') }}</strong>
             </div>
-            <p>{{ t('memoryContext.policy.kvCacheDesc') }}</p>
           </div>
           <div class="mc-always-pill-item" data-testid="always-on-micro-compact-pill">
             <div class="mc-always-pill-top">
               <CheckCircle2 :size="15" class="mc-always-icon" aria-hidden="true" />
               <strong>{{ t('memoryContext.policy.microCompactPill') }}</strong>
             </div>
-            <p>{{ t('memoryContext.policy.microCompactDesc') }}</p>
           </div>
         </div>
       </div>
@@ -1205,7 +1206,6 @@ defineExpose({ canLeave, reload })
         <div class="mc-toml-jump-head">
           <div>
             <h4>{{ t('memoryContext.policy.tomlTitle') }}</h4>
-            <p>{{ t('memoryContext.policy.tomlDesc') }}</p>
           </div>
           <UiButton
             variant="outline"
@@ -1239,7 +1239,6 @@ defineExpose({ canLeave, reload })
             }}
           </span>
         </div>
-        <p class="mc-scope-hint">{{ t('memoryContext.evolution.postureHint') }}</p>
       </div>
 
       <div class="mc-evolution-toolbar">
@@ -1257,14 +1256,15 @@ defineExpose({ canLeave, reload })
         </div>
 
         <UiButton
-          variant="outline"
-          size="sm"
+          variant="ghost"
+          size="icon"
           :disabled="proposalsLoading || !canAccessBackend"
+          :title="t('memoryContext.refresh')"
+          :aria-label="t('memoryContext.refresh')"
           data-testid="evolution-refresh-btn"
           @click="loadEvolutionProposals()"
         >
           <RefreshCw :size="13" aria-hidden="true" />
-          <span>{{ t('memoryContext.refresh') }}</span>
         </UiButton>
       </div>
 
@@ -1430,23 +1430,25 @@ defineExpose({ canLeave, reload })
             <div class="mc-proposal-buttons">
               <UiButton
                 variant="ghost"
-                size="sm"
+                size="icon"
+                :title="t('trajectoryEval.actions.diagnoseInComposer')"
+                :aria-label="t('trajectoryEval.actions.diagnoseInComposer')"
                 data-testid="proposal-diagnose-btn"
                 @click="handleDiagnoseProposal(proposal)"
               >
                 <Sparkles :size="13" aria-hidden="true" />
-                <span>{{ t('trajectoryEval.actions.diagnoseInComposer') }}</span>
               </UiButton>
               <UiButton
                 v-if="proposal.status === 'pending'"
                 variant="outline"
-                size="sm"
+                size="icon"
                 :disabled="busyProposalId === proposal.id || !canAccessBackend"
+                :title="t('memoryContext.evolution.rejectBtn')"
+                :aria-label="t('memoryContext.evolution.rejectBtn')"
                 data-testid="proposal-reject-btn"
                 @click="handleRejectProposal(proposal)"
               >
                 <ThumbsDown :size="13" aria-hidden="true" />
-                <span>{{ t('memoryContext.evolution.rejectBtn') }}</span>
               </UiButton>
               <UiButton
                 v-if="proposal.status === 'pending'"

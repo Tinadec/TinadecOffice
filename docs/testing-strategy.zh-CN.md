@@ -26,6 +26,7 @@
 - Gateway runtime 代理按 session/stream/workspace/governance/tools/approval/memory/tool-execution 分组；Desktop Board、Trajectory 也按场景职责拆分，fixture 单独复用。
 - 删除提交进仓库的历史测试输出文件；测试输出不再作为源码证据保存。
 - Gateway 的测试脚本现在同时发现 `src/` 和 `tests/peers/`，Peer 协议、策略和场景测试不会因为目录不在脚本参数里而被静默跳过。
+- 新增 `bun run e2e:client` 黑盒入口：测试自启临时 Core、Gateway 和本地确定性模型 fixture，只通过 Gateway 公开端口访问；同一场景分别运行直接 HTTP 客户端和生成契约客户端适配器。
 
 ## 当前测试地图
 
@@ -48,7 +49,7 @@
 
 | 编号 | 用户旅程 | 关键事实 | 当前状态 |
 | --- | --- | --- | --- |
-| S1 | 本地冷启动并发送消息 | 宿主身份通过；创建会话；interaction 落 Core；run SSE 收到 delta 和 done | 只有分层单测/代理 mock |
+| S1 | 本地冷启动并发送消息 | 宿主身份通过；创建会话；interaction 落 Core；run SSE 收到 delta 和 done，或公开返回 awaiting_user 并保留用户决策事实 | 已有 client-port admission 场景；完整最终答案仍需治理决策场景 |
 | S2 | 选择 Peer 工作区并发送消息 | interaction、run SSE、重命名/归档都属于同一 Peer；本机不收到业务请求 | 有端点规则测试，缺完整场景 |
 | S3 | 发送后立即切回本机 | 已开始的 Peer run 不漂移；切换只影响后续请求 | 缺场景 |
 | S4 | Peer 空间协作 | WebSocket、操作提交、快照、评论都到 Worker | 有拆开的客户端/策略测试，缺完整场景 |
@@ -84,4 +85,4 @@ await scenario.expect.screen.answerContains('检查结果')
 4. 发现测试只扫描源码、文件名、CSS 字符串或私有调用次数：删除或改成公开行为断言。
 5. 新功能没有对应用户旅程：先补场景条目，再决定需要哪些单元和契约测试。
 
-测试数量和覆盖率不能单独证明功能完成。没有真实链路、真实持久化或真实流生命周期的部分必须明确标为未验收。
+测试数量和覆盖率不能单独证明功能完成。没有真实链路、真实持久化或真实流生命周期的部分必须明确标为未验收。`e2e:client` 当前覆盖临时 Core/Gateway/model fixture、真实 storage scope、host-control、workspace/session、interaction receipt、run 状态和双客户端入口；Peer、审批继续、附件和断线恢复仍按场景逐步接入。

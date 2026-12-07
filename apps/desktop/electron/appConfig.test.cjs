@@ -300,6 +300,17 @@ test('saving a capsule style rewrites one quoted string and keeps the rest of th
     './agentBrowser.cjs': { createAgentBrowserManager: () => ({ register() {}, dispose() {} }) },
     './browserBridge.cjs': { createBrowserBridge: () => ({ register() {}, dispose() {} }) },
     './agentBrowserStrings.cjs': { stringsForLocale: () => ({}) },
+    './denvWindow.cjs': {
+      createDenvWindowManager: () => ({
+        open: async () => ({ ok: false, open: false, focused: false, source: null, version: null, url: null, bundleAvailable: false, reason: 'bundle_not_installed' }),
+        close: async () => ({ ok: true, open: false, focused: false, source: null, version: null, url: null, bundleAvailable: false }),
+        getStatus: () => ({ open: false, focused: false, source: null, version: null, url: null, bundleAvailable: false, reason: 'bundle_not_installed' }),
+        disposeSync() {},
+        isDenvWindowSender: () => false,
+        handlePairingAuthRequest: async () => ({ ok: false, accepted: false, reason: 'unauthorized' }),
+      }),
+    },
+    './denvPreload.cjs': { PAIRING_AUTH_CHANNEL: 'denv-host:request-pairing-auth' },
     './petAgentApi.cjs': { createPetAgentApiBridge: () => ({ dispose() {} }) },
     // Logto auth (1eb448b4): no case here exercises the account channels, the stub
     // only satisfies main.cjs's destructuring at load time with the real shapes.

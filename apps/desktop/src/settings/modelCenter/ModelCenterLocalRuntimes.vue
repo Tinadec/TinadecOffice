@@ -160,7 +160,6 @@ async function onChannelKeydown(event: KeyboardEvent) {
     <div class="local-runtimes-head">
       <div>
         <h3>{{ t('settings.localRuntimesTitle') }}</h3>
-        <p>{{ t('settings.localRuntimesHint') }}</p>
       </div>
       <div class="local-runtimes-head-actions">
         <UiBadge variant="outline">{{ totalLocalCount }}</UiBadge>
@@ -198,7 +197,6 @@ async function onChannelKeydown(event: KeyboardEvent) {
     <div v-if="cliDiscoveryLoaded" class="cli-discovery-panel">
       <div class="cli-discovery-header">
         <strong>{{ t('settings.cliDiscoveryTitle') }}</strong>
-        <p>{{ t('settings.cliDiscoveryHint') }}</p>
       </div>
       <div v-if="cliDiscoveryCandidates.length === 0" class="cli-discovery-empty">
         {{ t('settings.cliDiscoveryEmpty') }}
@@ -269,13 +267,14 @@ async function onChannelKeydown(event: KeyboardEvent) {
                 {{ t('settings.quickConnectChannel', { channel: channelLabel(channel) }) }}
               </UiButton>
               <UiButton
-                variant="outline"
-                size="sm"
+                variant="ghost"
+                size="icon"
                 :disabled="cliDiscoveryLoading"
+                :title="safeLabel('settings.configureHarness', 'Configure')"
+                :aria-label="safeLabel('settings.configureHarness', 'Configure')"
                 @click="emit('configure-cli', candidate, drivableChannels(candidate)[0] ?? candidate.channels?.[0])"
               >
-                <Settings2 :size="13" />
-                {{ safeLabel('settings.configureHarness', 'Configure') }}
+                <Settings2 :size="14" />
               </UiButton>
               <UiBadge
                 v-for="channel in blockedChannels(candidate)"
@@ -309,7 +308,6 @@ async function onChannelKeydown(event: KeyboardEvent) {
       <div class="center-resource-heading">
         <div>
           <h4>{{ t('settings.centerCli') }}</h4>
-          <p>{{ t('settings.cliRuntimeHint') }}</p>
         </div>
       </div>
       <div class="center-resource-list">
@@ -329,12 +327,13 @@ async function onChannelKeydown(event: KeyboardEvent) {
           <div class="center-resource-actions">
             <UiButton
               v-if="providerById(runtime.provider_instance_id)"
-              variant="outline"
-              size="sm"
+              variant="ghost"
+              size="icon"
+              :title="t('settings.editConfig')"
+              :aria-label="t('settings.editConfig')"
               @click="emit('edit-provider', providerById(runtime.provider_instance_id)!)"
             >
               <Settings2 :size="14" />
-              {{ t('settings.editConfig') }}
             </UiButton>
             <UiButton
               v-if="runtime.provider_instance_id"
@@ -343,6 +342,7 @@ async function onChannelKeydown(event: KeyboardEvent) {
               class="provider-delete-btn"
               :disabled="busy"
               :title="t('settings.delete')"
+              :aria-label="t('settings.delete')"
               @click="emit('delete-provider', runtime.provider_instance_id)"
             >
               <Trash2 :size="14" />
@@ -382,12 +382,13 @@ async function onChannelKeydown(event: KeyboardEvent) {
           <div class="center-resource-actions">
             <UiButton
               v-if="providerById(runtime.provider_instance_id)"
-              variant="outline"
-              size="sm"
+              variant="ghost"
+              size="icon"
+              :title="t('settings.editConfig')"
+              :aria-label="t('settings.editConfig')"
               @click="emit('edit-provider', providerById(runtime.provider_instance_id)!)"
             >
               <Settings2 :size="14" />
-              {{ t('settings.editConfig') }}
             </UiButton>
             <UiButton
               variant="ghost"
@@ -395,6 +396,7 @@ async function onChannelKeydown(event: KeyboardEvent) {
               class="provider-delete-btn"
               :disabled="busy"
               :title="t('settings.delete')"
+              :aria-label="t('settings.delete')"
               @click="emit('delete-provider', runtime.provider_instance_id)"
             >
               <Trash2 :size="14" />
@@ -412,7 +414,6 @@ async function onChannelKeydown(event: KeyboardEvent) {
       <div class="center-resource-heading">
         <div>
           <h4>{{ t('settings.centerAcp') }}</h4>
-          <p>{{ t('settings.acpRuntimeHint') }}</p>
         </div>
         <UiButton variant="outline" size="sm" data-testid="add-custom-acp-btn" @click="emit('add-custom-acp')">
           <Plus :size="14" />
@@ -463,12 +464,13 @@ async function onChannelKeydown(event: KeyboardEvent) {
           <div class="center-resource-actions">
             <UiButton
               v-if="providerById(runtime.provider_instance_id)"
-              variant="outline"
-              size="sm"
+              variant="ghost"
+              size="icon"
+              :title="t('settings.editConfig')"
+              :aria-label="t('settings.editConfig')"
               @click="emit('edit-provider', providerById(runtime.provider_instance_id)!)"
             >
               <Settings2 :size="14" />
-              {{ t('settings.editConfig') }}
             </UiButton>
             <UiButton
               v-if="runtime.provider_instance_id"
@@ -477,6 +479,7 @@ async function onChannelKeydown(event: KeyboardEvent) {
               class="provider-delete-btn"
               :disabled="busy"
               :title="t('settings.delete')"
+              :aria-label="t('settings.delete')"
               @click="emit('delete-provider', runtime.provider_instance_id)"
             >
               <Trash2 :size="14" />

@@ -211,11 +211,11 @@ function onDragStart(event: DragEvent) {
           type="button"
           class="board-spatial-chip ui-pressable"
           :title="t('board.jumpToSpatial')"
+          :aria-label="t('board.jumpToSpatial')"
           data-testid="board-card-spatial-chip"
           @click.stop="emit('jump-spatial', task)"
         >
           <Waypoints :size="10" />
-          <span>{{ t('board.spatialAnchorShort') }}</span>
         </button>
       </div>
     </div>

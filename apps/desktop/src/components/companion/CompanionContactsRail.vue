@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { MessagesSquare, Plus, Search, SlidersHorizontal, Users, X } from '@lucide/vue'
+import { MessagesSquare, Plus, Search, Server, SlidersHorizontal, Users, X } from '@lucide/vue'
 import { UiButton } from '@/components/ui'
 import CompanionAvatar, { type CompanionAvatarIdentity } from '@/components/companion/CompanionAvatar.vue'
 import { useNotifications } from '@/composables/useNotifications'
@@ -32,6 +32,9 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   'create-companion': []
   'edit-companion': [companionId: string]
+  'open-avatar': [payload: { companionId: string; rect: DOMRect }]
+  'open-denv-bridge': []
+  'select-chat': []
 }>()
 
 const { t } = useI18n()
@@ -151,12 +154,21 @@ function groupTooltip(conv: CompanionConversation): string {
 function chooseBot(bot: CompanionSummary) {
   selectCompanion(bot.id)
   selectConversation(null)
+  emit('select-chat')
 }
 
 function chooseGroup(conv: CompanionConversation) {
   selectConversation(conv.id)
   const firstBot = conv.members.find((m) => m.member_kind === 'companion' && m.companion_id)
   if (firstBot?.companion_id) selectCompanion(firstBot.companion_id)
+  emit('select-chat')
+}
+
+function onAvatarClick(botId: string, event: MouseEvent) {
+  const target = event.currentTarget as HTMLElement | null
+  if (target) {
+    emit('open-avatar', { companionId: botId, rect: target.getBoundingClientRect() })
+  }
 }
 
 function toggleGroupMember(id: string) {
@@ -207,6 +219,16 @@ async function submitGroup() {
           @click="emit('create-companion')"
         >
           <Plus :size="15" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          class="rail-collapsed-create-btn"
+          :title="t('companionCenter.denvBridge.entryButton')"
+          :aria-label="t('companionCenter.denvBridge.entryButton')"
+          data-testid="companion-denv-bridge-btn"
+          @click="emit('open-denv-bridge')"
+        >
+          <Server :size="15" aria-hidden="true" />
         </button>
       </div>
 
@@ -273,15 +295,27 @@ async function submitGroup() {
     <!-- Expanded contacts & groups list -->
     <template v-else>
       <div class="companion-rail-actions">
-        <UiButton
-          size="sm"
-          class="companion-create-btn w-full justify-center"
-          data-testid="companion-create-btn"
-          @click="emit('create-companion')"
-        >
-          <Plus :size="14" aria-hidden="true" />
-          <span>{{ t('companionCenter.createBot') }}</span>
-        </UiButton>
+        <div class="rail-primary-row">
+          <UiButton
+            size="sm"
+            class="companion-create-btn"
+            data-testid="companion-create-btn"
+            @click="emit('create-companion')"
+          >
+            <Plus :size="14" aria-hidden="true" />
+            <span>{{ t('companionCenter.createBot') }}</span>
+          </UiButton>
+          <button
+            type="button"
+            class="rail-denv-btn"
+            :title="t('companionCenter.denvBridge.entryButton')"
+            :aria-label="t('companionCenter.denvBridge.entryButton')"
+            data-testid="companion-denv-bridge-btn"
+            @click="emit('open-denv-bridge')"
+          >
+            <Server :size="14" aria-hidden="true" />
+          </button>
+        </div>
 
         <div class="rail-search-wrap">
           <Search :size="13" class="rail-search-icon" aria-hidden="true" />
@@ -371,10 +405,16 @@ async function submitGroup() {
             @keydown.enter.prevent="chooseBot(bot)"
             @keydown.space.prevent="chooseBot(bot)"
           >
-            <div class="rail-avatar-wrap">
+            <button
+              type="button"
+              class="rail-avatar-wrap rail-avatar-trigger"
+              :aria-label="bot.name"
+              data-testid="companion-contact-avatar-btn"
+              @click.stop="onAvatarClick(bot.id, $event)"
+            >
               <CompanionAvatar :companion="bot" :live2d-ids="live2dSlugsList" :size="32" />
               <span class="rail-duty-dot" :class="dutyLabel(bot).cls" :title="t(dutyLabel(bot).key)" />
-            </div>
+            </button>
             <div class="rail-contact-copy">
               <div class="rail-contact-row">
                 <strong class="rail-contact-name">{{ bot.name }}</strong>
@@ -460,6 +500,13 @@ async function submitGroup() {
   flex-shrink: 0;
 }
 
+.rail-primary-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
 .companion-create-btn {
   display: inline-flex;
   flex-direction: row;
@@ -467,7 +514,8 @@ async function submitGroup() {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   height: 32px;
   min-height: 32px;
   padding: 0 12px;
@@ -475,7 +523,42 @@ async function submitGroup() {
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
+}
+
+.rail-denv-btn {
+  display: inline-flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
   flex-shrink: 0;
+  border: 1px solid var(--border-muted);
+  border-radius: var(--radius-control, 8px);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.rail-denv-btn:hover {
+  background: var(--surface-raised);
+  color: var(--text-primary);
+}
+
+.rail-denv-btn :deep(svg) {
+  flex-shrink: 0;
+}
+
+.rail-avatar-trigger {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .companion-create-btn :deep(svg) {
@@ -677,6 +760,7 @@ async function submitGroup() {
 
 .rail-member-check {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 6px;
   font-size: 12px;
@@ -689,6 +773,28 @@ async function submitGroup() {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.rail-member-check input[type="checkbox"] {
+  width: 14px;
+  height: 14px;
+  min-width: 14px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  flex-shrink: 0;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  box-shadow: none;
+  appearance: auto;
+  accent-color: var(--accent-primary);
+  cursor: pointer;
+}
+
+.rail-member-check input[type="checkbox"]:focus {
+  border-color: transparent;
+  box-shadow: none;
 }
 
 .rail-member-check input:focus-visible {

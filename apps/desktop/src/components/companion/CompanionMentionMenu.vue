@@ -83,6 +83,8 @@ const menuStyle = computed<CSSProperties>(() => ({ ...props.placement }))
 
 .companion-mention-option {
   display: flex;
+  flex: 0 0 auto;
+  flex-shrink: 0;
   align-items: center;
   gap: 8px;
   padding: 6px 8px;

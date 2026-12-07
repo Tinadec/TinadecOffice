@@ -305,13 +305,14 @@ defineExpose({ refresh })
 
         <div class="tool-center-card-actions">
           <UiButton
-            size="sm"
-            variant="outline"
+            size="icon"
+            variant="ghost"
             :disabled="!srv.enabled || testingId === srv.id"
+            :title="testingId === srv.id ? t('toolsSettings.center.mcp.testing') : t('toolsSettings.center.mcp.testConnection')"
+            :aria-label="testingId === srv.id ? t('toolsSettings.center.mcp.testing') : t('toolsSettings.center.mcp.testConnection')"
             @click="onTestConnection(srv, true)"
           >
             <Activity :size="14" />
-            {{ testingId === srv.id ? t('toolsSettings.center.mcp.testing') : t('toolsSettings.center.mcp.testConnection') }}
           </UiButton>
           <UiButton
             v-if="testResults[srv.id]?.tools?.length"
@@ -323,10 +324,10 @@ defineExpose({ refresh })
             {{ testResults[srv.id]?.tool_count ?? 0 }}
           </UiButton>
           <div class="tool-center-spacer" />
-          <UiButton size="sm" variant="ghost" :aria-label="t('toolsSettings.edit')" @click="openEdit(srv)">
+          <UiButton size="icon" variant="ghost" :title="t('toolsSettings.edit')" :aria-label="t('toolsSettings.edit')" @click="openEdit(srv)">
             <Pencil :size="14" />
           </UiButton>
-          <UiButton size="sm" variant="ghost" :aria-label="t('toolsSettings.delete')" @click="onDelete(srv)">
+          <UiButton size="icon" variant="ghost" :title="t('toolsSettings.delete')" :aria-label="t('toolsSettings.delete')" @click="onDelete(srv)">
             <Trash2 :size="14" />
           </UiButton>
         </div>

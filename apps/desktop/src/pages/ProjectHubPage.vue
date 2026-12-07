@@ -23,6 +23,7 @@ import {
   UiSelectField,
   UiTextarea,
 } from '@/components/ui'
+import InfoTip from '@/components/ui/InfoTip.vue'
 import WorkspaceRootsPanel from '@/components/WorkspaceRootsPanel.vue'
 import {
   BoardAutopilotBar,
@@ -617,35 +618,38 @@ async function handleJumpSpatial(task: ProjectBoardTaskDto) {
             <UiButton
               type="button"
               variant="outline"
-              size="sm"
+              size="icon"
               :disabled="board.syncing.value"
+              :title="t('board.hub.syncTinadec')"
+              :aria-label="t('board.hub.syncTinadec')"
               data-testid="hub-sync-tinadec-btn"
               @click="handleSyncTinadec"
             >
               <RefreshCw :size="13" :class="{ 'animate-spin': board.syncing.value }" />
-              <span>{{ t('board.hub.syncTinadec') }}</span>
             </UiButton>
 
             <UiButton
               type="button"
               variant="outline"
-              size="sm"
+              size="icon"
+              :title="t('board.coordinator.planTasksBtn')"
+              :aria-label="t('board.coordinator.planTasksBtn')"
               data-testid="hub-plan-tasks-btn"
               @click="planModalOpen = true"
             >
               <Sparkles :size="13" />
-              <span>{{ t('board.coordinator.planTasksBtn') }}</span>
             </UiButton>
 
             <UiButton
               type="button"
               variant="outline"
-              size="sm"
+              size="icon"
+              :title="t('sidebar.newChat')"
+              :aria-label="t('sidebar.newChat')"
               data-testid="hub-new-chat-btn"
               @click="handleStartNewChat"
             >
               <MessageSquare :size="13" />
-              <span>{{ t('sidebar.newChat') }}</span>
             </UiButton>
 
             <button
@@ -807,8 +811,10 @@ async function handleJumpSpatial(task: ProjectBoardTaskDto) {
               </div>
 
               <div class="hub-form-field">
-                <label class="hub-field-label">{{ t('board.hub.projectInstructionsLabel') }}</label>
-                <p class="hub-field-hint">{{ t('board.hub.projectInstructionsHint') }}</p>
+                <label class="hub-field-label hub-field-label-inline">
+                  <span>{{ t('board.hub.projectInstructionsLabel') }}</span>
+                  <InfoTip :text="t('board.hub.projectInstructionsHint')" />
+                </label>
                 <UiTextarea
                   v-model="projectInstructions"
                   :rows="5"
@@ -832,7 +838,6 @@ async function handleJumpSpatial(task: ProjectBoardTaskDto) {
                       <FolderOpen :size="14" />
                       <span>{{ t('board.hub.storageRepoTinadec') }}</span>
                     </div>
-                    <p>{{ t('board.hub.storageRepoTinadecDesc') }}</p>
                   </button>
 
                   <button
@@ -846,7 +851,6 @@ async function handleJumpSpatial(task: ProjectBoardTaskDto) {
                       <Database :size="14" />
                       <span>{{ t('board.hub.storageAppData') }}</span>
                     </div>
-                    <p>{{ t('board.hub.storageAppDataDesc') }}</p>
                   </button>
 
                   <button
@@ -860,7 +864,6 @@ async function handleJumpSpatial(task: ProjectBoardTaskDto) {
                       <HardDrive :size="14" />
                       <span>{{ t('board.hub.storageCustomDir') }}</span>
                     </div>
-                    <p>{{ t('board.hub.storageCustomDirDesc') }}</p>
                   </button>
                 </div>
 
@@ -873,12 +876,13 @@ async function handleJumpSpatial(task: ProjectBoardTaskDto) {
                   <UiButton
                     type="button"
                     variant="outline"
-                    size="sm"
+                    size="icon"
+                    :title="t('board.hub.browseDirectory')"
+                    :aria-label="t('board.hub.browseDirectory')"
                     data-testid="hub-pick-custom-dir-btn"
                     @click="pickCustomSyncDirectory"
                   >
                     <FolderOpen :size="13" />
-                    <span>{{ t('board.hub.browseDirectory') }}</span>
                   </UiButton>
                 </div>
 
@@ -907,7 +911,6 @@ async function handleJumpSpatial(task: ProjectBoardTaskDto) {
               <div class="hub-card-header">
                 <h2 class="hub-card-title">{{ t('board.hub.workspaceDefaultsTitle') }}</h2>
               </div>
-              <p class="hub-field-hint">{{ t('board.hub.workspaceDefaultsHint') }}</p>
 
               <div class="hub-defaults-grid">
                 <div class="hub-form-field">
@@ -1181,6 +1184,12 @@ async function handleJumpSpatial(task: ProjectBoardTaskDto) {
   font-size: 12px;
   font-weight: 500;
   color: var(--text-primary);
+}
+
+.hub-field-label-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 
 .hub-field-hint {

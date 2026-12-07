@@ -12,6 +12,7 @@ import {
   RefreshCw,
   Star,
   Trash2,
+  X,
 } from '@lucide/vue'
 import { homeController } from '@/controllers/HomeController'
 import { basenameFromPath } from '@/format'
@@ -571,7 +572,6 @@ async function attachBoundFile(file: WorkspaceFileGrant): Promise<void> {
     <div v-if="!project" class="ws-empty">
       <FolderOpen :size="28" aria-hidden="true" class="ws-empty-icon" />
       <p class="ws-empty-title">{{ t('workspaceRoots.noWorkspaceTitle') }}</p>
-      <p class="ws-empty-body">{{ t('workspaceRoots.noWorkspaceBody') }}</p>
       <button type="button" class="ws-button" @click="c.openProject()">
         {{ t('workspaceRoots.openProject') }}
       </button>
@@ -630,8 +630,14 @@ async function attachBoundFile(file: WorkspaceFileGrant): Promise<void> {
           role="status"
         >
           <span>{{ inputValidationHint }}</span>
-          <button type="button" class="ws-row-action" @click="dismissInputHint">
-            {{ t('workspaceRoots.cancel') }}
+          <button
+            type="button"
+            class="ws-icon-button ws-icon-button--sm"
+            :title="t('workspaceRoots.cancel')"
+            :aria-label="t('workspaceRoots.cancel')"
+            @click="dismissInputHint"
+          >
+            <X :size="12" aria-hidden="true" />
           </button>
         </div>
 
@@ -670,16 +676,28 @@ async function attachBoundFile(file: WorkspaceFileGrant): Promise<void> {
             >
               {{ t('workspaceRoots.addParentInstead') }}
             </button>
-            <button type="button" class="ws-row-action" @click="dismissResult">
-              {{ t('workspaceRoots.cancel') }}
+            <button
+              type="button"
+              class="ws-icon-button ws-icon-button--sm"
+              :title="t('workspaceRoots.cancel')"
+              :aria-label="t('workspaceRoots.cancel')"
+              @click="dismissResult"
+            >
+              <X :size="12" aria-hidden="true" />
             </button>
           </div>
         </div>
 
         <div v-if="unchanged" class="ws-notice" role="status">
           <span>{{ t('workspaceRoots.applyNextRun') }}</span>
-          <button type="button" class="ws-row-action" @click="reload">
-            {{ t('workspaceRoots.loadLatest') }}
+          <button
+            type="button"
+            class="ws-icon-button ws-icon-button--sm"
+            :title="t('workspaceRoots.loadLatest')"
+            :aria-label="t('workspaceRoots.loadLatest')"
+            @click="reload"
+          >
+            <RefreshCw :size="12" aria-hidden="true" />
           </button>
         </div>
       </section>
@@ -804,11 +822,13 @@ async function attachBoundFile(file: WorkspaceFileGrant): Promise<void> {
               <button
                 v-else
                 type="button"
-                class="ws-row-action"
+                class="ws-row-remove"
                 :disabled="busy"
+                :title="t('workspaceRoots.setPrimary')"
+                :aria-label="t('workspaceRoots.setPrimary')"
                 @click="setPrimary(item.root)"
               >
-                {{ t('workspaceRoots.setPrimary') }}
+                <Star :size="13" aria-hidden="true" />
               </button>
               <button
                 type="button"
@@ -889,7 +909,6 @@ async function attachBoundFile(file: WorkspaceFileGrant): Promise<void> {
           </div>
 
           <div v-if="exposuresOpen" class="ws-fold-body">
-            <p class="ws-muted">{{ t('workspaceRoots.exposuresHint') }}</p>
             <ul v-if="exposures.length" class="ws-exposure-list">
               <li v-for="exposure in exposures" :key="exposure.id" class="ws-exposure-row">
                 <img
@@ -948,7 +967,6 @@ async function attachBoundFile(file: WorkspaceFileGrant): Promise<void> {
               <span class="ws-access-tag">{{ t('workspaceRoots.accessWrite') }}</span>
               <span class="ws-access-text">{{ permissionLine() }}</span>
             </p>
-            <p class="ws-access-note">{{ t('workspaceRoots.applyNextRun') }}</p>
           </div>
         </section>
       </div>
@@ -1510,6 +1528,7 @@ async function attachBoundFile(file: WorkspaceFileGrant): Promise<void> {
 
 .ws-exposure-row {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 8px;
   min-width: 0;

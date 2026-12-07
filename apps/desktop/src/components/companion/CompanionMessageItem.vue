@@ -5,12 +5,14 @@ import { Check, Copy, CornerUpRight, Hash, MessageSquarePlus, Quote } from '@luc
 import MarkdownRender from '@/components/MarkdownRender.vue'
 import PersonalAvatar from '@/components/personal/PersonalAvatar.vue'
 import CompanionAvatar from './CompanionAvatar.vue'
+import CompanionRecruitmentCard from './CompanionRecruitmentCard.vue'
 import CompanionTopicSummaryBar from './CompanionTopicSummaryBar.vue'
 import CompanionWorkSessionCard from './CompanionWorkSessionCard.vue'
 import { formatClock } from '@/lib/conversation/format'
 import type {
   CompanionConnectedWorkSession,
   CompanionMessage,
+  CompanionRecruitmentEvent,
   CompanionSummary,
 } from '@/lib/companionApi'
 import {
@@ -32,6 +34,8 @@ const props = withDefaults(defineProps<{
   authorName: string
   companion?: CompanionSummary | null
   workSessions?: readonly CompanionConnectedWorkSession[]
+  recruitmentEvents?: readonly CompanionRecruitmentEvent[]
+  busyRecruitmentIds?: Record<string, boolean>
   topicSummary?: CompanionTopicSummaryView | null
   mirroredFromTopic?: CompanionMirroredTopicRef | null
   isActiveTopic?: boolean
@@ -42,6 +46,8 @@ const props = withDefaults(defineProps<{
   grouped: false,
   companion: null,
   workSessions: () => [],
+  recruitmentEvents: () => [],
+  busyRecruitmentIds: () => ({}),
   topicSummary: null,
   mirroredFromTopic: null,
   isActiveTopic: false,
@@ -57,6 +63,11 @@ const emit = defineEmits<{
   'approval-decided': [payload: { sessionId: string; approvalId: string; approved: boolean }]
   'run-cancelled': [payload: { sessionId: string; runId: string }]
   'browser-takeover': [payload: { sessionId: string; runId: string | null; spaceId: string }]
+  'open-avatar': [payload: { companionId: string; rect: DOMRect }]
+  'open-profile': [companionId: string]
+  'approve-recruitment': [event: CompanionRecruitmentEvent]
+  'reject-recruitment': [event: CompanionRecruitmentEvent]
+  'undo-recruitment': [event: CompanionRecruitmentEvent]
 }>()
 
 const { t, te, locale } = useI18n()
@@ -127,6 +138,15 @@ async function copyMessageBody(): Promise<void> {
   }
 }
 
+function onBotAvatarClick(event: MouseEvent): void {
+  const id = props.message.author_companion_id ?? props.companion?.id ?? null
+  if (!id) return
+  const target = event.currentTarget as HTMLElement | null
+  if (target) {
+    emit('open-avatar', { companionId: id, rect: target.getBoundingClientRect() })
+  }
+}
+
 onBeforeUnmount(() => {
   if (copyTimer) clearTimeout(copyTimer)
 })
@@ -181,15 +201,23 @@ onBeforeUnmount(() => {
             :alt="authorName"
             data-testid="companion-message-user-avatar"
           />
-          <CompanionAvatar
+          <button
             v-else
-            :companion="companion"
-            :companion-id="message.author_companion_id ?? null"
-            :name="authorName"
-            :live2d-ids="live2dSlugs"
-            :size="30"
-            data-testid="companion-message-bot-avatar"
-          />
+            type="button"
+            class="msg-avatar-btn"
+            :aria-label="authorName"
+            data-testid="companion-message-bot-avatar-btn"
+            @click="onBotAvatarClick"
+          >
+            <CompanionAvatar
+              :companion="companion"
+              :companion-id="message.author_companion_id ?? null"
+              :name="authorName"
+              :live2d-ids="live2dSlugs"
+              :size="30"
+              data-testid="companion-message-bot-avatar"
+            />
+          </button>
         </template>
         <time v-else-if="formattedTime" class="msg-grouped-time" aria-hidden="true">
           {{ formattedTime }}
@@ -255,6 +283,21 @@ onBeforeUnmount(() => {
               @approval-decided="emit('approval-decided', $event)"
               @run-cancelled="emit('run-cancelled', $event)"
               @browser-takeover="emit('browser-takeover', $event)"
+            />
+          </div>
+
+          <div v-if="recruitmentEvents.length" class="msg-recruitment-cards" data-testid="msg-recruitment-cards">
+            <CompanionRecruitmentCard
+              v-for="ev in recruitmentEvents"
+              :key="ev.id"
+              :event="ev"
+              :busy="Boolean(busyRecruitmentIds[ev.id])"
+              :live2d-slugs="live2dSlugs"
+              @open-profile="emit('open-profile', $event)"
+              @open-avatar="emit('open-avatar', $event)"
+              @approve="emit('approve-recruitment', $event)"
+              @reject="emit('reject-recruitment', $event)"
+              @undo="emit('undo-recruitment', $event)"
             />
           </div>
 
@@ -419,6 +462,29 @@ onBeforeUnmount(() => {
   display: flex;
   justify-content: center;
   padding-top: 2px;
+}
+
+.msg-avatar-btn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  border-radius: 8px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.msg-avatar-btn:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent-primary) 65%, transparent);
+  outline-offset: 2px;
+}
+
+.msg-recruitment-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
 }
 
 .msg-grouped-time {

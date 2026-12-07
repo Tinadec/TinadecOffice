@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowUp, ChevronDown, FileText, Folder, FolderOpen, FolderPlus, Image, Layers, Plus, Settings, Sparkles, Square, TriangleAlert, X } from '@lucide/vue'
+import { ArrowUp, ChevronDown, FileText, Folder, FolderOpen, FolderPlus, Image, Layers, Pencil, Plus, Settings, Sparkles, Square, TriangleAlert, X } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import { useStatusLabels } from '@/lib/statusLabels'
 import { errorCodeMessage } from '@/lib/apiError'
@@ -1100,8 +1100,8 @@ function confirmSteer(id: string, interrupt = false) {
                 <button class="queued-action" @click="startSteer(item.id)">{{ t('composer.steer') }}</button>
                 <button class="queued-action" :title="t('composer.interruptSteerHint')" @click="startSteer(item.id, true)">{{ t('composer.interruptSteer') }}</button>
                 <button class="queued-action" @click="homeController.promoteQueued(item.id)">{{ t('composer.parallel') }}</button>
-                <button class="queued-action" @click="homeController.editQueued(item.id)">{{ t('composer.edit') }}</button>
-                <button class="queued-action" :aria-label="t('composer.dismiss')" @click="homeController.dismissQueued(item.id)">×</button>
+                <button class="queued-action" :title="t('composer.edit')" :aria-label="t('composer.edit')" @click="homeController.editQueued(item.id)"><Pencil :size="12" /></button>
+                <button class="queued-action" :title="t('composer.dismiss')" :aria-label="t('composer.dismiss')" @click="homeController.dismissQueued(item.id)"><X :size="12" /></button>
               </template>
             </div>
           </div>
@@ -1307,9 +1307,14 @@ function confirmSteer(id: string, interrupt = false) {
           </button>
         </div>
         <div class="toolbar-right">
-          <button class="toolbar-agent-config" @click="router.push('/settings')">
-            <Settings :size="11" />
-            <span>{{ t('chat.agentConfig') }}</span>
+          <button
+            type="button"
+            class="toolbar-agent-config"
+            :title="t('chat.agentConfig')"
+            :aria-label="t('chat.agentConfig')"
+            @click="router.push('/settings')"
+          >
+            <Settings :size="13" />
           </button>
         </div>
       </div>

@@ -341,7 +341,6 @@ async function remove(connection: CompanionConnection) {
 <template>
   <div class="companion-panel" role="tabpanel" data-testid="companion-connection-panel">
     <h4>{{ t('settings.companions.connection.title') }}</h4>
-    <p class="companion-hint">{{ t('settings.companions.connection.hint') }}</p>
 
     <div v-if="failure" role="alert" class="companion-error-text">
       <p>{{ failure.message }}</p>
@@ -402,9 +401,8 @@ async function remove(connection: CompanionConnection) {
           <UiButton variant="ghost" size="sm" :disabled="busy" :data-testid="`companion-connection-toggle-${connection.id}`" @click="toggle(connection)">
             {{ connection.enabled ? t('settings.companions.connection.disable') : t('settings.companions.connection.enable') }}
           </UiButton>
-          <UiButton variant="ghost" size="sm" :disabled="busy" :data-testid="`companion-connection-delete-${connection.id}`" @click="remove(connection)">
+          <UiButton variant="ghost" size="icon" :disabled="busy" :title="t('settings.companions.connection.delete')" :aria-label="t('settings.companions.connection.delete')" :data-testid="`companion-connection-delete-${connection.id}`" @click="remove(connection)">
             <Trash2 :size="14" />
-            <span>{{ t('settings.companions.connection.delete') }}</span>
           </UiButton>
         </div>
       </li>

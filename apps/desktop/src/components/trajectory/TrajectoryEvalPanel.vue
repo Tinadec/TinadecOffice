@@ -425,11 +425,12 @@ function handleExportOfflineReport(): void {
       <button
         type="button"
         class="eval-export-btn"
+        :title="tr('trajectoryEval.panel.exportHtml', 'Export HTML')"
+        :aria-label="tr('trajectoryEval.panel.exportHtml', 'Export HTML')"
         data-testid="eval-export-report-btn"
         @click="handleExportOfflineReport"
       >
-        <Download :size="12" aria-hidden="true" />
-        <span>{{ tr('trajectoryEval.panel.exportHtml', '导出 HTML') }}</span>
+        <Download :size="13" aria-hidden="true" />
       </button>
     </header>
 
@@ -444,9 +445,6 @@ function handleExportOfflineReport(): void {
             <strong class="mono">{{ summary.errorTurnCount }} / {{ summary.comparableTurnCount }}</strong>
             {{ tr('trajectoryEval.scatter.errorSharePrefix', '轮记录了工具报错，合计占可比轮次输出的') }}
             <strong class="mono">{{ summary.errorOutputSharePct }}%</strong>
-          </p>
-          <p v-else class="eval-section-sub">
-            {{ tr('trajectoryEval.scatter.cleanSubtitle', '每个散点对应一轮输出词元与耗时，点选任意两轮连线对照。') }}
           </p>
         </div>
 
@@ -707,10 +705,6 @@ function handleExportOfflineReport(): void {
                 </span>
               </button>
             </div>
-
-            <p class="eval-compare-hint">
-              {{ tr('trajectoryEval.compare.slotHint', '点轮次卡选中一侧，再点散点更换。') }}
-            </p>
           </template>
 
           <!-- Primary Turn (Side A) Detail -->

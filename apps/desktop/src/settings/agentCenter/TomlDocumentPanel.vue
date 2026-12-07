@@ -274,11 +274,9 @@ defineExpose({ reload, selectDocument })
     <div class="toml-head">
       <div>
         <h3>{{ t('settings.tomlTitle') }}</h3>
-        <p>{{ t('settings.tomlHint') }}</p>
       </div>
-      <UiButton variant="outline" size="sm" :disabled="loading || !canAccessBackend" @click="reload">
+      <UiButton variant="ghost" size="icon" :disabled="loading || !canAccessBackend" :title="t('settings.refresh')" :aria-label="t('settings.refresh')" @click="reload">
         <RefreshCw :size="14" />
-        <span>{{ t('settings.refresh') }}</span>
       </UiButton>
     </div>
 
@@ -304,13 +302,11 @@ defineExpose({ reload, selectDocument })
         </UiButton>
         <UiButton variant="ghost" size="sm" :disabled="busy" @click="cancelEdit">{{ t('settings.tomlCancel') }}</UiButton>
       </template>
-      <UiButton variant="ghost" size="sm" :disabled="!activeDocument" @click="exportDocument">
+      <UiButton variant="ghost" size="icon" :disabled="!activeDocument" :title="t('settings.tomlExport')" :aria-label="t('settings.tomlExport')" @click="exportDocument">
         <FileDown :size="14" />
-        <span>{{ t('settings.tomlExport') }}</span>
       </UiButton>
-      <UiButton variant="ghost" size="sm" :disabled="loading || !activeDocument" @click="fileInput?.click()">
+      <UiButton variant="ghost" size="icon" :disabled="loading || !activeDocument" :title="t('settings.tomlImport')" :aria-label="t('settings.tomlImport')" @click="fileInput?.click()">
         <FileUp :size="14" />
-        <span>{{ t('settings.tomlImport') }}</span>
       </UiButton>
       <input ref="fileInput" type="file" accept=".toml,text/plain" class="toml-file-input" @change="importDocument" />
     </div>

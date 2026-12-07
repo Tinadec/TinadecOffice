@@ -173,7 +173,6 @@ function onPackChange() {
 <template>
   <div class="companion-panel" role="tabpanel" data-testid="companion-skill-panel">
     <h4>{{ t('settings.companions.skill.title') }}</h4>
-    <p class="companion-hint">{{ t('settings.companions.skill.hint') }}</p>
 
     <div v-if="failure" role="alert" class="companion-error-text">
       <p>{{ failure.message }}</p>
@@ -207,9 +206,8 @@ function onPackChange() {
           <UiButton variant="outline" size="sm" :disabled="busy" :data-testid="`companion-skill-toggle-${skill.id}`" @click="toggleSkill(skill)">
             {{ skill.enabled ? t('settings.companions.skill.disable') : t('settings.companions.skill.enable') }}
           </UiButton>
-          <UiButton variant="ghost" size="sm" :disabled="busy" :data-testid="`companion-skill-delete-${skill.id}`" @click="deleteSkill(skill)">
+          <UiButton variant="ghost" size="icon" :disabled="busy" :title="t('settings.companions.skill.delete')" :aria-label="t('settings.companions.skill.delete')" :data-testid="`companion-skill-delete-${skill.id}`" @click="deleteSkill(skill)">
             <Trash2 :size="14" />
-            <span>{{ t('settings.companions.skill.delete') }}</span>
           </UiButton>
         </div>
       </li>
@@ -250,7 +248,6 @@ function onPackChange() {
         <div class="companion-field">
           <label for="companion-skill-pack-version">{{ t('settings.companions.skill.packVersion') }}</label>
           <input id="companion-skill-pack-version" v-model="form.packVersion" class="settings-select" data-testid="companion-skill-pack-version" type="text" />
-          <p class="companion-hint">{{ t('settings.companions.skill.packHint') }}</p>
         </div>
         <div class="companion-inline companion-inline-end">
           <UiButton size="sm" data-testid="companion-skill-bind-pack" :disabled="busy || !form.packId" @click="bindPack">

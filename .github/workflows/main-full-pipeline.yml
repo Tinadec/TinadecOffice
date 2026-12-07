@@ -78,3 +78,5 @@ jobs:
       validate_stable_tag: false
       prebuilt_dist_artifact: desktop-dist-main-${{ github.run_id }}-${{ github.run_attempt }}
       compression: store
+    secrets:
+      DENV_BUNDLE_TOKEN: ${{ secrets.DENV_BUNDLE_TOKEN }}

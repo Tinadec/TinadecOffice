@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Briefcase, Check, LogIn, LogOut, Pencil, Share2, X } from '@lucide/vue'
+import { Briefcase, Check, LogIn, LogOut, Pencil, RefreshCw, Share2, X } from '@lucide/vue'
 import { UiButton, UiCard, UiInput, UiTextarea } from '@/components/ui'
 import PersonalAvatar from '@/components/personal/PersonalAvatar.vue'
 import { useNotifications, useScopedStatus } from '@/composables/useNotifications'
@@ -316,7 +316,6 @@ onMounted(() => {
     <div class="general-settings-heading">
       <div>
         <h2>{{ t('settings.personal') }}</h2>
-        <p>{{ t('settings.personalSubtitle') }}</p>
       </div>
     </div>
 
@@ -350,13 +349,11 @@ onMounted(() => {
           <LogIn v-else :size="14" />
           {{ auth.loggedIn.value ? t('settings.personalLogout') : t('settings.personalLogin') }}
         </UiButton>
-        <UiButton variant="outline" @click="openEditDialog">
+        <UiButton variant="ghost" size="icon" :title="t('settings.personalEdit')" :aria-label="t('settings.personalEdit')" @click="openEditDialog">
           <Pencil :size="14" />
-          {{ t('settings.personalEdit') }}
         </UiButton>
-        <UiButton variant="outline" @click="shareDialogOpen = true">
+        <UiButton variant="ghost" size="icon" :title="t('settings.personalShare')" :aria-label="t('settings.personalShare')" @click="shareDialogOpen = true">
           <Share2 :size="14" />
-          {{ t('settings.personalShare') }}
         </UiButton>
       </div>
     </section>
@@ -366,10 +363,9 @@ onMounted(() => {
       <div class="general-settings-group-heading">
         <div>
           <h3 id="personal-usage-title">{{ t('settings.personalUsage') }}</h3>
-          <p>{{ t('settings.personalUsageHint') }}</p>
         </div>
-        <UiButton variant="outline" size="sm" :disabled="usageLoading" @click="loadTokenUsage">
-          {{ t('settings.refresh') }}
+        <UiButton variant="ghost" size="icon" :disabled="usageLoading" :title="t('settings.refresh')" :aria-label="t('settings.refresh')" @click="loadTokenUsage">
+          <RefreshCw :size="14" />
         </UiButton>
       </div>
 
@@ -401,9 +397,8 @@ onMounted(() => {
           <div class="modal-header-row">
             <div class="modal-header-info">
               <h3>{{ t('settings.personalEditTitle') }}</h3>
-              <span class="modal-header-sub">{{ t('settings.personalEditHint') }}</span>
             </div>
-            <UiButton variant="ghost" size="icon" @click="closeEditDialog">
+            <UiButton variant="ghost" size="icon" :title="t('common.close')" :aria-label="t('common.close')" @click="closeEditDialog">
               <X :size="16" />
             </UiButton>
           </div>
@@ -419,9 +414,6 @@ onMounted(() => {
               :placeholder="t('settings.personalAvatarUrlPlaceholder')"
               @keydown.enter="saveEditDialog"
             />
-            <div class="gateway-config-meta">
-              <span>{{ t('settings.personalAvatarUrlMeta') }}</span>
-            </div>
           </div>
         </div>
 
@@ -434,9 +426,6 @@ onMounted(() => {
             :placeholder="t('settings.personalNicknamePlaceholder')"
             @keydown.enter="saveEditDialog"
           />
-          <div class="gateway-config-meta">
-            <span>{{ t('settings.personalNicknameMeta') }}</span>
-          </div>
         </div>
 
         <div class="gateway-config-field">
@@ -449,7 +438,6 @@ onMounted(() => {
             :placeholder="t('settings.personalBioPlaceholder')"
           />
           <div class="gateway-config-meta">
-            <span>{{ t('settings.personalBioMeta') }}</span>
             <span>{{ bioDraft.length }}/{{ BIO_MAX_LENGTH }}</span>
           </div>
         </div>
@@ -474,9 +462,8 @@ onMounted(() => {
           <div class="modal-header-row">
             <div class="modal-header-info">
               <h3>{{ t('settings.personalRolesTitle') }}</h3>
-              <span class="modal-header-sub">{{ t('settings.personalRolesHint') }}</span>
             </div>
-            <UiButton variant="ghost" size="icon" @click="roleDialogOpen = false">
+            <UiButton variant="ghost" size="icon" :title="t('common.close')" :aria-label="t('common.close')" @click="roleDialogOpen = false">
               <X :size="16" />
             </UiButton>
           </div>
@@ -512,7 +499,6 @@ onMounted(() => {
             @keydown.enter="saveRoleDialog"
           />
           <div class="gateway-config-meta">
-            <span>{{ t('settings.personalRolesCustomMeta') }}</span>
             <span>{{ customRoleDraft.length }}/{{ CUSTOM_ROLE_MAX_LENGTH }}</span>
           </div>
         </div>

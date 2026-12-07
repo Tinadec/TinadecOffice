@@ -601,11 +601,12 @@ const noBlueprintLabel = computed(() =>
           v-if="selectedNode"
           type="button"
           class="topology-clear-btn ui-pressable"
+          :title="t('orchestrationPanel.allNodes')"
+          :aria-label="t('orchestrationPanel.allNodes')"
           data-testid="topology-clear-filter"
           @click="clearNodeFilter"
         >
-          <X :size="11" aria-hidden="true" />
-          <span>{{ t('orchestrationPanel.allNodes') }}</span>
+          <X :size="12" aria-hidden="true" />
         </button>
 
         <button
@@ -614,13 +615,12 @@ const noBlueprintLabel = computed(() =>
           class="orchestration-plan-toggle ui-pressable"
           :class="{ 'is-open': planExpanded }"
           :aria-expanded="planExpanded"
+          :title="planToggleLabel"
+          :aria-label="planToggleLabel"
           data-testid="orchestration-plan-toggle"
           @click="planExpanded = !planExpanded"
         >
-          <ListChecks :size="12" aria-hidden="true" />
-          <span>{{ planToggleLabel }}</span>
-          <ChevronDown v-if="planExpanded" :size="12" aria-hidden="true" />
-          <ChevronRight v-else :size="12" aria-hidden="true" />
+          <ListChecks :size="13" aria-hidden="true" />
         </button>
       </div>
     </div>
@@ -759,11 +759,12 @@ const noBlueprintLabel = computed(() =>
           <button
             type="button"
             class="focused-node-card__jump-btn ui-pressable"
+            :title="jumpNodeTrajectoryLabel"
+            :aria-label="jumpNodeTrajectoryLabel"
             data-testid="orchestration-jump-trajectory"
             @click="jumpSelectedNodeTrajectory"
           >
-            <span>{{ jumpNodeTrajectoryLabel }}</span>
-            <ArrowUpRight :size="12" aria-hidden="true" />
+            <ArrowUpRight :size="13" aria-hidden="true" />
           </button>
         </div>
       </div>

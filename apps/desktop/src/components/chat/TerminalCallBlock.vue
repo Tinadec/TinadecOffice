@@ -301,18 +301,35 @@ onBeforeUnmount(() => {
       </span>
       <span v-else-if="exited" class="terminal-call-done">{{ t('terminal.call.ended') }}</span>
       <span class="terminal-call-spacer" />
-      <button v-if="resolvedRunId && isRunning" class="terminal-call-btn" type="button" @click="togglePause">
-        <Pause v-if="!paused" :size="11" />
-        <Play v-else :size="11" />
-        {{ paused ? t('terminal.call.resume') : t('terminal.call.pause') }}
+      <button
+        v-if="resolvedRunId && isRunning"
+        class="terminal-call-btn"
+        type="button"
+        :title="paused ? t('terminal.call.resume') : t('terminal.call.pause')"
+        :aria-label="paused ? t('terminal.call.resume') : t('terminal.call.pause')"
+        @click="togglePause"
+      >
+        <Pause v-if="!paused" :size="12" />
+        <Play v-else :size="12" />
       </button>
-      <button v-if="isRunning" class="terminal-call-btn danger" type="button" @click="stop">
-        <Square :size="11" />
-        {{ t('terminal.call.stop') }}
+      <button
+        v-if="isRunning"
+        class="terminal-call-btn danger"
+        type="button"
+        :title="t('terminal.call.stop')"
+        :aria-label="t('terminal.call.stop')"
+        @click="stop"
+      >
+        <Square :size="12" />
       </button>
-      <button class="terminal-call-btn" type="button" @click="openInPanel">
-        <ExternalLink :size="11" />
-        {{ t('terminal.call.openInPanel') }}
+      <button
+        class="terminal-call-btn"
+        type="button"
+        :title="t('terminal.call.openInPanel')"
+        :aria-label="t('terminal.call.openInPanel')"
+        @click="openInPanel"
+      >
+        <ExternalLink :size="12" />
       </button>
     </header>
     <div ref="containerRef" class="terminal-call-body" />

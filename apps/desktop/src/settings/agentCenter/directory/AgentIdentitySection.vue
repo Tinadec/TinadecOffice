@@ -157,8 +157,7 @@ function definitionStatusLabel(value: string): string {
     <div class="agent-config-switch">
       <div>
         <strong>{{ t('settings.agentEnabled') }}</strong>
-        <span>{{ configuringIsReadOnly ? t('settings.builtInAgent') : t('settings.agentEnabledHint') }}</span>
-        <small v-if="configuringIsReadOnly" class="agent-builtin-label">{{ t('settings.builtInCloneHint') }}</small>
+        <span v-if="configuringIsReadOnly">{{ t('settings.builtInAgent') }}</span>
       </div>
       <UiSwitch
         :model-value="configuringAgent.enabled"
@@ -171,7 +170,6 @@ function definitionStatusLabel(value: string): string {
   <!-- Avatar -->
   <div class="agent-config-section" data-testid="agent-avatar-section">
     <div class="agent-config-section-title">{{ t('settings.agentAvatarSection') }}</div>
-    <p class="agent-config-hint">{{ t('settings.agentAvatarHint') }}</p>
     <div class="agent-avatar-choices" role="radiogroup" :aria-label="t('settings.agentAvatarSection')">
       <button
         type="button"

@@ -64,8 +64,15 @@ const formatTime = (value: string) => new Date(value).toLocaleString(locale.valu
   <div class="org-body evidence-search" role="tabpanel" data-testid="organization-evidence">
     <form class="evidence-form" @submit.prevent="search">
       <UiInput v-model="query" :placeholder="t('organization.evidenceSearch.placeholder')" data-testid="evidence-query" />
-      <UiButton type="submit" size="sm" :disabled="searching || !query.trim() || !sessionId" data-testid="evidence-search">
-        <Search :size="14" />{{ t('organization.evidenceSearch.search') }}
+      <UiButton
+        type="submit"
+        size="icon"
+        :disabled="searching || !query.trim() || !sessionId"
+        :title="t('organization.evidenceSearch.search')"
+        :aria-label="t('organization.evidenceSearch.search')"
+        data-testid="evidence-search"
+      >
+        <Search :size="14" aria-hidden="true" />
       </UiButton>
     </form>
     <div class="evidence-kinds" role="group" :aria-label="t('organization.evidenceSearch.kindsLabel')">
@@ -82,8 +89,7 @@ const formatTime = (value: string) => new Date(value).toLocaleString(locale.valu
     </div>
 
     <p v-if="failure" class="org-notice" role="alert">{{ failure }}</p>
-    <p v-else-if="!result" class="org-empty-line">{{ t('organization.evidenceSearch.hint') }}</p>
-    <template v-else>
+    <template v-else-if="result">
       <p class="org-muted" data-testid="evidence-mode">
         {{ modeLabel }}<template v-if="result.note"> · {{ result.note }}</template>
       </p>

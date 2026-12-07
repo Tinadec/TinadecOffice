@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hostRuntimeTarget } from "./runtimeTargets.mjs";
@@ -27,8 +27,51 @@ function requireBuilderTarget(targetKey) {
 	return entry;
 }
 
-function readDesktopVersion() {
-	return JSON.parse(readFileSync(join(desktopDir, "package.json"), "utf8")).version;
+function readDesktopPackage(baseDir = desktopDir) {
+	return JSON.parse(readFileSync(join(baseDir, "package.json"), "utf8"));
+}
+
+function readDesktopVersion(baseDir = desktopDir) {
+	return readDesktopPackage(baseDir).version;
+}
+
+export function hasDenvBundle(baseDir = desktopDir) {
+	return existsSync(join(baseDir, "resources", "denv", "denv-bundle.manifest.json"));
+}
+
+export function buildDenvExtraResourcesConfig(baseDir = desktopDir) {
+	const pkg = readDesktopPackage(baseDir);
+	const buildConfig = pkg.build && typeof pkg.build === "object" ? { ...pkg.build } : {};
+	const existing = Array.isArray(buildConfig.extraResources) ? [...buildConfig.extraResources] : [];
+	const hasDenvEntry = existing.some(
+		(entry) =>
+			entry &&
+			typeof entry === "object" &&
+			entry.from === "resources/denv" &&
+			entry.to === "denv",
+	);
+	if (!hasDenvEntry) {
+		existing.push({
+			from: "resources/denv",
+			to: "denv",
+			filter: ["**/*"],
+		});
+	}
+	return {
+		...buildConfig,
+		extraResources: existing,
+	};
+}
+
+export function denvBundleOverrides({
+	baseDir = desktopDir,
+	configPath = join(baseDir, ".runtime-cache", "tmp", "electron-builder-denv.json"),
+} = {}) {
+	if (!hasDenvBundle(baseDir)) return [];
+	const merged = buildDenvExtraResourcesConfig(baseDir);
+	mkdirSync(dirname(configPath), { recursive: true });
+	writeFileSync(configPath, `${JSON.stringify(merged, null, 2)}\n`, "utf8");
+	return ["--config", configPath];
 }
 
 export function artifactLabelOverrides(targetKey, { artifactLabel, packageVersion } = {}) {
@@ -80,12 +123,18 @@ export function builderArgs(
 		artifactLabel = process.env.OFFICE_ARTIFACT_LABEL,
 		packageVersion = readDesktopVersion(),
 		compression = process.env.OFFICE_BUILDER_COMPRESSION,
+		baseDir = desktopDir,
+		denvConfigPath,
 	} = {},
 ) {
 	const entry = requireBuilderTarget(targetKey);
 	const overrides = [
 		...artifactLabelOverrides(targetKey, { artifactLabel, packageVersion }),
 		...compressionOverrides({ compression }),
+		...denvBundleOverrides({
+			baseDir,
+			...(denvConfigPath ? { configPath: denvConfigPath } : {}),
+		}),
 	];
 	return [entry.flag, entry.arch, "--publish", "never", ...overrides, ...extra];
 }

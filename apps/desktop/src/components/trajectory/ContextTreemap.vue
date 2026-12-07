@@ -353,11 +353,12 @@ function formatBytes(bytes: number): string {
           v-if="zoomedNodeId !== 'root' || canvasZoom > 1"
           type="button"
           class="tm-reset-btn mono"
+          :title="tr('trajectoryWorkbench.matrix.resetFull', 'Reset view')"
+          :aria-label="tr('trajectoryWorkbench.matrix.resetFull', 'Reset view')"
           data-testid="treemap-reset-btn"
           @click="resetToFullMap"
         >
-          <RotateCcw :size="11" aria-hidden="true" />
-          <span>{{ tr('trajectoryWorkbench.matrix.resetFull', '回全图') }}</span>
+          <RotateCcw :size="12" aria-hidden="true" />
         </button>
       </div>
 
@@ -414,10 +415,6 @@ function formatBytes(bytes: number): string {
               </button>
             </div>
           </div>
-
-          <p class="tm-hint">
-            {{ tr('trajectoryWorkbench.matrix.gestureHint', '单击查看详情 · 双击进入 / 返回 · 滚轮缩放 · Esc 回全图') }}
-          </p>
         </div>
 
         <!-- Detail Pane: Side-by-side right column on wide panels, stacked below on narrow dock -->
@@ -995,6 +992,7 @@ function formatBytes(bytes: number): string {
 
 .tm-item-row {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: space-between;
   gap: 8px;

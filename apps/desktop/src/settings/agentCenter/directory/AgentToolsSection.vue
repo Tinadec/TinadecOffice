@@ -112,7 +112,6 @@ function addCapability() {
         {{ t('settings.approvalRequired') }} {{ toolSelectionSummary.approval }}
       </UiBadge>
     </div>
-    <p class="agent-config-hint">{{ t('settings.agentToolsHint') }}</p>
     <UiButton variant="outline" size="sm" @click="requestToolAgent(configuringAgent.id)">
       {{ t('toolsSettings.agentSettingsLink') }}
     </UiButton>
@@ -139,10 +138,6 @@ function addCapability() {
           ...toolRiskOptions.map((risk) => ({ value: risk, label: risk })),
         ]"
       />
-    </div>
-    <div v-if="configuringIsReadOnly" class="agent-builtin-hint">
-      <Info :size="14" />
-      <span>{{ t('settings.builtInCloneHint') }}</span>
     </div>
     <div v-for="[source, tools] in groupedAgentTools" :key="source" class="agent-tool-group">
       <div class="agent-tool-group-head">
@@ -212,7 +207,6 @@ function addCapability() {
       <ShieldCheck :size="16" />
       <div>
         <strong>{{ t('settings.agentGovernanceTitle') }}</strong>
-        <span>{{ t('settings.agentGovernanceHint') }}</span>
       </div>
       <UiBadge :variant="pendingGovernanceCount > 0 ? 'default' : 'outline'">
         {{ t('settings.pendingGovernance', { count: pendingGovernanceCount }) }}
@@ -220,7 +214,6 @@ function addCapability() {
     </div>
 
     <div class="agent-config-section-title secondary">{{ t('settings.agentCapabilities') }}</div>
-    <p class="agent-config-hint">{{ t('settings.agentCapabilitiesHint') }}</p>
     <div class="agent-capability-list">
       <span v-for="cap in editCapabilities" :key="cap" class="agent-cap-tag">
         {{ cap }}

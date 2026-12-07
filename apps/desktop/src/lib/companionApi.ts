@@ -6,6 +6,7 @@ import {
   COMPANION_EVENT_CHANNEL,
   COMPANION_EVENT_TYPES,
   COMPANION_PROPOSAL_EVENT,
+  COMPANION_RECRUITMENT_EVENT,
   COMPANION_RUN_EVENT,
   COMPANION_SETTINGS_EVENT,
   COMPANION_STAGE_CUE_EVENT,
@@ -18,6 +19,8 @@ import {
   type CompanionEventPayload,
   type CompanionEventType,
   type CompanionHeartbeatPayload,
+  type CompanionRecruitmentDraftNotice,
+  type CompanionRecruitmentEventNotice,
   type CompanionTopicParticipantNotice,
   type CompanionTopicUpdatedNotice,
   type CompanionWorkSessionApprovalNotice,
@@ -74,6 +77,11 @@ export {
 
 export type CompanionRole = 'autonomous' | 'session_partner'
 export type CompanionChannelKind = 'desktop_chat' | 'session_partner' | 'schedule_tick' | 'external_im'
+export type CompanionRecruitmentMode = 'auto_notify' | 'require_approval' | 'disabled'
+export type CompanionRecruitmentEventKind = 'pull' | 'recruit'
+export type CompanionRecruitmentEventStatus = 'applied' | 'pending_approval' | 'approved' | 'rejected' | 'undone'
+export type CompanionRecruitmentDraftSpec = CompanionRecruitmentDraftNotice
+export type CompanionRecruitmentEvent = CompanionRecruitmentEventNotice
 
 type SchemaCompanionSummary = components['schemas']['CompanionSummary']
 type SchemaCompanionDetail = components['schemas']['CompanionDetail']
@@ -87,9 +95,15 @@ type StripIndex<T> = { [K in keyof T as string extends K ? never : number extend
 
 export interface CompanionSummary extends Omit<StripIndex<SchemaCompanionSummary>, 'role'> {
   role: CompanionRole | string
+  recruitment_mode?: CompanionRecruitmentMode
+  tool_scope?: string[] | null
+  recruited_by_companion_id?: string | null
 }
 export interface CompanionDetail extends Omit<StripIndex<SchemaCompanionDetail>, 'role'> {
   role: CompanionRole | string
+  recruitment_mode?: CompanionRecruitmentMode
+  tool_scope?: string[] | null
+  recruited_by_companion_id?: string | null
 }
 export type CompanionAutonomy = components['schemas']['CompanionAutonomy']
 export type CompanionMemory = components['schemas']['CompanionMemory']
@@ -104,7 +118,9 @@ export interface CompanionConnectionOverview extends Omit<StripIndex<SchemaCompa
 }
 export type CompanionMember = components['schemas']['CompanionMember']
 export type CompanionConversation = components['schemas']['CompanionConversation']
-export type CompanionMessage = components['schemas']['CompanionMessage']
+export type CompanionMessage = components['schemas']['CompanionMessage'] & {
+  recruitment_events?: CompanionRecruitmentEvent[]
+}
 export interface CompanionRun extends StripIndex<SchemaCompanionRun> {
   hop_depth?: number
   channel_kind?: string
@@ -163,6 +179,8 @@ export interface CompanionCreateInput {
   model?: string | null
   role?: CompanionRole
   autonomy?: CompanionAutonomyInput | null
+  recruitment_mode?: CompanionRecruitmentMode
+  tool_scope?: string[] | null
 }
 
 export type CompanionPatchInput = CompanionCreateInput
@@ -718,6 +736,127 @@ export const companionApi = {
     request<CompanionRecruitment>(`/api/v1/companion-recruitments/${encodeURIComponent(recruitmentId)}/decision`, {
       method: 'POST', headers: ifMatch(revision), body: JSON.stringify({ decision }),
     }),
+  listConversationRecruitmentEvents: async (conversationId: string): Promise<CompanionRecruitmentEvent[]> => {
+    const raw = await request<unknown>(
+      `/api/companions/conversations/${encodeURIComponent(conversationId)}/recruitment-events`,
+    )
+    const list = Array.isArray(raw)
+      ? raw
+      : Array.isArray((raw as { items?: unknown } | null)?.items)
+        ? (raw as { items: unknown[] }).items
+        : []
+    return list
+      .map(normalizeRecruitmentEvent)
+      .filter((item): item is CompanionRecruitmentEvent => item !== null)
+  },
+  approveRecruitmentEvent: async (
+    eventId: string,
+    expectedRevision?: number | null,
+  ): Promise<CompanionRecruitmentEvent> => {
+    const body = typeof expectedRevision === 'number' && Number.isFinite(expectedRevision)
+      ? { expected_revision: expectedRevision }
+      : undefined
+    const raw = await request<unknown>(
+      `/api/companions/recruitment-events/${encodeURIComponent(eventId)}/approve`,
+      {
+        method: 'POST',
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      },
+    )
+    return normalizeRecruitmentEvent(raw) ?? (raw as CompanionRecruitmentEvent)
+  },
+  rejectRecruitmentEvent: async (
+    eventId: string,
+    expectedRevision?: number | null,
+  ): Promise<CompanionRecruitmentEvent> => {
+    const body = typeof expectedRevision === 'number' && Number.isFinite(expectedRevision)
+      ? { expected_revision: expectedRevision }
+      : undefined
+    const raw = await request<unknown>(
+      `/api/companions/recruitment-events/${encodeURIComponent(eventId)}/reject`,
+      {
+        method: 'POST',
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      },
+    )
+    return normalizeRecruitmentEvent(raw) ?? (raw as CompanionRecruitmentEvent)
+  },
+  undoRecruitmentEvent: async (
+    eventId: string,
+    options?: { archive_companion?: boolean; expected_revision?: number | null },
+  ): Promise<CompanionRecruitmentEvent> => {
+    const payload: Record<string, unknown> = {}
+    if (typeof options?.archive_companion === 'boolean') {
+      payload.archive_companion = options.archive_companion
+    }
+    if (typeof options?.expected_revision === 'number' && Number.isFinite(options.expected_revision)) {
+      payload.expected_revision = options.expected_revision
+    }
+    const hasPayload = Object.keys(payload).length > 0
+    const raw = await request<unknown>(
+      `/api/companions/recruitment-events/${encodeURIComponent(eventId)}/undo`,
+      {
+        method: 'POST',
+        ...(hasPayload ? { body: JSON.stringify(payload) } : {}),
+      },
+    )
+    return normalizeRecruitmentEvent(raw) ?? (raw as CompanionRecruitmentEvent)
+  },
+}
+
+export function normalizeRecruitmentEvent(raw: unknown): CompanionRecruitmentEvent | null {
+  const rec = asRecord(raw)
+  if (!rec) return null
+  const id = asNonEmptyString(rec.id ?? rec.event_id ?? rec.eventId)
+  const conversationId = asNonEmptyString(rec.conversation_id ?? rec.conversationId)
+  if (!id || !conversationId) return null
+  const rawKind = asNonEmptyString(rec.kind)?.toLowerCase()
+  const kind: CompanionRecruitmentEventKind = rawKind === 'pull' ? 'pull' : 'recruit'
+  const rawStatus = asNonEmptyString(rec.status)?.toLowerCase()
+  const status: CompanionRecruitmentEventStatus =
+    rawStatus === 'pending_approval' || rawStatus === 'approved' || rawStatus === 'rejected' || rawStatus === 'undone'
+      ? rawStatus
+      : 'applied'
+  const rawDraft = asRecord(rec.draft_spec ?? rec.draftSpec ?? rec.draft)
+  const draftSpec: CompanionRecruitmentDraftSpec | null = rawDraft
+    ? {
+        name: asNonEmptyString(rawDraft.name) ?? asNonEmptyString(rec.target_name ?? rec.targetName) ?? '',
+        role_summary: asNonEmptyString(rawDraft.role_summary ?? rawDraft.roleSummary ?? rawDraft.tagline),
+        system_prompt: asNonEmptyString(rawDraft.system_prompt ?? rawDraft.systemPrompt ?? rawDraft.persona),
+        avatar: asNonEmptyString(rawDraft.avatar),
+        model: asNonEmptyString(rawDraft.model),
+        model_purpose: asNonEmptyString(rawDraft.model_purpose ?? rawDraft.modelPurpose),
+        tool_scope: Array.isArray(rawDraft.tool_scope ?? rawDraft.toolScope)
+          ? ((rawDraft.tool_scope ?? rawDraft.toolScope) as unknown[]).filter((v): v is string => typeof v === 'string')
+          : null,
+      }
+    : null
+  return {
+    id,
+    kind,
+    status,
+    actor_companion_id: asNonEmptyString(rec.actor_companion_id ?? rec.actorCompanionId),
+    actor_name: asNonEmptyString(rec.actor_name ?? rec.actorName),
+    target_companion_id: asNonEmptyString(rec.target_companion_id ?? rec.targetCompanionId),
+    target_name: asNonEmptyString(rec.target_name ?? rec.targetName) ?? draftSpec?.name ?? '',
+    target_avatar: asNonEmptyString(rec.target_avatar ?? rec.targetAvatar) ?? draftSpec?.avatar ?? null,
+    role_summary: asNonEmptyString(rec.role_summary ?? rec.roleSummary) ?? draftSpec?.role_summary ?? null,
+    rationale: asNonEmptyString(rec.rationale),
+    conversation_id: conversationId,
+    topic_id: asNonEmptyString(rec.topic_id ?? rec.topicId),
+    message_id: asNonEmptyString(rec.message_id ?? rec.messageId),
+    run_id: asNonEmptyString(rec.run_id ?? rec.runId),
+    draft_spec: draftSpec,
+    can_undo: typeof rec.can_undo === 'boolean'
+      ? rec.can_undo
+      : typeof rec.canUndo === 'boolean'
+        ? rec.canUndo
+        : status === 'applied' || status === 'approved',
+    ...(typeof rec.revision === 'number' && Number.isFinite(rec.revision) ? { revision: rec.revision } : {}),
+    created_at: asNonEmptyString(rec.created_at ?? rec.createdAt) ?? new Date().toISOString(),
+    updated_at: asNonEmptyString(rec.updated_at ?? rec.updatedAt),
+    decided_at: asNonEmptyString(rec.decided_at ?? rec.decidedAt),
+  }
 }
 
 // ── Live feed ────────────────────────────────────────────────────────
@@ -856,6 +995,17 @@ function noticeOf(type: CompanionEventType, payload: CompanionEventPayload, curs
       base.topicUpdated = updated
     } else {
       base.topicUpdated = null
+    }
+  } else if (type === COMPANION_RECRUITMENT_EVENT) {
+    const source = asRecord(payload.payload)
+      ? { ...asRecord(payload.payload)!, ...payload }
+      : (payload as unknown as Record<string, unknown>)
+    const normalized = normalizeRecruitmentEvent(source)
+    base.recruitmentEvent = normalized
+    if (normalized) {
+      base.conversationId = base.conversationId ?? normalized.conversation_id
+      base.companionId = base.companionId ?? normalized.actor_companion_id ?? normalized.target_companion_id
+      base.runId = base.runId ?? normalized.run_id
     }
   }
   return base

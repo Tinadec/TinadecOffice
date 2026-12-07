@@ -218,11 +218,12 @@ defineExpose({ reload: loadAll })
         :aria-selected="activeSubtab === 'schedules'"
         class="spt-subtab"
         :class="{ active: activeSubtab === 'schedules' }"
+        :title="t('companionCenter.dock.schedulesTitle')"
+        :aria-label="t('companionCenter.dock.schedulesTitle')"
         data-testid="spt-tab-schedules"
         @click="activeSubtab = 'schedules'"
       >
-        <CalendarClock :size="13" aria-hidden="true" />
-        <span>{{ t('companionCenter.dock.schedulesTitle') }}</span>
+        <CalendarClock :size="14" aria-hidden="true" />
         <span class="spt-count">{{ activeScheduleCount }}</span>
       </button>
       <button
@@ -231,11 +232,12 @@ defineExpose({ reload: loadAll })
         :aria-selected="activeSubtab === 'plans'"
         class="spt-subtab"
         :class="{ active: activeSubtab === 'plans' }"
+        :title="t('companionCenter.dock.plansTitle')"
+        :aria-label="t('companionCenter.dock.plansTitle')"
         data-testid="spt-tab-plans"
         @click="activeSubtab = 'plans'"
       >
-        <ListChecks :size="13" aria-hidden="true" />
-        <span>{{ t('companionCenter.dock.plansTitle') }}</span>
+        <ListChecks :size="14" aria-hidden="true" />
         <span class="spt-count">{{ activePlanCount }}</span>
       </button>
       <button
@@ -244,11 +246,12 @@ defineExpose({ reload: loadAll })
         :aria-selected="activeSubtab === 'todos'"
         class="spt-subtab"
         :class="{ active: activeSubtab === 'todos' }"
+        :title="t('companionCenter.dock.todosTitle')"
+        :aria-label="t('companionCenter.dock.todosTitle')"
         data-testid="spt-tab-todos"
         @click="activeSubtab = 'todos'"
       >
-        <CheckSquare :size="13" aria-hidden="true" />
-        <span>{{ t('companionCenter.dock.todosTitle') }}</span>
+        <CheckSquare :size="14" aria-hidden="true" />
         <span class="spt-count">{{ pendingTodoCount }}</span>
       </button>
     </div>
@@ -259,9 +262,15 @@ defineExpose({ reload: loadAll })
     <section v-else-if="activeSubtab === 'schedules'" class="spt-section">
       <div class="spt-head">
         <strong>{{ t('companionCenter.dock.schedulesTitle') }}</strong>
-        <UiButton size="sm" variant="outline" data-testid="add-schedule-toggle" @click="scheduleFormOpen = !scheduleFormOpen">
-          <Plus :size="12" aria-hidden="true" />
-          <span>{{ t('companionCenter.dock.addSchedule') }}</span>
+        <UiButton
+          size="icon"
+          variant="ghost"
+          :title="t('companionCenter.dock.addSchedule')"
+          :aria-label="t('companionCenter.dock.addSchedule')"
+          data-testid="add-schedule-toggle"
+          @click="scheduleFormOpen = !scheduleFormOpen"
+        >
+          <Plus :size="14" aria-hidden="true" />
         </UiButton>
       </div>
       <form v-if="scheduleFormOpen" class="spt-form" data-testid="schedule-form" @submit.prevent="addSchedule">
@@ -283,11 +292,11 @@ defineExpose({ reload: loadAll })
             <p class="spt-item-desc">{{ item.prompt }}</p>
           </div>
           <div class="spt-item-actions">
-            <button type="button" class="spt-icon-btn" :title="t('companionCenter.dock.triggerNow')" data-testid="trigger-schedule-btn" @click="runScheduleNow(item)">
+            <button type="button" class="spt-icon-btn" :title="t('companionCenter.dock.triggerNow')" :aria-label="t('companionCenter.dock.triggerNow')" data-testid="trigger-schedule-btn" @click="runScheduleNow(item)">
               <Play :size="13" aria-hidden="true" />
             </button>
             <input type="checkbox" :checked="item.enabled" :aria-label="item.title" @change="toggleSchedule(item)" />
-            <button type="button" class="spt-icon-btn is-danger" :title="t('companionCenter.dock.deleteItem')" @click="removeSchedule(item)">
+            <button type="button" class="spt-icon-btn is-danger" :title="t('companionCenter.dock.deleteItem')" :aria-label="t('companionCenter.dock.deleteItem')" @click="removeSchedule(item)">
               <Trash2 :size="13" aria-hidden="true" />
             </button>
           </div>
@@ -299,9 +308,15 @@ defineExpose({ reload: loadAll })
     <section v-else-if="activeSubtab === 'plans'" class="spt-section">
       <div class="spt-head">
         <strong>{{ t('companionCenter.dock.plansTitle') }}</strong>
-        <UiButton size="sm" variant="outline" data-testid="add-plan-toggle" @click="planFormOpen = !planFormOpen">
-          <Plus :size="12" aria-hidden="true" />
-          <span>{{ t('companionCenter.dock.addPlan') }}</span>
+        <UiButton
+          size="icon"
+          variant="ghost"
+          :title="t('companionCenter.dock.addPlan')"
+          :aria-label="t('companionCenter.dock.addPlan')"
+          data-testid="add-plan-toggle"
+          @click="planFormOpen = !planFormOpen"
+        >
+          <Plus :size="14" aria-hidden="true" />
         </UiButton>
       </div>
       <form v-if="planFormOpen" class="spt-form" data-testid="plan-form" @submit.prevent="addPlan">
@@ -322,7 +337,7 @@ defineExpose({ reload: loadAll })
             <p v-if="plan.summary" class="spt-item-desc">{{ plan.summary }}</p>
           </div>
           <div class="spt-item-actions">
-            <button type="button" class="spt-icon-btn is-danger" :title="t('companionCenter.dock.deleteItem')" @click="removePlan(plan)">
+            <button type="button" class="spt-icon-btn is-danger" :title="t('companionCenter.dock.deleteItem')" :aria-label="t('companionCenter.dock.deleteItem')" @click="removePlan(plan)">
               <Trash2 :size="13" aria-hidden="true" />
             </button>
           </div>
@@ -334,9 +349,15 @@ defineExpose({ reload: loadAll })
     <section v-else class="spt-section">
       <div class="spt-head">
         <strong>{{ t('companionCenter.dock.todosTitle') }}</strong>
-        <UiButton size="sm" variant="outline" data-testid="add-todo-toggle" @click="todoFormOpen = !todoFormOpen">
-          <Plus :size="12" aria-hidden="true" />
-          <span>{{ t('companionCenter.dock.addTodo') }}</span>
+        <UiButton
+          size="icon"
+          variant="ghost"
+          :title="t('companionCenter.dock.addTodo')"
+          :aria-label="t('companionCenter.dock.addTodo')"
+          data-testid="add-todo-toggle"
+          @click="todoFormOpen = !todoFormOpen"
+        >
+          <Plus :size="14" aria-hidden="true" />
         </UiButton>
       </div>
       <form v-if="todoFormOpen" class="spt-form" data-testid="todo-form" @submit.prevent="addTodo">
@@ -358,7 +379,7 @@ defineExpose({ reload: loadAll })
             <span class="spt-todo-title">{{ todo.title }}</span>
             <span class="spt-priority">{{ todo.priority }}</span>
           </label>
-          <button type="button" class="spt-icon-btn is-danger" :title="t('companionCenter.dock.deleteItem')" @click="removeTodo(todo)">
+          <button type="button" class="spt-icon-btn is-danger" :title="t('companionCenter.dock.deleteItem')" :aria-label="t('companionCenter.dock.deleteItem')" @click="removeTodo(todo)">
             <Trash2 :size="13" aria-hidden="true" />
           </button>
         </li>
@@ -369,10 +390,10 @@ defineExpose({ reload: loadAll })
 
 <style scoped>
 .spt-root { display: flex; flex-direction: column; gap: 10px; min-height: 0; min-width: 0; }
-.spt-subtabs { display: flex; gap: 4px; flex-wrap: wrap; }
+.spt-subtabs { display: flex; gap: 4px; flex-wrap: nowrap; }
 .spt-subtab {
   display: inline-flex; align-items: center; justify-content: center; gap: 5px;
-  height: 28px; padding: 0 8px; flex-shrink: 0; white-space: nowrap;
+  flex: 1; height: 28px; padding: 0 6px; min-width: 0; white-space: nowrap;
   border: 1px solid var(--border-muted); border-radius: var(--radius-control, 6px);
   background: transparent; color: var(--text-muted); font-size: 12px; cursor: pointer;
   transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;

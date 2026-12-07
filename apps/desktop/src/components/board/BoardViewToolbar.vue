@@ -181,23 +181,24 @@ function toggleArrayFilter<T extends string>(current: readonly T[] | undefined, 
           type="button"
           class="board-view-save-btn ui-pressable"
           :title="t('board.overwriteActiveView')"
+          :aria-label="t('board.overwriteActiveView')"
           data-testid="board-view-overwrite-btn"
           @click="emit('update-active-view')"
         >
-          <Save :size="12" />
-          <span>{{ t('board.updateView') }}</span>
+          <Save :size="13" />
         </button>
 
         <div class="board-popover-anchor">
           <button
             type="button"
             class="board-view-save-btn ui-pressable"
+            :title="t('board.saveView')"
+            :aria-label="t('board.saveView')"
             :aria-expanded="openMenu === 'saveView'"
             data-testid="board-save-view-trigger"
             @click="toggleMenu('saveView')"
           >
             <BookmarkPlus :size="13" />
-            <span>{{ t('board.saveView') }}</span>
           </button>
           <Transition name="ui-pop">
             <div
@@ -242,11 +243,12 @@ function toggleArrayFilter<T extends string>(current: readonly T[] | undefined, 
           v-if="scope === 'project'"
           type="button"
           class="board-control-btn ui-pressable"
+          :title="t('board.coordinator.planTasksBtn')"
+          :aria-label="t('board.coordinator.planTasksBtn')"
           data-testid="board-plan-tasks-btn"
           @click="emit('plan-tasks')"
         >
           <Sparkles :size="13" />
-          <span>{{ t('board.coordinator.planTasksBtn') }}</span>
         </button>
         <button
           type="button"
@@ -305,40 +307,40 @@ function toggleArrayFilter<T extends string>(current: readonly T[] | undefined, 
 
       <div class="board-controls-spacer" />
 
-      <!-- Layout Switcher: Kanban / List / Swimlane -->
+      <!-- Layout Switcher: Kanban / List / Swimlane (icon-only + tooltip) -->
       <div class="board-layout-switcher" role="group" :aria-label="t('board.layoutLabel')">
         <button
           type="button"
           class="board-layout-btn ui-pressable"
           :class="{ active: layout === 'kanban' }"
           :title="t('board.layout.kanban')"
+          :aria-label="t('board.layout.kanban')"
           data-testid="board-layout-kanban"
           @click="emit('update:layout', 'kanban')"
         >
           <Columns3 :size="13" />
-          <span>{{ t('board.layout.kanban') }}</span>
         </button>
         <button
           type="button"
           class="board-layout-btn ui-pressable"
           :class="{ active: layout === 'list' }"
           :title="t('board.layout.list')"
+          :aria-label="t('board.layout.list')"
           data-testid="board-layout-list"
           @click="emit('update:layout', 'list')"
         >
           <List :size="13" />
-          <span>{{ t('board.layout.list') }}</span>
         </button>
         <button
           type="button"
           class="board-layout-btn ui-pressable"
           :class="{ active: layout === 'swimlane' }"
           :title="t('board.layout.swimlane')"
+          :aria-label="t('board.layout.swimlane')"
           data-testid="board-layout-swimlane"
           @click="emit('update:layout', 'swimlane')"
         >
           <Rows3 :size="13" />
-          <span>{{ t('board.layout.swimlane') }}</span>
         </button>
       </div>
 
@@ -347,18 +349,21 @@ function toggleArrayFilter<T extends string>(current: readonly T[] | undefined, 
         <button
           type="button"
           class="board-control-btn ui-pressable"
+          :title="
+            layout === 'swimlane'
+              ? `${t('board.swimlaneByLabel')}: ${t(`board.swimlaneBy.${swimlaneBy}`)}`
+              : `${t('board.groupByLabel')}: ${t(`board.groupBy.${groupBy}`)}`
+          "
+          :aria-label="
+            layout === 'swimlane'
+              ? `${t('board.swimlaneByLabel')}: ${t(`board.swimlaneBy.${swimlaneBy}`)}`
+              : `${t('board.groupByLabel')}: ${t(`board.groupBy.${groupBy}`)}`
+          "
           :aria-expanded="openMenu === 'group'"
           data-testid="board-group-trigger"
           @click="toggleMenu('group')"
         >
           <Layers :size="13" />
-          <span>
-            {{
-              layout === 'swimlane'
-                ? `${t('board.swimlaneByLabel')}: ${t(`board.swimlaneBy.${swimlaneBy}`)}`
-                : `${t('board.groupByLabel')}: ${t(`board.groupBy.${groupBy}`)}`
-            }}
-          </span>
         </button>
         <Transition name="ui-pop">
           <div v-if="openMenu === 'group'" class="board-popover-panel board-popover-right" data-testid="board-group-popover">
@@ -399,12 +404,13 @@ function toggleArrayFilter<T extends string>(current: readonly T[] | undefined, 
         <button
           type="button"
           class="board-control-btn ui-pressable"
+          :title="`${t('board.sortByLabel')}: ${t(`board.sortBy.${sortBy}`)}`"
+          :aria-label="`${t('board.sortByLabel')}: ${t(`board.sortBy.${sortBy}`)}`"
           :aria-expanded="openMenu === 'sort'"
           data-testid="board-sort-trigger"
           @click="toggleMenu('sort')"
         >
           <ArrowUpDown :size="13" />
-          <span>{{ `${t('board.sortByLabel')}: ${t(`board.sortBy.${sortBy}`)}` }}</span>
         </button>
         <Transition name="ui-pop">
           <div v-if="openMenu === 'sort'" class="board-popover-panel board-popover-right" data-testid="board-sort-popover">
@@ -430,12 +436,13 @@ function toggleArrayFilter<T extends string>(current: readonly T[] | undefined, 
           type="button"
           class="board-control-btn ui-pressable"
           :class="{ active: activeFilterCount > 0 }"
+          :title="t('board.filterLabel')"
+          :aria-label="t('board.filterLabel')"
           :aria-expanded="openMenu === 'filter'"
           data-testid="board-filter-trigger"
           @click="toggleMenu('filter')"
         >
           <Filter :size="13" />
-          <span>{{ t('board.filterLabel') }}</span>
           <span v-if="activeFilterCount > 0" class="board-count-badge">{{ activeFilterCount }}</span>
         </button>
         <Transition name="ui-pop">
@@ -546,12 +553,13 @@ function toggleArrayFilter<T extends string>(current: readonly T[] | undefined, 
         <button
           type="button"
           class="board-control-btn ui-pressable"
+          :title="t('board.fieldsLabel')"
+          :aria-label="t('board.fieldsLabel')"
           :aria-expanded="openMenu === 'fields'"
           data-testid="board-fields-trigger"
           @click="toggleMenu('fields')"
         >
           <Eye :size="13" />
-          <span>{{ t('board.fieldsLabel') }}</span>
         </button>
         <Transition name="ui-pop">
           <div v-if="openMenu === 'fields'" class="board-popover-panel board-popover-right" data-testid="board-fields-popover">

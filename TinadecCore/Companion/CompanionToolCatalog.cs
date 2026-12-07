@@ -37,6 +37,9 @@ public static class CompanionToolCatalog
     public const string ListTodos = "companion_list_todos";
     public const string UpsertTodo = "companion_upsert_todo";
 
+    public const string PullCompanion = "pull_companion";
+    public const string RecruitCompanion = "recruit_companion";
+
     public static IReadOnlyList<CompanionToolDeclaration> Tools { get; } =
     [
         new(ListModes,
@@ -175,6 +178,18 @@ public static class CompanionToolCatalog
             "Create or update one of your persistent todo items. Supply todo_id to update an existing todo, or omit it to create one.",
             Parse("""
                 {"type":"object","properties":{"todo_id":{"type":"string","description":"Optional existing todo UUID to update."},"title":{"type":"string","description":"Todo title."},"note":{"type":"string","description":"Optional detail note."},"priority":{"type":"string","description":"low | medium | high"},"status":{"type":"string","description":"pending | in_progress | done | cancelled"},"due_at":{"type":"string","description":"Optional ISO-8601 due timestamp."},"plan_id":{"type":"string","description":"Optional parent plan UUID."}},"additionalProperties":false}
+                """)),
+
+        new(PullCompanion,
+            "Pull an existing active companion (by companion_id or name) into the current conversation or topic so they can collaborate directly.",
+            Parse("""
+                {"type":"object","properties":{"companion_id":{"type":"string","description":"Optional existing companion UUID to pull in."},"name":{"type":"string","description":"Existing companion name (exact or case-insensitive match) when companion_id is omitted."},"rationale":{"type":"string","description":"Short reason for pulling this companion into the conversation."}},"additionalProperties":false}
+                """)),
+
+        new(RecruitCompanion,
+            "Autonomously recruit and create a brand-new specialist companion on demand (name, role_summary, system_prompt/persona, valid vector avatar, optional model and tool_scope) and automatically pull them into the current conversation.",
+            Parse("""
+                {"type":"object","properties":{"name":{"type":"string","description":"Display name for the new specialist companion."},"role_summary":{"type":"string","description":"Concise one-line role summary or tagline."},"system_prompt":{"type":"string","description":"Detailed persona and system prompt for the specialist."},"persona":{"type":"string","description":"Alias for system_prompt."},"avatar":{"type":"string","description":"Optional vector avatar key ('vector:<shape>:<ink>', e.g. 'vector:star:indigo'). Auto-selected from catalog if omitted."},"model":{"type":"string","description":"Optional pinned model '<providerInstanceId>|<model>' or empty for default chat route."},"model_purpose":{"type":"string","description":"Optional model routing purpose (default 'chat')."},"tool_scope":{"type":"array","items":{"type":"string"},"description":"Optional list of allowed tool ids or scopes for this specialist."},"rationale":{"type":"string","description":"Short reason why this specialist is being recruited."}},"required":["name"],"additionalProperties":false}
                 """))
     ];
 

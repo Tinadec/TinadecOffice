@@ -21,6 +21,7 @@ import {
   Workflow,
 } from '@lucide/vue'
 import { UiBadge, UiButton, UiCard, UiInput, UiLabel, UiSelectField, UiSheet, UiSwitch } from '@/components/ui'
+import InfoTip from '@/components/ui/InfoTip.vue'
 import PromptPipelineCanvas from '@/components/canvas/PromptPipelineCanvas.vue'
 import {
   api as baseApi,
@@ -689,14 +690,12 @@ defineExpose({ refreshAll })
     <div class="center-resource-heading">
       <div>
         <h3>{{ t('settings.promptEngineering') }}</h3>
-        <p>{{ t('settings.promptsPanelHint') }}</p>
       </div>
       <div class="ac-prompt-counts">
         <UiBadge variant="outline">{{ fragments.length }} {{ t('settings.fragmentCountLabel') }}</UiBadge>
         <UiBadge variant="outline">{{ pipelines.length }} {{ t('settings.pipelineCountLabel') }}</UiBadge>
-        <UiButton variant="outline" size="xs" :disabled="fragLoading || !canAccessBackend" @click="refreshAll">
-          <RefreshCw :size="12" />
-          <span>{{ t('settings.refresh') }}</span>
+        <UiButton variant="ghost" size="icon" :disabled="fragLoading || !canAccessBackend" :title="t('settings.refresh')" :aria-label="t('settings.refresh')" @click="refreshAll">
+          <RefreshCw :size="13" />
         </UiButton>
       </div>
     </div>
@@ -730,9 +729,8 @@ defineExpose({ refreshAll })
               <Plus :size="13" />
               <span>{{ t('settings.promptStudio.newPipeline') }}</span>
             </UiButton>
-            <UiButton size="sm" variant="outline" :disabled="!pipelineCanvasPipeline || pipelineSaving || !canAccessBackend" @click="cloneCurrentPipeline()">
+            <UiButton size="icon" variant="ghost" :disabled="!pipelineCanvasPipeline || pipelineSaving || !canAccessBackend" :title="t('settings.promptStudio.clonePipeline')" :aria-label="t('settings.promptStudio.clonePipeline')" @click="cloneCurrentPipeline()">
               <Copy :size="13" />
-              <span>{{ t('settings.promptStudio.clonePipeline') }}</span>
             </UiButton>
           </div>
 
@@ -823,7 +821,10 @@ defineExpose({ refreshAll })
                   </template>
                 </div>
                 <div v-if="nodeTypeOf(selectedNode) === 'template'" class="pe-field">
-                  <UiLabel>{{ t('settings.promptStudio.templateContent') }}</UiLabel>
+                  <UiLabel class="inline-flex items-center gap-1.5">
+                    {{ t('settings.promptStudio.templateContent') }}
+                    <InfoTip :text="t('settings.promptStudio.templateVarsHint')" />
+                  </UiLabel>
                   <textarea
                     :value="localizedPackTemplate(selectedNode) ?? String(selectedNode.config?.content ?? selectedNode.config?.template ?? '')"
                     :readonly="isPipelineReadonly"
@@ -831,7 +832,6 @@ defineExpose({ refreshAll })
                     rows="5"
                     @input="patchSelectedNode((n) => ({ ...n, config: { ...(n.config ?? {}), content: ($event.target as HTMLTextAreaElement).value } }))"
                   ></textarea>
-                  <small class="quiet">{{ t('settings.promptStudio.templateVarsHint') }}</small>
                 </div>
               </template>
 
@@ -851,8 +851,6 @@ defineExpose({ refreshAll })
                   />
                 </div>
               </template>
-
-              <p v-else class="quiet pe-empty-sm">{{ t('settings.promptStudio.selectNodeHint') }}</p>
             </template>
           </UiCard>
 
@@ -933,18 +931,14 @@ defineExpose({ refreshAll })
                             @update:model-value="toggleFragmentEnabled($event)"
                           />
                         </label>
-                        <UiButton v-if="selectedFragment" size="xs" variant="outline" :disabled="fragBusy || !canAccessBackend" @click="cloneCurrentFragment">
-                          <Copy :size="12" />
-                          <span>{{ t('settings.promptStudio.cloneFragment') }}</span>
+                        <UiButton v-if="selectedFragment" size="icon" variant="ghost" :disabled="fragBusy || !canAccessBackend" :title="t('settings.promptStudio.cloneFragment')" :aria-label="t('settings.promptStudio.cloneFragment')" @click="cloneCurrentFragment">
+                          <Copy :size="13" />
                         </UiButton>
-                        <UiButton v-if="selectedFragment && !isReadonlyFragment" size="xs" variant="ghost" :disabled="fragBusy || !canAccessBackend" @click="deleteCurrentFragment">
-                          <Trash2 :size="12" />
-                          <span>{{ t('settings.promptStudio.deleteFragment') }}</span>
+                        <UiButton v-if="selectedFragment && !isReadonlyFragment" size="icon" variant="ghost" :disabled="fragBusy || !canAccessBackend" :title="t('settings.promptStudio.deleteFragment')" :aria-label="t('settings.promptStudio.deleteFragment')" @click="deleteCurrentFragment">
+                          <Trash2 :size="13" />
                         </UiButton>
                       </div>
                     </div>
-
-                    <p v-if="isReadonlyFragment" class="pe-readonly-banner">{{ t('settings.promptStudio.builtinReadonlyHint') }}</p>
 
                     <div v-if="selectedFragment && fragmentEffectiveness" class="pe-metrics">
                       <div class="pe-metric"><Activity :size="14" /><div><span>{{ t('settings.fragmentScore') }}</span><strong>{{ (fragmentEffectiveness.effectiveness_score * 100).toFixed(0) }}%</strong></div></div>
@@ -1035,8 +1029,8 @@ defineExpose({ refreshAll })
                           <p class="pe-version-summary">{{ version.change_summary }}</p>
                         </div>
                         <div class="pe-version-actions">
-                          <UiButton v-if="!version.is_active && !isReadonlyFragment" size="sm" variant="ghost" :disabled="fragBusy" @click="rollbackVersion(version.version)">
-                            <Undo2 :size="14" /><span>{{ t('settings.rollbackAction') }}</span>
+                          <UiButton v-if="!version.is_active && !isReadonlyFragment" size="icon" variant="ghost" :disabled="fragBusy" :title="t('settings.rollbackAction')" :aria-label="t('settings.rollbackAction')" @click="rollbackVersion(version.version)">
+                            <Undo2 :size="14" />
                           </UiButton>
                         </div>
                       </div>
@@ -1145,17 +1139,14 @@ defineExpose({ refreshAll })
               <div class="pe-section">
                 <div class="pe-section-head">
                   <div class="pe-section-title"><span>{{ t('settings.promptStudio.previewAssembledTitle') }}</span></div>
-                  <UiButton size="xs" variant="ghost" @click="copyAssembledPrompt">
-                    <Check v-if="promptCopied" :size="12" />
-                    <Copy v-else :size="12" />
-                    <span>{{ promptCopied ? t('common.copied') : t('settings.promptStudio.previewCopyPrompt') }}</span>
+                  <UiButton size="icon" variant="ghost" :title="promptCopied ? t('common.copied') : t('settings.promptStudio.previewCopyPrompt')" :aria-label="promptCopied ? t('common.copied') : t('settings.promptStudio.previewCopyPrompt')" @click="copyAssembledPrompt">
+                    <Check v-if="promptCopied" :size="13" />
+                    <Copy v-else :size="13" />
                   </UiButton>
                 </div>
                 <textarea :value="promptPreview.assembled_prompt" class="pe-preview-textarea" rows="10" readonly></textarea>
               </div>
             </template>
-
-            <p v-else class="quiet pe-preview-empty">{{ t('settings.promptStudio.previewEmptyHint') }}</p>
           </template>
         </UiCard>
       </aside>

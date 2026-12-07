@@ -4535,6 +4535,7 @@ box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-primary) 72%, transparent)
 
 .model-discovered-row {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 8px;
   padding: 6px 10px;
@@ -4769,6 +4770,7 @@ box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-primary) 72%, transparent)
    (agents inspector, modes versions, prompts fragment versions). */
 .center-list-row {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 10px;
   padding: 6px 10px;
@@ -5894,6 +5896,7 @@ box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-primary) 72%, transparent)
 }
 
 .model-center-provider-row {
+  flex-shrink: 0;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
   min-height: 44px;
@@ -6075,6 +6078,10 @@ box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-primary) 72%, transparent)
   min-height: 0;
   overflow-y: auto;
   padding-right: 2px;
+}
+
+.model-diagnostics-body > * {
+  flex-shrink: 0;
 }
 
 .model-diagnostics-header > div {

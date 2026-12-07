@@ -224,7 +224,6 @@ function clearProfile() {
         <div class="model-profile-head">
           <div>
             <strong>{{ t('settings.modelProfileTitle') }}</strong>
-            <p class="quiet">{{ t('settings.modelProfileHint') }}</p>
           </div>
           <div class="model-profile-head-actions">
             <UiBadge :variant="savedProfile ? 'default' : 'outline'">

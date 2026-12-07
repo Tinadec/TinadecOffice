@@ -28,6 +28,7 @@ import {
   UiSelectField,
   UiSwitch,
 } from '@/components/ui'
+import InfoTip from '@/components/ui/InfoTip.vue'
 import { api as baseApi, type ProjectDto } from '@/api'
 import { endpointScopedApi } from '@/lib/endpointScope'
 import {
@@ -518,7 +519,6 @@ defineExpose({
         <MonitorSmartphone :size="18" aria-hidden="true" />
         <div>
           <h2>{{ t('peers.title') }}</h2>
-          <p>{{ t('peers.description') }}</p>
         </div>
       </div>
 
@@ -540,8 +540,9 @@ defineExpose({
         </UiButton>
         <UiButton
           variant="ghost"
-          size="sm"
+          size="icon"
           :disabled="loading || !canAccessBackend"
+          :title="t('common.refresh')"
           :aria-label="t('common.refresh')"
           @click="loadEverything"
         >
@@ -567,7 +568,6 @@ defineExpose({
         <Server :size="16" aria-hidden="true" />
         <div class="peer-card-head-text">
           <h3>{{ t('peers.inbound.title') }}</h3>
-          <p>{{ t('peers.inbound.subtitle') }}</p>
         </div>
         <UiBadge :variant="inboundSettings.enabled ? 'default' : 'outline'">
           {{
@@ -581,7 +581,6 @@ defineExpose({
       <div class="peer-setting-row">
         <div>
           <strong>{{ t('peers.inbound.masterSwitch') }}</strong>
-          <p>{{ t('peers.inbound.masterSwitchHint') }}</p>
         </div>
         <UiSwitch
           :model-value="inboundSettings.enabled"
@@ -649,17 +648,17 @@ defineExpose({
         <div class="peer-subpanel-head">
           <div>
             <strong>{{ t('peers.inbound.localFingerprint') }}</strong>
-            <p>{{ t('peers.inbound.localFingerprintHint') }}</p>
           </div>
           <UiButton
             v-if="inboundSettings.local_fingerprint"
             type="button"
-            variant="outline"
-            size="sm"
+            variant="ghost"
+            size="icon"
+            :title="t('peers.inbound.copyFingerprint')"
+            :aria-label="t('peers.inbound.copyFingerprint')"
             @click="copyText(formatPeerFingerprint(inboundSettings.local_fingerprint), t('peers.copiedFingerprint'))"
           >
             <Copy :size="13" />
-            <span>{{ t('peers.inbound.copyFingerprint') }}</span>
           </UiButton>
         </div>
         <div v-if="localFingerprintChunks.length" class="peer-fp-grid" data-testid="peer-local-fingerprint">
@@ -674,7 +673,6 @@ defineExpose({
         <div class="peer-subpanel-head">
           <div>
             <strong>{{ t('peers.inbound.reachableAddresses') }}</strong>
-            <p>{{ t('peers.inbound.reachableAddressesHint') }}</p>
           </div>
         </div>
 
@@ -688,13 +686,14 @@ defineExpose({
             />
             <UiButton
               type="button"
-              variant="outline"
-              size="sm"
+              variant="ghost"
+              size="icon"
+              :title="t('peers.inbound.copySelectedAddress')"
+              :aria-label="t('peers.inbound.copySelectedAddress')"
               data-testid="peer-copy-selected-address-btn"
               @click="copyText(selectedAddress, t('peers.copiedAddress', { address: selectedAddress }))"
             >
               <Copy :size="13" />
-              <span>{{ t('peers.inbound.copySelectedAddress') }}</span>
             </UiButton>
           </div>
 
@@ -722,7 +721,6 @@ defineExpose({
             <KeyRound :size="15" aria-hidden="true" />
             <div>
               <strong>{{ t('peers.inbound.pairingCodeTitle') }}</strong>
-              <p>{{ t('peers.inbound.pairingCodeHint') }}</p>
             </div>
           </div>
           <div class="peer-inline-controls">
@@ -743,13 +741,14 @@ defineExpose({
               v-if="activePairingCodeValid"
               type="button"
               variant="ghost"
-              size="sm"
+              size="icon"
               :disabled="issuingCode"
+              :title="t('peers.inbound.revokeCode')"
+              :aria-label="t('peers.inbound.revokeCode')"
               data-testid="peer-revoke-code-btn"
               @click="handleRevokeCode"
             >
               <Ban :size="13" />
-              <span>{{ t('peers.inbound.revokeCode') }}</span>
             </UiButton>
           </div>
         </div>
@@ -765,12 +764,13 @@ defineExpose({
           <div class="peer-inline-controls">
             <UiButton
               type="button"
-              variant="outline"
-              size="sm"
+              variant="ghost"
+              size="icon"
+              :title="t('peers.inbound.copyCode')"
+              :aria-label="t('peers.inbound.copyCode')"
               @click="copyText(pairingCode.pairing_code, t('peers.copiedPairingCode'))"
             >
               <Copy :size="13" />
-              <span>{{ t('peers.inbound.copyCode') }}</span>
             </UiButton>
             <UiButton
               v-if="selectedAddress || inboundSettings.reachable_addresses.length"
@@ -795,7 +795,6 @@ defineExpose({
         <MonitorSmartphone :size="16" aria-hidden="true" />
         <div class="peer-card-head-text">
           <h3>{{ t('peers.devices.title') }}</h3>
-          <p>{{ t('peers.devices.subtitle') }}</p>
         </div>
         <UiBadge variant="outline">{{ devices.length }}</UiBadge>
       </div>
@@ -830,58 +829,63 @@ defineExpose({
               <UiButton
                 v-else
                 type="button"
-                variant="outline"
-                size="sm"
+                variant="ghost"
+                size="icon"
                 :disabled="deviceBusyId === device.device_id"
+                :title="t('peers.devices.disconnect')"
+                :aria-label="t('peers.devices.disconnect')"
                 @click="handleDisconnectDevice(device)"
               >
                 <Unplug :size="13" />
-                <span>{{ t('peers.devices.disconnect') }}</span>
               </UiButton>
 
               <UiButton
                 type="button"
-                variant="outline"
-                size="sm"
+                variant="ghost"
+                size="icon"
                 :disabled="deviceBusyId === device.device_id"
+                :title="t('peers.devices.probe')"
+                :aria-label="t('peers.devices.probe')"
                 @click="handleProbeExistingDevice(device)"
               >
                 <Radar :size="13" />
-                <span>{{ t('peers.devices.probe') }}</span>
               </UiButton>
 
               <UiButton
                 type="button"
-                variant="outline"
-                size="sm"
+                variant="ghost"
+                size="icon"
                 :disabled="deviceBusyId === device.device_id"
+                :title="t('peers.devices.mountWorkspaces')"
+                :aria-label="t('peers.devices.mountWorkspaces')"
                 data-testid="peer-open-mount-modal-btn"
                 @click="openMountModal(device)"
               >
                 <FolderSync :size="13" />
-                <span>{{ t('peers.devices.mountWorkspaces') }}</span>
               </UiButton>
 
               <UiButton
                 type="button"
                 variant="ghost"
-                size="sm"
+                size="icon"
                 :disabled="deviceBusyId === device.device_id"
+                :title="t('peers.devices.clearCache')"
+                :aria-label="t('peers.devices.clearCache')"
                 @click="handleClearCache(device)"
               >
                 <Eraser :size="13" />
-                <span>{{ t('peers.devices.clearCache') }}</span>
               </UiButton>
 
               <UiButton
                 type="button"
                 variant="ghost"
-                size="sm"
+                size="icon"
                 :disabled="deviceBusyId === device.device_id"
+                :title="t('peers.devices.unpair')"
+                :aria-label="t('peers.devices.unpair')"
                 @click="handleDeleteDevice(device)"
               >
                 <Trash2 :size="13" />
-                <span>{{ t('peers.devices.unpair') }}</span>
               </UiButton>
             </div>
           </div>
@@ -942,7 +946,6 @@ defineExpose({
         <ShieldCheck :size="16" aria-hidden="true" />
         <div class="peer-card-head-text">
           <h3>{{ t('peers.grants.title') }}</h3>
-          <p>{{ t('peers.grants.subtitle') }}</p>
         </div>
         <UiBadge variant="outline">{{ activeGrants.length }}</UiBadge>
       </div>
@@ -1028,7 +1031,6 @@ defineExpose({
             <div class="peer-setting-row">
               <div>
                 <strong>{{ t('peers.grants.syncAllSessions') }}</strong>
-                <p>{{ t('peers.grants.syncAllSessionsHint') }}</p>
               </div>
               <UiSwitch
                 :model-value="ensureGrantDraft(grant).sync_all_sessions"
@@ -1040,8 +1042,10 @@ defineExpose({
 
             <div class="peer-setting-row">
               <div>
-                <strong>{{ t('peers.grants.allowAgentDelegation') }}</strong>
-                <p>{{ t('peers.grants.allowAgentDelegationHint') }}</p>
+                <strong class="inline-flex items-center gap-1.5">
+                  {{ t('peers.grants.allowAgentDelegation') }}
+                  <InfoTip :text="t('peers.grants.allowAgentDelegationHint')" />
+                </strong>
               </div>
               <UiSwitch
                 :model-value="ensureGrantDraft(grant).allow_agent_delegation"
@@ -1053,8 +1057,10 @@ defineExpose({
 
             <div class="peer-setting-row">
               <div>
-                <strong>{{ t('peers.grants.allowProviderProxy') }}</strong>
-                <p>{{ t('peers.grants.allowProviderProxyHint') }}</p>
+                <strong class="inline-flex items-center gap-1.5">
+                  {{ t('peers.grants.allowProviderProxy') }}
+                  <InfoTip :text="t('peers.grants.allowProviderProxyHint')" />
+                </strong>
               </div>
               <UiSwitch
                 :model-value="ensureGrantDraft(grant).allow_provider_proxy"
@@ -1068,14 +1074,15 @@ defineExpose({
           <footer class="peer-grant-footer">
             <UiButton
               type="button"
-              variant="outline"
-              size="sm"
+              variant="ghost"
+              size="icon"
               :disabled="grantBusyId === grant.controller_device_id"
+              :title="t('peers.grants.revokeBtn')"
+              :aria-label="t('peers.grants.revokeBtn')"
               data-testid="peer-revoke-grant-btn"
               @click="handleRevokeGrant(grant)"
             >
               <Ban :size="13" />
-              <span>{{ t('peers.grants.revokeBtn') }}</span>
             </UiButton>
             <UiButton
               type="button"

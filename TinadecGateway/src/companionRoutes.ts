@@ -2,6 +2,7 @@ import type { AnyElysia } from 'elysia';
 import { proxyRaw, proxySse } from './coreClient.js';
 import { createSseResponse } from './streaming.js';
 import { externalJsonResponse } from './externalDtoOpenApi.js';
+import { registerDenvBridgeRoutes } from './denvBridgeRoutes.js';
 
 /**
  * Companion domain contract forwarding (spec: add-companion-mode, Task 4). Every route forwards
@@ -63,6 +64,14 @@ const companionRoutes: CompanionRoute[] = [
   { method: 'POST', path: '/api/v1/companions/:companionId/mandates/:mandateId/decision', summary: 'Approve or deny one standing authorization (If-Match revision)', response: 'CompanionMandate' },
   { method: 'GET', path: '/api/v1/companion-recruitments', summary: 'Recruit proposals raised by companions', response: 'CompanionRecruitmentList' },
   { method: 'POST', path: '/api/v1/companion-recruitments/:recruitmentId/decision', summary: 'Approve (creates the companion) or deny a recruit proposal (If-Match revision)', response: 'CompanionRecruitment' },
+  { method: 'GET', path: '/api/companions/conversations/:conversationId/recruitment-events', summary: 'List autonomous companion recruitment & pull-in events for a conversation', response: 'CompanionRecruitmentEventList' },
+  { method: 'POST', path: '/api/companions/recruitment-events/:eventId/approve', summary: 'Approve a pending autonomous recruitment or pull-in event', response: 'CompanionRecruitmentEvent' },
+  { method: 'POST', path: '/api/companions/recruitment-events/:eventId/reject', summary: 'Reject a pending autonomous recruitment or pull-in event', response: 'CompanionRecruitmentEvent' },
+  { method: 'POST', path: '/api/companions/recruitment-events/:eventId/undo', summary: 'Undo an applied or approved recruitment/pull-in event', response: 'CompanionRecruitmentEvent' },
+  { method: 'GET', path: '/api/v1/companion-conversations/:conversationId/recruitment-events', summary: 'List autonomous companion recruitment & pull-in events for a conversation (v1 alias)', response: 'CompanionRecruitmentEventList' },
+  { method: 'POST', path: '/api/v1/companion-recruitment-events/:eventId/approve', summary: 'Approve a pending autonomous recruitment or pull-in event (v1 alias)', response: 'CompanionRecruitmentEvent' },
+  { method: 'POST', path: '/api/v1/companion-recruitment-events/:eventId/reject', summary: 'Reject a pending autonomous recruitment or pull-in event (v1 alias)', response: 'CompanionRecruitmentEvent' },
+  { method: 'POST', path: '/api/v1/companion-recruitment-events/:eventId/undo', summary: 'Undo an applied or approved recruitment/pull-in event (v1 alias)', response: 'CompanionRecruitmentEvent' },
   { method: 'GET', path: '/api/v1/companions/:companionId/memories', summary: 'List or search private memories (q, limit)', response: 'CompanionMemoryList' },
   { method: 'POST', path: '/api/v1/companions/:companionId/memories', summary: 'Write a private memory', response: 'CompanionMemory' },
   { method: 'PATCH', path: '/api/v1/companions/:companionId/memories/:memoryId', summary: 'Edit a private memory (If-Match revision)', response: 'CompanionMemory' },
@@ -152,6 +161,7 @@ export function registerCompanionRoutes(app: AnyElysia, forwardHeaders: (request
           : { 204: { description: 'Deleted; Core returned no content.' } },
     } as never });
   }
+  registerDenvBridgeRoutes(app, forwardHeaders);
 }
 
 /** Bun's idle timeout is shorter than Core's heartbeat; the stream must opt out per request. */

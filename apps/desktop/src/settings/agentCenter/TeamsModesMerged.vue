@@ -19,6 +19,7 @@ import {
   X,
 } from '@lucide/vue'
 import { UiBadge, UiButton, UiInput, UiSelectField } from '@/components/ui'
+import InfoTip from '@/components/ui/InfoTip.vue'
 import ModeGraphCanvas from '@/components/modeEditor/ModeGraphCanvas.vue'
 import ModeInspectorDrawer, { type InspectorPanelMode } from '@/components/modeEditor/ModeInspectorDrawer.vue'
 import { dagreLayoutMode, findFreeDagreSlot, type ModeLane } from '@/components/modeEditor/modeDagreLayout'
@@ -1335,10 +1336,8 @@ defineExpose({
                 {{ t('settings.modeUnsaved') }}
               </UiBadge>
               <UiBadge v-if="isDefaultMode" variant="secondary">{{ t('settings.teamDefaultCurrent') }}</UiBadge>
+              <InfoTip v-if="selectedModeReadOnly" :text="isPackManaged ? t('settings.teamReadOnlyHint') : t('agentCenter.publishedReadOnlyHint')" />
             </div>
-            <p v-if="selectedModeReadOnly">
-              {{ isPackManaged ? t('settings.teamReadOnlyHint') : t('agentCenter.publishedReadOnlyHint') }}
-            </p>
           </div>
 
           <div
@@ -1410,39 +1409,43 @@ defineExpose({
             </template>
             <template v-if="activeView === 'topology'">
               <UiButton
-                size="sm"
+                size="icon"
                 variant="ghost"
                 :disabled="!store.canUndo.value"
                 :title="t('settings.undoGraph')"
+                :aria-label="t('settings.undoGraph')"
                 @click="store.undo"
               >
                 <Undo2 :size="14" />
               </UiButton>
               <UiButton
-                size="sm"
+                size="icon"
                 variant="ghost"
                 :disabled="!store.canRedo.value"
                 :title="t('settings.redoGraph')"
+                :aria-label="t('settings.redoGraph')"
                 @click="store.redo"
               >
                 <Redo2 :size="14" />
               </UiButton>
               <UiButton
-                size="sm"
-                variant="outline"
+                size="icon"
+                variant="ghost"
+                :title="t('agentCenter.versionHistory')"
+                :aria-label="t('agentCenter.versionHistory')"
                 @click="toggleVersionsPanel"
               >
                 <History :size="14" />
-                <span>{{ t('agentCenter.versionHistory') }}</span>
               </UiButton>
             </template>
             <UiButton
               v-if="!isPackManaged"
-              size="sm"
+              size="icon"
               variant="ghost"
               class="tm-delete-btn"
               :disabled="modeBusy || !effectiveCanAccessBackend"
               :title="t('settings.teamDelete')"
+              :aria-label="t('settings.teamDelete')"
               @click="handleDeleteMode"
             >
               <Trash2 :size="14" />
@@ -1455,7 +1458,6 @@ defineExpose({
           <div class="tm-welcome-head">
             <div>
               <h3>{{ t('settings.teamWelcomeTitle') }}</h3>
-              <p>{{ t('settings.teamWelcomeHint') }}</p>
             </div>
             <UiButton v-if="creatingNew && selectedModeId" variant="ghost" size="sm" @click="creatingNew = false">
               {{ t('common.cancel') }}
@@ -1496,8 +1498,6 @@ defineExpose({
             <div class="tm-complex-banner" role="status">
               <div class="tm-complex-banner-copy">
                 <strong>{{ t('settings.teamComplexPreviewTitle') }}</strong>
-                <p>{{ t('settings.teamComplexPreviewHint') }}</p>
-                <small class="quiet">{{ t('settings.teamComplexShape') }}</small>
               </div>
               <UiButton
                 size="sm"
@@ -1543,7 +1543,6 @@ defineExpose({
 
             <div class="team-field" data-testid="team-default-options">
               <span>{{ t('settings.modeDefaultOptions') }}</span>
-              <small class="team-hint">{{ t('settings.modeDefaultOptionsHint') }}</small>
               <div class="team-options-row" role="group" :aria-label="t('settings.modeDefaultOptions')">
                 <button
                   v-for="opt in DEFAULT_OPTION_ITEMS"
@@ -1597,7 +1596,6 @@ defineExpose({
 
             <div class="team-field" data-testid="team-default-options">
               <span>{{ t('settings.modeDefaultOptions') }}</span>
-              <small class="team-hint">{{ t('settings.modeDefaultOptionsHint') }}</small>
               <div class="team-options-row" role="group" :aria-label="t('settings.modeDefaultOptions')">
                 <button
                   v-for="opt in DEFAULT_OPTION_ITEMS"
@@ -1746,7 +1744,7 @@ defineExpose({
               <div class="ac-spawn-belt-head">
                 <strong>{{ t('settings.spawnMembersTitle') }}</strong>
                 <span>{{ spawnMembers.length }} / {{ MAX_SPAWN_MEMBERS }}</span>
-                <small :title="t('settings.spawnMembersHint')">{{ t('settings.spawnMembersHint') }}</small>
+                <InfoTip :text="t('settings.spawnMembersHint')" />
               </div>
               <div v-if="spawnMembers.length > 0" class="ac-spawn-belt-list">
                 <div v-for="member in spawnMembers" :key="member.agentRef" class="ac-spawn-member">
@@ -1884,6 +1882,7 @@ defineExpose({
 
 .tm-rail-row {
   display: flex;
+  flex-shrink: 0;
   align-items: flex-start;
   gap: 8px;
   padding: 8px 10px;

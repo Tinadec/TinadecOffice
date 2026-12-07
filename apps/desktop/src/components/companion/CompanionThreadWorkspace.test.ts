@@ -6,6 +6,7 @@ import { createI18n } from 'vue-i18n'
 import en from '@/locales/en'
 import zhCN from '@/locales/zh-CN'
 import { __resetNotificationsForTests } from '@/composables/useNotifications'
+import { ApiError } from '@/lib/apiError'
 import {
   companions,
   resetCompanionStore,
@@ -160,10 +161,13 @@ beforeEach(() => {
   resetCompanionStore()
   companions.value = [botAlice, botBob]
   vi.spyOn(companionApi, 'ensurePrivateConversation').mockResolvedValue(dmConversation)
-  vi.spyOn(companionApi, 'getConversation').mockResolvedValue(groupConversation)
+  vi.spyOn(companionApi, 'getConversation').mockImplementation(async (id) =>
+    id === 'conv-dm-1' ? dmConversation : groupConversation,
+  )
   vi.spyOn(companionApi, 'listMessages').mockResolvedValue(sampleMessages)
   vi.spyOn(companionApi, 'listMandates').mockResolvedValue([])
   vi.spyOn(companionApi, 'listRecruitments').mockResolvedValue([])
+  vi.spyOn(companionApi, 'listConversationRecruitmentEvents').mockResolvedValue([])
   vi.spyOn(companionApi, 'listWorkSessions').mockResolvedValue([])
 })
 
@@ -261,5 +265,84 @@ describe('CompanionThreadWorkspace avatars & composer integration', () => {
     expect(Object.keys(streamingTurns.value)).toHaveLength(0)
     expect(stageCues.value['bot-alice']?.speaking).toBe(false)
     expect(wrapper.emitted('stop')).toEqual([['conv-dm-1']])
+  })
+
+  it('renders autonomous recruitment cards (auto_notify + require_approval) wired to real undo/approve/reject endpoints and emits open-avatar on click', async () => {
+    const appliedEvent = {
+      id: 'rec-applied',
+      kind: 'recruit' as const,
+      status: 'applied' as const,
+      actor_companion_id: 'bot-alice',
+      actor_name: 'Alice',
+      target_companion_id: 'bot-bob',
+      target_name: 'Bob',
+      target_avatar: 'vector:cat:emerald',
+      role_summary: 'QA reviewer',
+      rationale: 'Verify regressions',
+      conversation_id: 'conv-dm-1',
+      topic_id: null,
+      message_id: null,
+      run_id: null,
+      draft_spec: null,
+      can_undo: true,
+      revision: 1,
+      created_at: '2026-01-01T09:01:00Z',
+      updated_at: '2026-01-01T09:01:00Z',
+      decided_at: null,
+    }
+    const pendingEvent = {
+      ...appliedEvent,
+      id: 'rec-pending',
+      status: 'pending_approval' as const,
+      target_companion_id: null,
+      target_name: 'SecOps',
+      can_undo: false,
+      revision: 2,
+      created_at: '2026-01-01T09:02:00Z',
+    }
+    const listSpy = vi.spyOn(companionApi, 'listConversationRecruitmentEvents').mockResolvedValue([appliedEvent, pendingEvent])
+    const undoSpy = vi.spyOn(companionApi, 'undoRecruitmentEvent').mockResolvedValue({
+      ...appliedEvent,
+      status: 'undone',
+      can_undo: false,
+      revision: 2,
+    })
+    const approveSpy = vi.spyOn(companionApi, 'approveRecruitmentEvent')
+      .mockRejectedValueOnce(new ApiError('Revision conflict', 409, { code: 'recruitment_event_revision_conflict' }))
+      .mockResolvedValueOnce({
+        ...pendingEvent,
+        status: 'approved',
+        target_companion_id: 'bot-secops',
+        can_undo: true,
+        revision: 3,
+      })
+
+    const wrapper = mountWorkspace({ companion: botAlice, conversationId: null })
+    await flushPromises()
+
+    const appliedCard = wrapper.get('[data-testid="companion-recruitment-card-rec-applied"]')
+    await appliedCard.get('[data-testid="recruitment-view-profile-btn"]').trigger('click')
+    expect(wrapper.emitted('open-profile')?.[0]).toEqual(['bot-bob'])
+
+    await appliedCard.get('[data-testid="recruitment-undo-btn"]').trigger('click')
+    await flushPromises()
+    expect(undoSpy).toHaveBeenCalledWith('rec-applied', { expected_revision: 1 })
+    expect(wrapper.get('[data-testid="companion-recruitment-card-rec-applied"]').attributes('data-status')).toBe('undone')
+
+    const pendingCard = wrapper.get('[data-testid="companion-recruitment-card-rec-pending"]')
+    // First approve hits 409 -> automatically refreshes conversation recruitment events
+    const callsBeforeConflict = listSpy.mock.calls.length
+    await pendingCard.get('[data-testid="recruitment-approve-btn"]').trigger('click')
+    await flushPromises()
+    expect(approveSpy).toHaveBeenCalledWith('rec-pending', 2)
+    expect(listSpy.mock.calls.length).toBeGreaterThan(callsBeforeConflict)
+
+    // Retry approve succeeds and updates card live
+    await wrapper.get('[data-testid="companion-recruitment-card-rec-pending"]').get('[data-testid="recruitment-approve-btn"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="companion-recruitment-card-rec-pending"]').attributes('data-status')).toBe('approved')
+
+    await wrapper.get('[data-testid="companion-message-bot-avatar-btn"]').trigger('click')
+    expect(wrapper.emitted('open-avatar')?.[0]?.[0]).toMatchObject({ companionId: 'bot-alice' })
   })
 })

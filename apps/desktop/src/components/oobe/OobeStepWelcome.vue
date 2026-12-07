@@ -40,16 +40,12 @@ const palettePresets = [
     key: MONOCHROME_ACCENT_KEY,
     titleKey: 'accentColors.monochrome',
     titleFallback: '黑白极简',
-    descKey: 'oobe.welcome.paletteMonochromeDesc',
-    descFallback: '纯粹无色相中性灰，克制利落',
     previewClass: 'swatch-preview--monochrome',
   },
   {
     key: WARM_ACCENT_KEY,
     titleKey: 'accentColors.warm',
     titleFallback: '暖墨纸白',
-    descKey: 'oobe.welcome.paletteWarmDesc',
-    descFallback: '温润纸感与暖墨调，柔和耐看',
     previewClass: 'swatch-preview--warm',
   },
 ] as const
@@ -129,7 +125,6 @@ function onChangeLocale(nextLocale: string): void {
     <header class="oobe-stage-head">
       <span class="oobe-eyebrow">01 / 03</span>
       <h1>{{ label('oobe.welcome.title', '设定你的工作台基调') }}</h1>
-      <p>{{ label('oobe.welcome.subtitle', '选择偏好的视觉气质、明暗模式与界面语言，所有设定实时生效，也可随时在设置中心调整。') }}</p>
     </header>
 
     <div
@@ -171,7 +166,6 @@ function onChangeLocale(nextLocale: string): void {
               <Check v-if="accentColor === preset.key" :size="11" />
             </span>
           </div>
-          <span class="oobe-palette-desc">{{ label(preset.descKey, preset.descFallback) }}</span>
         </div>
       </button>
     </div>
@@ -206,7 +200,6 @@ function onChangeLocale(nextLocale: string): void {
       <div class="oobe-hairline-row oobe-hairline-row--material" data-testid="oobe-material-row">
         <div class="oobe-material-head">
           <span class="oobe-row-label">{{ label('oobe.welcome.materialLabel', '界面材质') }}</span>
-          <span class="oobe-row-hint">{{ label('oobe.welcome.materialCustomHint', '设置中心支持自定义滑块精细调节') }}</span>
         </div>
         <div
           class="oobe-material-grid"

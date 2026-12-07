@@ -10,7 +10,6 @@ import {
   Layers3,
   Loader2,
   Search,
-  Sparkles,
   Wrench,
   XCircle,
 } from '@lucide/vue'
@@ -119,10 +118,12 @@ function toggleExpanded(): void {
         <button
           type="button"
           class="ld-trajectory-link ui-pressable"
+          :title="jumpTrajectoryLabel"
+          :aria-label="jumpTrajectoryLabel"
           data-testid="live-digest-jump-trajectory"
           @click="emit('open-trajectory', chapter)"
         >
-          <span>{{ jumpTrajectoryLabel }}</span>
+          <ArrowUpRight :size="12" aria-hidden="true" />
         </button>
       </div>
 
@@ -247,10 +248,6 @@ function toggleExpanded(): void {
                 <span>{{ t('liveDigest.actions.openTimeline') }}</span>
                 <ArrowUpRight :size="11" aria-hidden="true" />
               </button>
-              <span v-if="chapter.source === 'l1_narrator'" class="ld-ai-hint">
-                <Sparkles :size="11" aria-hidden="true" />
-                <span>{{ t('liveDigest.source.narratedBadge') }}</span>
-              </span>
             </div>
           </div>
         </div>

@@ -144,14 +144,14 @@ watch([() => props.open, () => props.cwd, () => props.filePath, activeTab], ([op
         <button
           v-if="cwd && filePath"
           type="button"
-          class="git-file-drawer__btn"
+          class="git-file-drawer__mini"
           :title="lbl('context.gitOpenInEditor', 'Open in Editor')"
+          :aria-label="lbl('context.gitOpenInEditor', 'Open in Editor')"
           @click="openInEditor({ path: filePath, cwd })"
         >
           <FileCode2 :size="12" aria-hidden="true" />
-          <span>{{ lbl('context.gitOpenInEditor', 'Open in Editor') }}</span>
         </button>
-        <button type="button" class="git-file-drawer__close" :aria-label="t('common.close')" data-testid="git-file-drawer-close" @click="emit('close')">
+        <button type="button" class="git-file-drawer__close" :title="t('common.close')" :aria-label="t('common.close')" data-testid="git-file-drawer-close" @click="emit('close')">
           <X :size="14" aria-hidden="true" />
         </button>
       </div>
@@ -164,11 +164,12 @@ watch([() => props.open, () => props.cwd, () => props.filePath, activeTab], ([op
         class="git-file-drawer__tab"
         :class="{ active: activeTab === 'history' }"
         :aria-selected="activeTab === 'history'"
+        :title="lbl('context.gitShowHistory', 'Show History')"
+        :aria-label="lbl('context.gitShowHistory', 'Show History')"
         data-testid="file-inspector-tab-history"
         @click="activeTab = 'history'"
       >
-        <History :size="12" aria-hidden="true" />
-        <span>{{ lbl('context.gitShowHistory', 'Show History') }}</span>
+        <History :size="13" aria-hidden="true" />
       </button>
       <button
         type="button"
@@ -176,11 +177,12 @@ watch([() => props.open, () => props.cwd, () => props.filePath, activeTab], ([op
         class="git-file-drawer__tab"
         :class="{ active: activeTab === 'blame' }"
         :aria-selected="activeTab === 'blame'"
+        :title="lbl('context.gitAnnotateBlame', 'Annotate Blame')"
+        :aria-label="lbl('context.gitAnnotateBlame', 'Annotate Blame')"
         data-testid="file-inspector-tab-blame"
         @click="activeTab = 'blame'"
       >
-        <UserCheck :size="12" aria-hidden="true" />
-        <span>{{ lbl('context.gitAnnotateBlame', 'Annotate Blame') }}</span>
+        <UserCheck :size="13" aria-hidden="true" />
       </button>
     </div>
 
@@ -210,6 +212,7 @@ watch([() => props.open, () => props.cwd, () => props.filePath, activeTab], ([op
                   type="button"
                   class="git-file-drawer__mini"
                   :title="lbl('context.gitViewAtRevision', 'View at Revision')"
+                  :aria-label="lbl('context.gitViewAtRevision', 'View at Revision')"
                   @click.stop="viewAtRevision(entry.commit.hash)"
                 >
                   <Eye :size="11" aria-hidden="true" />
@@ -391,6 +394,7 @@ watch([() => props.open, () => props.cwd, () => props.filePath, activeTab], ([op
   background: var(--surface-section);
   cursor: pointer;
   display: flex;
+  flex-shrink: 0;
   flex-direction: column;
   gap: 2px;
 }

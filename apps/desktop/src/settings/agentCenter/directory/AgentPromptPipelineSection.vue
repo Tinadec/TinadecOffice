@@ -42,7 +42,6 @@ const { t, locale } = useI18n()
     </div>
 
     <div class="agent-config-section-title secondary">{{ t('settings.agentSystemPrompt') }}</div>
-    <p class="agent-config-hint">{{ t('settings.agentSystemPromptOverrideHint') }}</p>
     <div class="settings-field">
       <textarea
         :value="editSystemPrompt"
@@ -58,7 +57,6 @@ const { t, locale } = useI18n()
       {{ t('settings.agentVersionHistory') }}
       <UiBadge variant="outline">{{ versionHistory.length }}</UiBadge>
     </div>
-    <p class="agent-config-hint">{{ t('settings.agentVersionHistoryHint') }}</p>
     <div v-if="versionsLoading" class="center-loading-state" aria-live="polite">
       <UiSkeleton v-for="index in 2" :key="index" class="center-loading-line agent-version-loading-line" />
     </div>

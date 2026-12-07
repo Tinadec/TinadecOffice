@@ -177,11 +177,9 @@ function toolSummaryText(agent: AgentViewDto): string {
     <div class="roster-stage-head">
       <div>
         <h3>{{ t('settings.roleRosterTitle') }}</h3>
-        <p class="quiet">{{ t('settings.roleRosterHint') }}</p>
       </div>
-      <UiButton variant="ghost" size="sm" :disabled="!canAccessBackend" @click="emit('launch-architect')">
+      <UiButton variant="ghost" size="icon" :disabled="!canAccessBackend" :title="t('settings.agentArchitectHintShort')" :aria-label="t('settings.agentArchitectHintShort')" @click="emit('launch-architect')">
         <Sparkles :size="14" />
-        <span>{{ t('settings.agentArchitectHintShort') }}</span>
       </UiButton>
     </div>
 

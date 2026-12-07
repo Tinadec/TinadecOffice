@@ -223,11 +223,9 @@ defineExpose({ load })
     <div class="defaults-head">
       <div>
         <h3>{{ t('settings.workspaceDefaults') }}</h3>
-        <p>{{ t('settings.workspaceDefaultsHint') }}</p>
       </div>
-      <UiButton variant="outline" size="sm" :disabled="loading || !canAccessBackend" @click="load">
+      <UiButton variant="ghost" size="icon" :disabled="loading || !canAccessBackend" :title="t('settings.refresh')" :aria-label="t('settings.refresh')" @click="load">
         <RefreshCw :size="14" />
-        <span>{{ t('settings.refresh') }}</span>
       </UiButton>
     </div>
 
@@ -289,12 +287,10 @@ defineExpose({ load })
           <strong>{{ t('settings.runtimeCeilings.title') }}</strong>
           <UiBadge v-if="runtimePolicy?.revision != null" variant="outline">{{ t('settings.runtimeCeilings.revision', { revision: runtimePolicy.revision }) }}</UiBadge>
         </div>
-        <UiButton size="xs" variant="outline" :disabled="!canAccessBackend" @click="emit('focus-toml', 'runtime')">
-          <FileCode2 :size="12" />
-          <span>{{ t('settings.runtimeCeilings.editDocument') }}</span>
+        <UiButton size="icon" variant="ghost" :disabled="!canAccessBackend" :title="t('settings.runtimeCeilings.editDocument')" :aria-label="t('settings.runtimeCeilings.editDocument')" @click="emit('focus-toml', 'runtime')">
+          <FileCode2 :size="13" />
         </UiButton>
       </div>
-      <p class="defaults-policy-hint">{{ t('settings.runtimeCeilings.hint') }}</p>
       <p v-if="runtimePolicyFailed || (runtimePolicyLoaded && runtimePolicyRows.length === 0)" class="defaults-policy-empty">
         {{ t('settings.runtimeCeilings.unavailable') }}
       </p>

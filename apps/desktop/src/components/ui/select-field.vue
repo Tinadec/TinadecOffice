@@ -62,7 +62,7 @@ const activeOptionId = computed(() => (open.value ? `${menuId}-option-${activeIn
 // style shape while the helper decides whether it may scroll.
 const menuStyle = computed(() => {
   const { overflowY, ...rest } = placement.value
-  return { ...rest, '--ui-select-overflow-y': overflowY ?? 'visible' }
+  return { ...rest, '--ui-select-overflow-y': overflowY ?? 'auto' }
 })
 
 function enabledIndexes(): number[] {
@@ -81,7 +81,7 @@ function placeMenu(): void {
   const el = trigger.value
   if (!el) return
   placement.value = computeDropdownPlacement(el.getBoundingClientRect(), window.innerWidth, window.innerHeight, {
-    estimatedHeight: Math.min(280, props.options.length * 32 + 12),
+    estimatedHeight: Math.min(340, props.options.length * 32 + 12),
     minWidth: Math.round(el.getBoundingClientRect().width),
   })
 }

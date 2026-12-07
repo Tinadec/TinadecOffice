@@ -21,6 +21,7 @@ public sealed class CompanionDbContext(DbContextOptions<CompanionDbContext> opti
     public DbSet<CompanionRunRecord> Runs => Set<CompanionRunRecord>();
     public DbSet<CompanionMandateRecord> Mandates => Set<CompanionMandateRecord>();
     public DbSet<CompanionRecruitmentRecord> Recruitments => Set<CompanionRecruitmentRecord>();
+    public DbSet<CompanionRecruitmentEventRecord> RecruitmentEvents => Set<CompanionRecruitmentEventRecord>();
     public DbSet<CompanionActivityRecord> Activities => Set<CompanionActivityRecord>();
     public DbSet<CompanionAvatarRecord> Avatars => Set<CompanionAvatarRecord>();
     public DbSet<CompanionScheduleRecord> Schedules => Set<CompanionScheduleRecord>();
@@ -41,6 +42,8 @@ public sealed class CompanionDbContext(DbContextOptions<CompanionDbContext> opti
             e.Property(x => x.ModelName).HasMaxLength(256);
             e.Property(x => x.Status).HasMaxLength(16).IsRequired();
             e.Property(x => x.Role).HasMaxLength(32).IsRequired();
+            e.Property(x => x.RecruitmentMode).HasMaxLength(32);
+            e.Property(x => x.ToolScopeJson).HasMaxLength(8192);
             e.Property(x => x.Revision).IsConcurrencyToken();
             e.HasIndex(x => new { x.TenantId, x.Status, x.CreatedAt });
         });
@@ -172,6 +175,27 @@ public sealed class CompanionDbContext(DbContextOptions<CompanionDbContext> opti
             e.HasIndex(x => new { x.TenantId, x.ProposerId, x.Status });
         });
 
+        model.Entity<CompanionRecruitmentEventRecord>(e =>
+        {
+            e.ToTable("companion_recruitment_events");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Kind).HasMaxLength(16).IsRequired();
+            e.Property(x => x.Status).HasMaxLength(32).IsRequired();
+            e.Property(x => x.ActorName).HasMaxLength(128).IsRequired();
+            e.Property(x => x.TargetName).HasMaxLength(128).IsRequired();
+            e.Property(x => x.TargetAvatar).HasMaxLength(64);
+            e.Property(x => x.RoleSummary).HasMaxLength(512);
+            e.Property(x => x.Rationale).HasMaxLength(2048);
+            e.Property(x => x.DraftSpecJson).HasMaxLength(65536);
+            e.Property(x => x.SourceChannel).HasMaxLength(32);
+            e.Property(x => x.ExternalThreadKey).HasMaxLength(256);
+            e.Property(x => x.Revision).HasDefaultValue(1).IsConcurrencyToken();
+            e.HasIndex(x => new { x.TenantId, x.ConversationId, x.CreatedAt });
+            e.HasIndex(x => new { x.TenantId, x.TopicId, x.CreatedAt });
+            e.HasIndex(x => new { x.TenantId, x.RunId });
+            e.HasIndex(x => new { x.TenantId, x.Status, x.CreatedAt });
+        });
+
         model.Entity<CompanionActivityRecord>(e =>
         {
             e.ToTable("companion_activities");
@@ -251,6 +275,9 @@ public sealed class CompanionAgentRecord
     public string Status { get; set; } = "active";
     // autonomous | session_partner
     public string Role { get; set; } = "autonomous";
+    // auto_notify | require_approval | disabled (nullable in schema so existing DBs default cleanly to auto_notify)
+    public string? RecruitmentMode { get; set; } = "auto_notify";
+    public string? ToolScopeJson { get; set; }
     public Guid? RecruitedByCompanionId { get; set; }
     public bool AutonomyEnabled { get; set; }
     public bool AutonomyPaused { get; set; }
@@ -453,6 +480,35 @@ public sealed class CompanionRecruitmentRecord
     public string Status { get; set; } = "proposed";
     public Guid? CreatedCompanionId { get; set; }
     public long Revision { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+    public DateTimeOffset? DecidedAt { get; set; }
+}
+
+public sealed class CompanionRecruitmentEventRecord
+{
+    public Guid Id { get; set; }
+    public Guid TenantId { get; set; }
+    // pull | recruit
+    public string Kind { get; set; } = "pull";
+    // applied | pending_approval | approved | rejected | undone
+    public string Status { get; set; } = "applied";
+    public Guid ActorCompanionId { get; set; }
+    public string ActorName { get; set; } = string.Empty;
+    public Guid? TargetCompanionId { get; set; }
+    public string TargetName { get; set; } = string.Empty;
+    public string? TargetAvatar { get; set; }
+    public string? RoleSummary { get; set; }
+    public string? Rationale { get; set; }
+    public Guid ConversationId { get; set; }
+    public Guid? TopicId { get; set; }
+    public Guid? MessageId { get; set; }
+    public Guid? RunId { get; set; }
+    public string? DraftSpecJson { get; set; }
+    public bool CreatedCompanion { get; set; }
+    public string? SourceChannel { get; set; }
+    public string? ExternalThreadKey { get; set; }
+    public int Revision { get; set; } = 1;
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
     public DateTimeOffset? DecidedAt { get; set; }

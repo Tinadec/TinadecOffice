@@ -477,6 +477,7 @@ function kindIcon(kind: TrajectoryNode['kind']) {
 
 .traj-row {
   display: flex;
+  flex-shrink: 0;
   align-items: flex-start;
   gap: 6px;
   padding: 6px 8px;
