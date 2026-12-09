@@ -75,7 +75,7 @@ public sealed class PeerDbContext : DbContext
         {
             entity.ToTable("peer_grants", t =>
             {
-                t.HasCheckConstraint("ck_peer_grants_transport", "transport IN ('lan', 'relay')");
+                t.HasCheckConstraint("ck_peer_grants_transport", "transport IN ('lan', 'relay', 'denv')");
             });
             entity.HasKey(x => x.GrantId);
             entity.Property(x => x.GrantId).HasMaxLength(128).IsRequired();
@@ -103,6 +103,7 @@ public sealed class PeerDbContext : DbContext
                 t.HasCheckConstraint(
                     "ck_peer_access_policies_workspace_ids",
                     "(workspace_mode = 'all' AND workspace_ids_json IS NULL) OR (workspace_mode = 'selected' AND workspace_ids_json IS NOT NULL)");
+                t.HasCheckConstraint("ck_peer_access_policies_companion_mode", "companion_mode IN ('all', 'selected', 'none')");
             });
             entity.HasKey(x => x.ControllerDeviceId);
             entity.Property(x => x.ControllerDeviceId).HasMaxLength(128).IsRequired();
@@ -113,6 +114,8 @@ public sealed class PeerDbContext : DbContext
             entity.Property(x => x.SyncAllSessions).HasDefaultValue(0).IsRequired();
             entity.Property(x => x.AllowAgentDelegation).HasDefaultValue(0).IsRequired();
             entity.Property(x => x.AllowProviderProxy).HasDefaultValue(0).IsRequired();
+            entity.Property(x => x.CompanionMode).HasMaxLength(32).HasDefaultValue("all").IsRequired();
+            entity.Property(x => x.CompanionIdsJson).HasMaxLength(65536).HasDefaultValue("[]").IsRequired();
             entity.Property(x => x.Revision).HasMaxLength(128).IsRequired();
             entity.Property(x => x.UpdatedAt).IsRequired();
         });

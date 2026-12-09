@@ -1,16 +1,15 @@
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import {
 	artifactLabelOverrides,
-	buildDenvExtraResourcesConfig,
+	assertNoClosedSourceDenvResources,
 	builderArgs,
 	compressionOverrides,
-	denvBundleOverrides,
-	hasDenvBundle,
 } from "./package.mjs";
 
 const TARGETS = ["win-x64", "linux-x64", "osx-arm64"];
@@ -216,72 +215,40 @@ test("compressionOverrides and OFFICE_BUILDER_COMPRESSION support store, normal,
 	}
 });
 
-test("denvBundleOverrides omits extraResources override when Denv bundle is absent and appends resources/denv -> denv when present", (t) => {
-	const dir = mkdtempSync(join(tmpdir(), "tinadec-package-denv-test-"));
-	t.after(() => rmSync(dir, { recursive: true, force: true }));
+test("pure open-source packaging config never includes resources/denv and rejects stray resources/denv directories", (t) => {
+	const realDesktopDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+	assert.doesNotThrow(() => assertNoClosedSourceDenvResources(realDesktopDir));
 
+	const pkg = JSON.parse(readFileSync(join(realDesktopDir, "package.json"), "utf8"));
+	const extraResources = pkg.build?.extraResources ?? [];
+	assert.equal(
+		extraResources.some(
+			(entry) =>
+				String(entry?.from || "").includes("resources/denv") || String(entry?.to || "") === "denv",
+		),
+		false,
+	);
+	const args = builderArgs("win-x64", [], { artifactLabel: "", packageVersion: "0.5.0", compression: "" });
+	assert.equal(args.includes("--config"), false);
+	assert.equal(args.some((arg) => arg.includes("denv")), false);
+
+	const dir = mkdtempSync(join(tmpdir(), "tinadec-package-purity-test-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
 	writeFileSync(
 		join(dir, "package.json"),
-		JSON.stringify(
-			{
-				name: "@tinadec/desktop",
-				version: "0.5.0",
-				build: {
-					appId: "com.tinadec.office",
-					extraResources: [{ from: "runtime", to: "runtime", filter: ["**/*"] }],
-				},
-			},
-			null,
-			2,
-		),
+		JSON.stringify({
+			name: "@tinadec/desktop",
+			version: "0.6.1",
+			build: { extraResources: [{ from: "runtime", to: "runtime", filter: ["**/*"] }] },
+		}),
 		"utf8",
 	);
+	assert.doesNotThrow(() => assertNoClosedSourceDenvResources(dir));
 
-	// Community build: no resources/denv/denv-bundle.manifest.json -> keep runtime-only extraResources.
-	assert.equal(hasDenvBundle(dir), false);
-	assert.deepEqual(denvBundleOverrides({ baseDir: dir }), []);
-	assert.deepEqual(
-		builderArgs("win-x64", [], {
-			artifactLabel: "",
-			packageVersion: "0.5.0",
-			compression: "",
-			baseDir: dir,
-		}),
-		["--win", "--x64", "--publish", "never"],
+	// Stray resources/denv directory must fail closed.
+	mkdirSync(join(dir, "resources", "denv"), { recursive: true });
+	assert.throws(
+		() => assertNoClosedSourceDenvResources(dir),
+		/Refusing to package TinadecOffice while closed-source directory exists/,
 	);
-
-	// Official bundled build: manifest present -> emits --config preserving runtime and appending resources/denv -> denv.
-	const manifestDir = join(dir, "resources", "denv");
-	mkdirSync(manifestDir, { recursive: true });
-	writeFileSync(join(manifestDir, "denv-bundle.manifest.json"), JSON.stringify({ schemaVersion: 1, version: "0.1.0" }), "utf8");
-
-	assert.equal(hasDenvBundle(dir), true);
-	const merged = buildDenvExtraResourcesConfig(dir);
-	assert.deepEqual(merged.extraResources, [
-		{ from: "runtime", to: "runtime", filter: ["**/*"] },
-		{ from: "resources/denv", to: "denv", filter: ["**/*"] },
-	]);
-
-	const configOut = join(dir, "generated-builder-config.json");
-	const args = builderArgs("linux-x64", [], {
-		artifactLabel: "",
-		packageVersion: "0.5.0",
-		compression: "store",
-		baseDir: dir,
-		denvConfigPath: configOut,
-	});
-	assert.deepEqual(args, [
-		"--linux",
-		"--x64",
-		"--publish",
-		"never",
-		"-c.compression=store",
-		"--config",
-		configOut,
-	]);
-	const written = JSON.parse(readFileSync(configOut, "utf8"));
-	assert.deepEqual(written.extraResources, [
-		{ from: "runtime", to: "runtime", filter: ["**/*"] },
-		{ from: "resources/denv", to: "denv", filter: ["**/*"] },
-	]);
 });

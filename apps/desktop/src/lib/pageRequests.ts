@@ -26,6 +26,7 @@ export type SettingsSectionKey =
   | 'interaction'
   | 'companionAvatar'
   | 'webAccess'
+  | 'peers'
   | 'apiDocs'
   | 'about'
 
@@ -45,6 +46,9 @@ export const pendingToolAgentId = ref<string | null>(null)
 export type CompanionSettingsTab = 'identity' | 'memory' | 'skills' | 'connections' | 'autonomy'
 export interface CompanionRequest { id: string; tab?: CompanionSettingsTab }
 export const pendingCompanionId = ref<CompanionRequest | null>(null)
+/** Which Companion Center main-stage surface a sidebar shortcut requested. */
+export type CompanionCenterStageRequest = 'denv-hub'
+export const pendingCompanionCenterStage = ref<CompanionCenterStageRequest | null>(null)
 
 export function requestConversation(sessionId: string, runId?: string): void {
   pendingConversationRun.value = runId ?? null
@@ -74,6 +78,10 @@ export function requestToolAgent(agentId: string): void { pendingToolAgentId.val
  */
 export function requestCompanion(companionId: string, tab?: CompanionSettingsTab): void {
   pendingCompanionId.value = tab ? { id: companionId, tab } : { id: companionId }
+}
+
+export function requestCompanionCenterStage(stage: CompanionCenterStageRequest): void {
+  pendingCompanionCenterStage.value = stage
 }
 
 /**

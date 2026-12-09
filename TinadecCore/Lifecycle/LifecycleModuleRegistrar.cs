@@ -50,10 +50,12 @@ public sealed class LifecycleModuleRegistrar : IModuleRegistrar
 /// In-memory lifecycle manager for skeleton state.
 /// Core owns run/task/agent/tool/approval state and audit events.
 /// </summary>
-internal sealed class LifecycleManager : ILifecycleManager, IRunStreamPublicationSource
+internal sealed class LifecycleManager : ILifecycleManager, IRunStreamPublicationSource, IRunTerminalPublicationSource
 {
     private readonly IServiceProvider _services;
     private readonly ConcurrentDictionary<string, RunState> _fallbackRuns = new();
+    private readonly object _fallbackTerminalGate = new();
+    private Action<Guid, RunStatus>[] _fallbackTerminalListeners = [];
 
     public LifecycleManager(IServiceProvider services) => _services = services;
 
@@ -62,6 +64,53 @@ internal sealed class LifecycleManager : ILifecycleManager, IRunStreamPublicatio
         ArgumentNullException.ThrowIfNull(listener);
         var storage = TryStorage();
         return storage is null ? NoopDisposable.Instance : storage.SubscribeRunStream(listener);
+    }
+
+    public IDisposable SubscribeRunTerminal(Action<Guid, RunStatus> listener)
+    {
+        ArgumentNullException.ThrowIfNull(listener);
+        var storage = TryStorage();
+        if (storage is not null) return storage.SubscribeRunTerminal(listener);
+        lock (_fallbackTerminalGate)
+        {
+            _fallbackTerminalListeners = [.. _fallbackTerminalListeners, listener];
+        }
+        return new FallbackTerminalSubscription(this, listener);
+    }
+
+    private void UnsubscribeFallbackTerminal(Action<Guid, RunStatus> listener)
+    {
+        lock (_fallbackTerminalGate)
+        {
+            var idx = Array.IndexOf(_fallbackTerminalListeners, listener);
+            if (idx < 0) return;
+            if (_fallbackTerminalListeners.Length == 1) { _fallbackTerminalListeners = []; return; }
+            var next = new Action<Guid, RunStatus>[_fallbackTerminalListeners.Length - 1];
+            Array.Copy(_fallbackTerminalListeners, 0, next, 0, idx);
+            Array.Copy(_fallbackTerminalListeners, idx + 1, next, idx, _fallbackTerminalListeners.Length - idx - 1);
+            _fallbackTerminalListeners = next;
+        }
+    }
+
+    private void NotifyFallbackTerminal(string runId, RunStatus status)
+    {
+        if (status is not (RunStatus.Completed or RunStatus.Failed or RunStatus.Cancelled)) return;
+        var parsed = Guid.TryParse(runId, out var guid) ? guid : Guid.Empty;
+        var listeners = Volatile.Read(ref _fallbackTerminalListeners);
+        foreach (var listener in listeners)
+        {
+            try { listener(parsed, status); } catch { }
+        }
+    }
+
+    private sealed class FallbackTerminalSubscription(LifecycleManager owner, Action<Guid, RunStatus> listener) : IDisposable
+    {
+        private int _disposed;
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) == 0)
+                owner.UnsubscribeFallbackTerminal(listener);
+        }
     }
 
     private sealed class NoopDisposable : IDisposable
@@ -291,7 +340,7 @@ internal sealed class LifecycleManager : ILifecycleManager, IRunStreamPublicatio
             return;
         }
         if (_fallbackRuns.TryGetValue(runId, out var state))
-            _fallbackRuns[runId] = state with { Status = RunStatus.Completed, CompletedAt = state.CompletedAt ?? DateTimeOffset.UtcNow };
+            { _fallbackRuns[runId] = state with { Status = RunStatus.Completed, CompletedAt = state.CompletedAt ?? DateTimeOffset.UtcNow }; NotifyFallbackTerminal(runId, RunStatus.Completed); }
     }
 
     public async Task<bool> TryClaimRunCompletionAsync(
@@ -338,7 +387,7 @@ internal sealed class LifecycleManager : ILifecycleManager, IRunStreamPublicatio
             return;
         }
         if (_fallbackRuns.TryGetValue(runId, out var state) && Enum.TryParse<RunStatus>(status, true, out var parsed))
-            _fallbackRuns[runId] = state with { Status = parsed, CompletedAt = parsed is RunStatus.Completed or RunStatus.Failed or RunStatus.Cancelled ? DateTimeOffset.UtcNow : null };
+            { _fallbackRuns[runId] = state with { Status = parsed, CompletedAt = parsed is RunStatus.Completed or RunStatus.Failed or RunStatus.Cancelled ? DateTimeOffset.UtcNow : null }; NotifyFallbackTerminal(runId, parsed); }
     }
 
     public async Task SetRunStatusUnderLeaseAsync(
@@ -375,6 +424,7 @@ internal sealed class LifecycleManager : ILifecycleManager, IRunStreamPublicatio
                     ? state.CompletedAt ?? DateTimeOffset.UtcNow
                     : state.CompletedAt
             };
+            NotifyFallbackTerminal(runId, parsed);
         }
     }
 
@@ -410,6 +460,7 @@ internal sealed class LifecycleManager : ILifecycleManager, IRunStreamPublicatio
                 TerminalErrorCategory = errorCategory,
                 CompletedAt = state.CompletedAt ?? DateTimeOffset.UtcNow
             };
+            NotifyFallbackTerminal(runId, RunStatus.Failed);
         }
     }
 

@@ -5,6 +5,9 @@
     <Description>Named participants, governed conversations, durable inboxes and intent handoffs.</Description>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="TinadecCore.Api.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\Abstractions\TinadecCore.Abstractions.csproj" />
     <ProjectReference Include="..\Persistence\TinadecCore.Persistence.csproj" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" />

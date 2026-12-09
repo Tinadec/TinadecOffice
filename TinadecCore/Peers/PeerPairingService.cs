@@ -309,6 +309,8 @@ public sealed class PeerPairingService : IPeerPairingService, IDisposable
                     CertificateFingerprint = certFingerprint,
                     ProtocolMajor = protocolMajor,
                     ProtocolMinor = protocolMinor,
+                    AccountIdentity = string.IsNullOrWhiteSpace(request.AccountIdentity) ? null : request.AccountIdentity.Trim(),
+                    OrganizationId = string.IsNullOrWhiteSpace(request.OrganizationId) ? null : request.OrganizationId.Trim(),
                     PairedAt = nowMs,
                     LastConnectedAt = lastState == "ready" ? nowMs : null,
                     ConnectionDesired = (request.ConnectionDesired ?? true) ? 1 : 0,
@@ -330,6 +332,10 @@ public sealed class PeerPairingService : IPeerPairingService, IDisposable
                 existing.CertificateFingerprint = certFingerprint;
                 existing.ProtocolMajor = protocolMajor;
                 existing.ProtocolMinor = protocolMinor;
+                if (request.AccountIdentity is not null)
+                    existing.AccountIdentity = string.IsNullOrWhiteSpace(request.AccountIdentity) ? null : request.AccountIdentity.Trim();
+                if (request.OrganizationId is not null)
+                    existing.OrganizationId = string.IsNullOrWhiteSpace(request.OrganizationId) ? null : request.OrganizationId.Trim();
                 existing.PairedAt = nowMs;
                 if (lastState == "ready")
                 {
@@ -828,6 +834,8 @@ public sealed class PeerPairingService : IPeerPairingService, IDisposable
             CertificateFingerprint = record.CertificateFingerprint,
             ProtocolMajor = record.ProtocolMajor,
             ProtocolMinor = record.ProtocolMinor,
+            AccountIdentity = record.AccountIdentity,
+            OrganizationId = record.OrganizationId,
             PairedAt = record.PairedAt,
             LastConnectedAt = record.LastConnectedAt,
             ConnectionDesired = record.ConnectionDesired != 0,
@@ -868,7 +876,14 @@ public sealed class PeerPairingService : IPeerPairingService, IDisposable
     private static string NormalizeTransport(string transport)
     {
         var normalized = transport.Trim().ToLowerInvariant();
-        if (!PeerConstants.Transports.Contains(normalized))
+        if (string.Equals(normalized, PeerConstants.TransportDenv, StringComparison.Ordinal))
+        {
+            throw new PeerException(
+                400,
+                PeerErrorCodes.UnsupportedTransport,
+                "Transport 'denv' is managed by DenvBridge and is not supported by Peer mTLS pairing.");
+        }
+        if (normalized is not (PeerConstants.TransportLan or PeerConstants.TransportRelay))
         {
             throw new ArgumentException("transport must be 'lan' or 'relay'.", nameof(transport));
         }

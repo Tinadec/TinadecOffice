@@ -2,11 +2,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import { createI18n } from 'vue-i18n'
 import en from '@/locales/en'
 import zhCN from '@/locales/zh-CN'
 import { __resetNotificationsForTests } from '@/composables/useNotifications'
+import { resetDenvBindingsStateForTests } from '@/composables/useDenvBindings'
 import { companionDenvBridgeApi, type OfficeDenvBindingDto } from '@/lib/companionDenvBridgeApi'
+import { pendingSettingsSection } from '@/lib/pageRequests'
 import type { CompanionSummary } from '@/lib/companionApi'
 import CompanionDenvBridgePanel from './CompanionDenvBridgePanel.vue'
 
@@ -84,25 +87,12 @@ const existingBinding: OfficeDenvBindingDto = {
 beforeEach(() => {
   vi.restoreAllMocks()
   __resetNotificationsForTests()
+  resetDenvBindingsStateForTests()
+  pendingSettingsSection.value = null
   vi.spyOn(companionDenvBridgeApi, 'listBindingsWithDiagnostics').mockResolvedValue({
     items: [existingBinding],
     storeCorrupt: false,
     storeError: null,
-  })
-  vi.spyOn(companionDenvBridgeApi, 'pair').mockResolvedValue({
-    ...existingBinding,
-    id: 'bind-2',
-    node_id: 'node-2',
-    space_name: 'Design Space',
-    server_url: 'http://127.0.0.1:8091',
-  })
-  vi.spyOn(companionDenvBridgeApi, 'reconnectBinding').mockResolvedValue({
-    ...existingBinding,
-    status: 'connected',
-  })
-  vi.spyOn(companionDenvBridgeApi, 'unbindBinding').mockResolvedValue({
-    ok: true,
-    binding_id: 'bind-1',
   })
   vi.spyOn(companionDenvBridgeApi, 'listCompanionSyncSettings').mockResolvedValue([
     {
@@ -125,39 +115,35 @@ beforeEach(() => {
 afterEach(() => {
   wrappers.splice(0).forEach((w) => w.unmount())
   __resetNotificationsForTests()
+  resetDenvBindingsStateForTests()
+  pendingSettingsSection.value = null
 })
 
-describe('CompanionDenvBridgePanel', () => {
-  it('pairs a Denv server with code + URL, reconnects, and toggles per-companion sync overview', async () => {
+describe('CompanionDenvBridgePanel (deduplicated lightweight companion sync view)', () => {
+  it('omits duplicate pairing/node-management forms, toggles per-companion sync, and links to Settings -> peers', async () => {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/companion-center', component: { template: '<div />' } },
+        { path: '/settings', component: { template: '<div />' } },
+      ],
+    })
+    await router.push('/companion-center')
+    await router.isReady()
+
     const wrapper = mount(CompanionDenvBridgePanel, {
       props: {
         companions: [botAlpha],
       },
-      global: { plugins: [makeI18n()] },
+      global: { plugins: [makeI18n(), router] },
     })
     wrappers.push(wrapper)
     await flushPromises()
 
+    // Duplicate pairing form is cleanly removed (lives exclusively in Settings -> peers)
+    expect(wrapper.find('[data-testid="denv-bridge-pair-form"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="denv-binding-row-bind-1"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="denv-binding-status-bind-1"]').text()).toContain('已连接')
-
-    // Pair a new Denv server
-    await wrapper.get('[data-testid="denv-pair-server-url"]').setValue('http://127.0.0.1:8091')
-    await wrapper.get('[data-testid="denv-pair-code"]').setValue('PAIR-998877')
-    await wrapper.get('[data-testid="denv-bridge-pair-form"]').trigger('submit')
-    await flushPromises()
-
-    expect(companionDenvBridgeApi.pair).toHaveBeenCalledWith({
-      server_url: 'http://127.0.0.1:8091',
-      code: 'PAIR-998877',
-      node_name: null,
-    })
-    expect(wrapper.find('[data-testid="denv-binding-row-bind-2"]').exists()).toBe(true)
-
-    // Manual reconnect
-    await wrapper.get('[data-testid="denv-binding-reconnect-bind-1"]').trigger('click')
-    await flushPromises()
-    expect(companionDenvBridgeApi.reconnectBinding).toHaveBeenCalledWith('bind-1')
 
     // Expand quick per-companion sync overview & toggle Alpha OFF
     await wrapper.get('[data-testid="denv-binding-sync-toggle-bind-1"]').trigger('click')
@@ -167,6 +153,12 @@ describe('CompanionDenvBridgePanel', () => {
     await wrapper.get('[data-testid="denv-overview-switch-bind-1-bot-alpha"]').trigger('click')
     await flushPromises()
     expect(companionDenvBridgeApi.setCompanionSyncEnabled).toHaveBeenCalledWith('bot-alpha', 'bind-1', false)
+
+    // Clicking "Manage Network" navigates cleanly to Settings -> peers
+    await wrapper.get('[data-testid="denv-bridge-manage-network-btn"]').trigger('click')
+    await flushPromises()
+    expect(pendingSettingsSection.value).toBe('peers')
+    expect(router.currentRoute.value.path).toBe('/settings')
   })
 
   it('renders credential_error and binding_store_corrupt diagnostics cleanly', async () => {

@@ -78,5 +78,3 @@ jobs:
       validate_stable_tag: false
       prebuilt_dist_artifact: ${{ needs.ci-app.outputs.dist_artifact_name }}
       compression: store
-    secrets:
-      DENV_BUNDLE_TOKEN: ${{ secrets.DENV_BUNDLE_TOKEN }}

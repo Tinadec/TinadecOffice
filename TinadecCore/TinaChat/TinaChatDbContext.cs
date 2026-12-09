@@ -38,6 +38,8 @@ public sealed class TinaChatDbContext(DbContextOptions<TinaChatDbContext> option
             e.Property(x => x.Presence).HasMaxLength(16);
             e.Property(x => x.VisibilityScope).HasMaxLength(16);
             e.Property(x => x.AgentSlug).HasMaxLength(128);
+            e.Property(x => x.ExternalParticipantRef).HasMaxLength(256);
+            e.HasIndex(x => new { x.TenantId, x.ExternalParticipantRef });
         });
         model.Entity<ChatConversation>(e =>
         {
@@ -46,10 +48,20 @@ public sealed class TinaChatDbContext(DbContextOptions<TinaChatDbContext> option
             e.HasIndex(x => new { x.OrganizationId, x.Kind });
             e.Property(x => x.ClientRequestId).HasMaxLength(128);
             e.Property(x => x.Revision).IsConcurrencyToken();
+            e.Property(x => x.ExternalChannelRef).HasMaxLength(256);
+            e.Property(x => x.ExternalConversationId).HasMaxLength(256);
+            e.Property(x => x.ExternalProvider).HasMaxLength(64);
+            e.Property(x => x.ExternalChannelKey).HasMaxLength(256);
+            e.Property(x => x.ExternalParentChannelKey).HasMaxLength(256);
+            e.HasIndex(x => new { x.TenantId, x.ExternalChannelRef, x.ExternalConversationId });
+            e.HasIndex(x => new { x.TenantId, x.ExternalProvider, x.ExternalChannelKey })
+                .IsUnique()
+                .HasFilter("external_provider IS NOT NULL AND external_channel_key IS NOT NULL");
         });
         model.Entity<ChatMember>(e =>
         {
             e.ToTable("tina_chat_members"); e.HasKey(x => new { x.ConversationId, x.ParticipantId });
+            e.HasIndex(x => new { x.ConversationId, x.Status, x.ParticipantId });
             e.HasOne<ChatConversation>().WithMany().HasForeignKey(x => x.ConversationId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<ChatParticipant>().WithMany().HasForeignKey(x => x.ParticipantId).OnDelete(DeleteBehavior.Restrict);
         });
@@ -58,7 +70,14 @@ public sealed class TinaChatDbContext(DbContextOptions<TinaChatDbContext> option
             e.ToTable("tina_chat_messages"); e.HasKey(x => x.Id);
             e.HasIndex(x => new { x.ConversationId, x.Sequence }).IsUnique();
             e.HasIndex(x => new { x.ConversationId, x.SenderId, x.ClientMessageId }).IsUnique();
+            e.HasIndex(x => new { x.ConversationId, x.ExternalMessageId });
+            e.HasIndex(x => new { x.TenantId, x.ExternalProvider, x.ExternalMessageId })
+                .IsUnique()
+                .HasFilter("external_provider IS NOT NULL AND external_message_id IS NOT NULL");
             e.Property(x => x.ClientMessageId).HasMaxLength(128);
+            e.Property(x => x.ExternalProvider).HasMaxLength(64);
+            e.Property(x => x.ExternalMessageId).HasMaxLength(256);
+            e.Property(x => x.ExternalChannelKey).HasMaxLength(256);
             e.HasOne<ChatConversation>().WithMany().HasForeignKey(x => x.ConversationId).OnDelete(DeleteBehavior.Restrict);
         });
         model.Entity<ChatAudience>(e =>
@@ -67,6 +86,8 @@ public sealed class TinaChatDbContext(DbContextOptions<TinaChatDbContext> option
             e.Property(x => x.Id).ValueGeneratedOnAdd();
             e.HasIndex(x => new { x.MessageId, x.ParticipantId }).IsUnique();
             e.HasIndex(x => new { x.ParticipantId, x.Id });
+            e.HasIndex(x => new { x.ParticipantId, x.CanReadOriginal, x.Id });
+            e.HasIndex(x => new { x.ParticipantId, x.CanReadOriginal, x.Id, x.MessageId });
             e.HasOne<ChatMessage>().WithMany().HasForeignKey(x => x.MessageId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<ChatParticipant>().WithMany().HasForeignKey(x => x.ParticipantId).OnDelete(DeleteBehavior.Restrict);
         });
@@ -79,6 +100,7 @@ public sealed class TinaChatDbContext(DbContextOptions<TinaChatDbContext> option
         {
             e.ToTable("tina_chat_intents"); e.HasKey(x => x.Id);
             e.HasIndex(x => new { x.ConversationId, x.AuthorId, x.ClientRequestId }).IsUnique();
+            e.HasIndex(x => new { x.TenantId, x.ConversationId, x.Revision }).IsDescending(false, false, true);
             e.Property(x => x.ClientRequestId).HasMaxLength(128);
             e.HasOne<ChatMessage>().WithMany().HasForeignKey(x => x.MessageId).OnDelete(DeleteBehavior.Restrict);
         });
@@ -87,6 +109,7 @@ public sealed class TinaChatDbContext(DbContextOptions<TinaChatDbContext> option
             e.ToTable("tina_chat_executions"); e.HasKey(x => x.Id);
             e.HasIndex(x => new { x.TenantId, x.IntentId, x.ParticipantId }).IsUnique();
             e.HasIndex(x => x.SessionId).IsUnique();
+            e.HasIndex(x => new { x.ResultMessageId, x.RunId, x.Id });
             e.Property(x => x.Revision).IsConcurrencyToken();
             e.Property(x => x.ResultRunStatus).HasMaxLength(32);
         });
@@ -101,8 +124,12 @@ public sealed class TinaChatDbContext(DbContextOptions<TinaChatDbContext> option
             e.Property(x => x.Id).ValueGeneratedOnAdd();
             e.HasIndex(x => new { x.Status, x.AvailableAt });
             e.HasIndex(x => new { x.Status, x.DueAtUnixMs });
+            e.HasIndex(x => new { x.Status, x.DueAtUnixMs, x.Id });
             e.HasIndex(x => new { x.Status, x.ClaimedAtUnixMs });
             e.HasIndex(x => new { x.ConversationId, x.ParticipantId, x.Status });
+            e.HasIndex(x => new { x.ConversationId, x.ParticipantId, x.Reason, x.Status });
+            e.HasIndex(x => new { x.ConversationId, x.ParticipantId, x.Reason, x.Status, x.UpdatedAtUnixMs })
+                .IsDescending(false, false, false, false, true);
             e.Property(x => x.LastError).HasMaxLength(512);
         });
         model.Entity<ChatSessionIdentity>(e =>
@@ -186,6 +213,8 @@ public sealed class ChatParticipant
     /// <summary>Fixed one-hour window of this member's woken turns: O(1) to check and exact enough to stop a wake loop.</summary>
     public DateTimeOffset? TurnWindowStartedAt { get; set; }
     public int TurnsInWindow { get; set; }
+    /// <summary>Optional external correlation handle (e.g. Denv participant/node reference) for future cross-channel fusion.</summary>
+    public string? ExternalParticipantRef { get; set; }
 }
 
 public sealed class ChatConversation
@@ -206,6 +235,16 @@ public sealed class ChatConversation
     public Guid? OrganizationId { get; set; }
     /// <summary>For a plan room: the dispatcher whose executors meet there.</summary>
     public Guid? PlanOwnerId { get; set; }
+    /// <summary>Optional external channel binding (e.g. Denv space/channel reference) for future cross-channel fusion.</summary>
+    public string? ExternalChannelRef { get; set; }
+    /// <summary>Optional external conversation/thread identifier correlated with this conversation.</summary>
+    public string? ExternalConversationId { get; set; }
+    /// <summary>Optional external provider identifier (e.g. "denv") paired with <see cref="ExternalChannelKey"/>.</summary>
+    public string? ExternalProvider { get; set; }
+    /// <summary>Optional external channel key uniquely identifying this conversation per (tenant, provider).</summary>
+    public string? ExternalChannelKey { get; set; }
+    /// <summary>Optional parent external channel key (e.g. space/team container).</summary>
+    public string? ExternalParentChannelKey { get; set; }
 }
 
 public sealed class ChatMember
@@ -236,6 +275,12 @@ public sealed class ChatMessage
     public Guid? ReplyToMessageId { get; set; }
     public string SourceMessageIdsJson { get; set; } = "[]";
     public DateTimeOffset CreatedAt { get; set; }
+    /// <summary>Optional external provider identifier (e.g. "denv") paired with <see cref="ExternalMessageId"/>.</summary>
+    public string? ExternalProvider { get; set; }
+    /// <summary>Optional external message identifier (e.g. Denv message id) for cross-channel correlation alongside <see cref="ClientMessageId"/> idempotency.</summary>
+    public string? ExternalMessageId { get; set; }
+    /// <summary>Optional external channel key where this message originated or was mirrored.</summary>
+    public string? ExternalChannelKey { get; set; }
 }
 
 /// <summary>Frozen audience and durable inbox. Original and derived visibility are separate grants.</summary>
@@ -336,6 +381,11 @@ public sealed class ChatWake
     public long DueAtUnixMs { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
+    /// <summary>
+    /// <see cref="UpdatedAt"/> as Unix milliseconds, enabling O(log N) server-side ordering/max
+    /// lookups for wake cooldowns and relay-depth checks on SQLite and PostgreSQL alike.
+    /// </summary>
+    public long UpdatedAtUnixMs { get; set; }
     public string? LastError { get; set; }
 }
 

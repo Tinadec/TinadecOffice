@@ -2,11 +2,17 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
+  AlertTriangle,
+  AppWindow,
   Ban,
   Copy,
   Eraser,
+  ExternalLink,
   FolderSync,
+  Globe,
   KeyRound,
+  Link2,
+  Loader2,
   MonitorSmartphone,
   Plus,
   Plug,
@@ -30,13 +36,19 @@ import {
 } from '@/components/ui'
 import InfoTip from '@/components/ui/InfoTip.vue'
 import { api as baseApi, type ProjectDto } from '@/api'
+import { companionApi, type CompanionSummary } from '@/lib/companionApi'
+import { parsePairingInput } from '@/lib/companionDenvBridgeApi'
+import { useDenvBindings } from '@/composables/useDenvBindings'
+import { openDenvExternalTarget } from '@/lib/denvExternalTarget'
 import { endpointScopedApi } from '@/lib/endpointScope'
 import {
   formatPeerFingerprint,
   usePeerDevices,
+  type PeerCompanionMode,
   type PeerDeviceDto,
   type PeerGrantDto,
   type PeerRole,
+  type PeerTransportKind,
   type PeerWorkspaceMode,
   type UpdatePeerGrantPolicyInput,
 } from '@/composables/usePeerDevices'
@@ -46,6 +58,7 @@ import PeerMountWorkspaceModal from '@/components/peers/PeerMountWorkspaceModal.
 import { useHostAccess } from '@/lib/hostAccess'
 import { useNotifications } from '@/composables/useNotifications'
 import { errorCodeMessage } from '@/lib/apiError'
+import { toErrorState } from '@/composables/useErrorState'
 import { homeController } from '@/controllers/HomeController'
 
 const PEERS_NOTIFY_KEY = 'peer-devices-settings'
@@ -78,10 +91,31 @@ const {
   switchEndpoint,
 } = usePeerDevices()
 
-// ---- Modals ----
+// ---- Modals & Unified Pairing Mode ----
 const pairingModalOpen = ref(false)
 const mountModalOpen = ref(false)
 const mountTargetDevice = ref<PeerDeviceDto | null>(null)
+const pairTab = ref<'lan' | 'denv'>('lan')
+
+// ---- Unified Denv Channel state (shared reactive store via useDenvBindings) ----
+const {
+  bindings: denvBindings,
+  storeCorrupt: denvStoreCorrupt,
+  storeError: denvStoreErrorDetail,
+  refreshBindings,
+  pairBinding,
+  reconnectBinding,
+  unbindBinding,
+} = useDenvBindings()
+const denvPairing = ref(false)
+const denvPairError = ref('')
+const denvPairForm = reactive({
+  serverUrl: '',
+  code: '',
+  nodeName: '',
+})
+const denvBusyIds = ref<Record<string, boolean>>({})
+const denvLaunchingKey = ref<Record<string, boolean>>({})
 
 // ---- Block 1: Inbound & Pairing Credentials state ----
 const displayNameDraft = ref('')
@@ -97,6 +131,7 @@ const deviceBusyId = ref<string | null>(null)
 
 // ---- Block 3: Worker Grants & Governance Policies ----
 const localProjects = ref<ProjectDto[]>([])
+const localCompanions = ref<CompanionSummary[]>([])
 const grantBusyId = ref<string | null>(null)
 
 interface GrantPolicyDraft {
@@ -106,6 +141,8 @@ interface GrantPolicyDraft {
   sync_all_sessions: boolean
   allow_agent_delegation: boolean
   allow_provider_proxy: boolean
+  companion_mode: PeerCompanionMode
+  companion_ids: string[]
 }
 
 const grantDrafts = reactive<Record<string, GrantPolicyDraft>>({})
@@ -132,6 +169,8 @@ function syncGrantDrafts(list: readonly PeerGrantDto[]) {
       sync_all_sessions: Boolean(policy?.sync_all_sessions),
       allow_agent_delegation: Boolean(policy?.allow_agent_delegation),
       allow_provider_proxy: Boolean(policy?.allow_provider_proxy),
+      companion_mode: policy?.companion_mode ?? 'all',
+      companion_ids: [...(policy?.companion_ids ?? [])],
     }
   }
 }
@@ -191,6 +230,136 @@ const workspaceModeOptions = computed(() => [
   { value: 'selected', label: t('peers.grants.workspaceModeSelected') },
 ])
 
+const companionModeOptions = computed(() => [
+  { value: 'all', label: t('peers.grants.companionModeAll') },
+  { value: 'selected', label: t('peers.grants.companionModeSelected') },
+  { value: 'none', label: t('peers.grants.companionModeNone') },
+])
+
+const lanRelayDevices = computed(() =>
+  devices.value.filter((device) => device.transport !== 'denv'),
+)
+
+interface UnifiedDenvChannelItem {
+  id: string
+  bindingId: string | null
+  projectedDeviceId: string | null
+  spaceId: string
+  spaceName: string
+  serverUrl: string
+  status: string
+  paused: boolean
+  syncedCount: number
+  totalCount: number
+  lastError: string | null
+  lastConnectedAt: number | null
+}
+
+const unifiedDenvChannels = computed<UnifiedDenvChannelItem[]>(() => {
+  const result: UnifiedDenvChannelItem[] = []
+  const seenKeys = new Set<string>()
+  const activeCompanionsCount = localCompanions.value.filter((c) => c.status !== 'archived').length
+
+  for (const binding of denvBindings.value) {
+    const projected = devices.value.find(
+      (d) =>
+        d.transport === 'denv'
+        && (d.device_id === binding.id
+          || d.remote_device_id === binding.node_id
+          || d.device_id === `denv:${binding.id}`
+          || (d.address === binding.server_url && (d.organization_id ?? '') === (binding.space_id ?? ''))),
+    )
+    const item: UnifiedDenvChannelItem = {
+      id: binding.id,
+      bindingId: binding.id,
+      projectedDeviceId: projected?.device_id ?? null,
+      spaceId: binding.space_id,
+      spaceName: binding.space_name || projected?.display_name || binding.server_url,
+      serverUrl: binding.server_url,
+      status: binding.status,
+      paused: Boolean(binding.paused),
+      syncedCount: binding.synced_companion_count,
+      totalCount: binding.total_companion_count || activeCompanionsCount,
+      lastError: binding.last_error ?? null,
+      lastConnectedAt: projected?.last_connected_at ?? null,
+    }
+    result.push(item)
+    seenKeys.add(binding.id)
+    if (binding.node_id) seenKeys.add(binding.node_id)
+    if (projected?.device_id) seenKeys.add(projected.device_id)
+    seenKeys.add(`${binding.server_url}::${binding.space_id}`)
+  }
+
+  // Also include any projected Denv peer devices returned directly by /api/v1/peers/devices
+  for (const device of devices.value) {
+    if (device.transport !== 'denv') continue
+    const keyByUrlSpace = `${device.address || device.account_identity || ''}::${device.organization_id || ''}`
+    if (
+      seenKeys.has(device.device_id)
+      || (device.remote_device_id && seenKeys.has(device.remote_device_id))
+      || seenKeys.has(keyByUrlSpace)
+    ) {
+      continue
+    }
+    const status = device.denv_status
+      || (device.last_state === 'ready'
+        ? 'connected'
+        : device.last_state === 'connecting' || device.last_state === 'handshaking'
+          ? 'connecting'
+          : device.last_state === 'unauthorized'
+            ? 'credential_error'
+            : device.last_state === 'error'
+              ? 'error'
+              : 'offline')
+    result.push({
+      id: device.denv_binding_id || device.device_id,
+      bindingId: device.denv_binding_id ?? null,
+      projectedDeviceId: device.device_id,
+      spaceId: device.organization_id ?? '',
+      spaceName: device.denv_space_name || device.display_name || device.organization_id || device.address,
+      serverUrl: device.account_identity || device.address,
+      status,
+      paused: Boolean(device.denv_paused),
+      syncedCount: typeof device.synced_companion_count === 'number' ? device.synced_companion_count : activeCompanionsCount,
+      totalCount: typeof device.total_companion_count === 'number' ? device.total_companion_count : activeCompanionsCount,
+      lastError: device.last_failure_code ?? null,
+      lastConnectedAt: device.last_connected_at,
+    })
+  }
+
+  return result
+})
+
+const totalConnectedEntities = computed(() => lanRelayDevices.value.length + unifiedDenvChannels.value.length)
+
+function transportLabel(transport: PeerTransportKind): string {
+  if (transport === 'denv') return t('peers.devices.transportDenv')
+  if (transport === 'relay') return t('peers.devices.transportRelay')
+  return t('peers.devices.transportLan')
+}
+
+function denvChannelStatusBadge(channel: UnifiedDenvChannelItem): { text: string; cls: string } {
+  if (channel.paused || channel.status === 'paused') {
+    return { text: t('companionCenter.denvBridge.statusPaused'), cls: 'is-paused' }
+  }
+  switch (channel.status) {
+    case 'connected':
+      return { text: t('companionCenter.denvBridge.statusConnected'), cls: 'is-connected' }
+    case 'connecting':
+      return { text: t('companionCenter.denvBridge.statusConnecting'), cls: 'is-reconnecting' }
+    case 'reconnecting':
+      return { text: t('companionCenter.denvBridge.statusReconnecting'), cls: 'is-reconnecting' }
+    case 'credential_error':
+      return { text: t('companionCenter.denvBridge.statusCredentialError'), cls: 'is-error' }
+    case 'binding_store_corrupt':
+      return { text: t('companionCenter.denvBridge.statusStoreCorrupt'), cls: 'is-error' }
+    case 'error':
+      return { text: t('companionCenter.denvBridge.statusError'), cls: 'is-error' }
+    default:
+      return { text: t('companionCenter.denvBridge.statusOffline'), cls: 'is-offline' }
+  }
+}
+
 function formatError(err: unknown, fallbackKey: string): string {
   const code = (err as { code?: string | null })?.code
   const mapped = errorCodeMessage(code, undefined, { t, te })
@@ -208,13 +377,25 @@ function formatTimestamp(ms: number | null | undefined): string {
   }
 }
 
+async function loadDenvBindings() {
+  try {
+    await refreshBindings()
+  } catch {
+    // Keep peers page functional even if Denv bridge endpoint is unavailable in older cores
+  }
+}
+
 async function loadEverything() {
   if (!canAccessBackend.value) return
   try {
     await Promise.all([
       refreshAll(),
+      loadDenvBindings(),
       localApi.listProjects().then((rows) => {
         localProjects.value = rows
+      }).catch(() => {}),
+      companionApi.listCompanions().then((rows) => {
+        localCompanions.value = rows.filter((c) => c.status !== 'archived')
       }).catch(() => {}),
     ])
     dismissByKey(PEERS_NOTIFY_KEY)
@@ -224,6 +405,113 @@ async function loadEverything() {
       title: t('peers.loadFailed'),
       action: { label: t('common.retry'), run: () => loadEverything() },
     })
+  }
+}
+
+function onDenvPairingCodeInput(event: Event) {
+  const value = (event.target as HTMLInputElement).value
+  const parsed = parsePairingInput(value)
+  if (parsed) {
+    if (parsed.server_url) denvPairForm.serverUrl = parsed.server_url
+    if (parsed.code) denvPairForm.code = parsed.code
+  } else {
+    denvPairForm.code = value
+  }
+}
+
+async function handlePairDenvChannel() {
+  const serverUrl = denvPairForm.serverUrl.trim()
+  const code = denvPairForm.code.trim()
+  if (!serverUrl || !code) {
+    denvPairError.value = t('companionCenter.denvBridge.pairRequired')
+    return
+  }
+  denvPairing.value = true
+  denvPairError.value = ''
+  try {
+    const created = await pairBinding({
+      server_url: serverUrl,
+      code,
+      node_name: denvPairForm.nodeName.trim() || null,
+    })
+    denvPairForm.code = ''
+    denvPairForm.nodeName = ''
+    notify.success({ title: t('companionCenter.denvBridge.pairSuccess'), message: created.space_name })
+    await loadEverything()
+  } catch (err) {
+    denvPairError.value = toErrorState(err, t('peers.saveFailed')).message
+  } finally {
+    denvPairing.value = false
+  }
+}
+
+async function handleReconnectDenvChannel(channel: UnifiedDenvChannelItem) {
+  if (denvBusyIds.value[channel.id]) return
+  denvBusyIds.value = { ...denvBusyIds.value, [channel.id]: true }
+  try {
+    if (channel.bindingId) {
+      await reconnectBinding(channel.bindingId)
+    } else if (channel.projectedDeviceId) {
+      await connectDevice(channel.projectedDeviceId)
+    }
+    await loadEverything()
+  } catch (err) {
+    notify.error(formatError(err, 'peers.saveFailed'), { title: channel.spaceName })
+  } finally {
+    denvBusyIds.value = { ...denvBusyIds.value, [channel.id]: false }
+  }
+}
+
+async function handleUnbindDenvChannel(channel: UnifiedDenvChannelItem) {
+  if (denvBusyIds.value[channel.id]) return
+  const ok = await confirm({
+    title: t('companionCenter.denvBridge.unbindConfirmTitle'),
+    message: t('companionCenter.denvBridge.unbindConfirmMessage'),
+    confirmLabel: t('companionCenter.denvBridge.unbind'),
+    cancelLabel: t('common.cancel'),
+    destructive: true,
+  })
+  if (!ok) return
+  denvBusyIds.value = { ...denvBusyIds.value, [channel.id]: true }
+  try {
+    if (channel.bindingId) {
+      await unbindBinding(channel.bindingId)
+    } else if (channel.projectedDeviceId) {
+      await deleteDevice(channel.projectedDeviceId)
+    }
+    await loadEverything()
+  } catch (err) {
+    notify.error(formatError(err, 'peers.saveFailed'), { title: channel.spaceName })
+  } finally {
+    denvBusyIds.value = { ...denvBusyIds.value, [channel.id]: false }
+  }
+}
+
+async function handleLaunchDenvChannel(channel: UnifiedDenvChannelItem, mode: 'client' | 'web') {
+  const key = `${channel.id}:${mode}`
+  if (denvLaunchingKey.value[key]) return
+  denvLaunchingKey.value = { ...denvLaunchingKey.value, [key]: true }
+  try {
+    const result = await openDenvExternalTarget({
+      mode,
+      serverUrl: channel.serverUrl,
+      spaceId: channel.spaceId || undefined,
+    })
+    if (result.ok && result.openedMode === 'web_fallback') {
+      notify.info({
+        title: t('companionCenter.denvBridge.openClient'),
+        message: t('companionCenter.denvBridge.openClientFallbackWeb'),
+      })
+    } else if (!result.ok) {
+      notify.info({
+        title: mode === 'client'
+          ? t('companionCenter.denvBridge.openClient')
+          : t('companionCenter.denvBridge.openWeb'),
+        message: t('companionCenter.denvBridge.openTargetFailed'),
+      })
+    }
+  } finally {
+    denvLaunchingKey.value = { ...denvLaunchingKey.value, [key]: false }
   }
 }
 
@@ -420,6 +708,8 @@ function ensureGrantDraft(grant: PeerGrantDto): GrantPolicyDraft {
       sync_all_sessions: Boolean(grant.policy?.sync_all_sessions),
       allow_agent_delegation: Boolean(grant.policy?.allow_agent_delegation),
       allow_provider_proxy: Boolean(grant.policy?.allow_provider_proxy),
+      companion_mode: grant.policy?.companion_mode ?? 'all',
+      companion_ids: [...(grant.policy?.companion_ids ?? [])],
     }
     grantDrafts[grant.controller_device_id] = draft
   }
@@ -435,6 +725,15 @@ function toggleGrantWorkspace(grant: PeerGrantDto, projectId: string, checked?: 
   draft.workspace_ids = [...set]
 }
 
+function toggleGrantCompanion(grant: PeerGrantDto, companionId: string, checked?: boolean) {
+  const draft = ensureGrantDraft(grant)
+  const set = new Set(draft.companion_ids)
+  const next = checked ?? !set.has(companionId)
+  if (next) set.add(companionId)
+  else set.delete(companionId)
+  draft.companion_ids = [...set]
+}
+
 async function handleSaveGrantPolicy(grant: PeerGrantDto) {
   if (grantBusyId.value) return
   const draft = ensureGrantDraft(grant)
@@ -445,6 +744,8 @@ async function handleSaveGrantPolicy(grant: PeerGrantDto) {
     sync_all_sessions: draft.sync_all_sessions,
     allow_agent_delegation: draft.allow_agent_delegation,
     allow_provider_proxy: draft.allow_provider_proxy,
+    companion_mode: draft.companion_mode,
+    companion_ids: draft.companion_mode === 'selected' ? draft.companion_ids : [],
   }
   grantBusyId.value = grant.controller_device_id
   try {
@@ -559,6 +860,116 @@ defineExpose({
         </UiButton>
       </div>
     </header>
+
+    <!-- =======================================================================
+         UNIFIED PAIRING PANEL: LAN/Relay Peer Devices + Denv Collaboration Channels
+         ======================================================================= -->
+    <section class="peer-surface-card" data-testid="peer-block-pair">
+      <div class="peer-card-head">
+        <Link2 :size="16" aria-hidden="true" />
+        <div class="peer-card-head-text">
+          <h3>{{ t('peers.pairPanel.title') }}</h3>
+        </div>
+        <div class="peer-pair-tabs" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            class="peer-pair-tab"
+            :class="{ active: pairTab === 'lan' }"
+            :aria-selected="pairTab === 'lan'"
+            data-testid="peer-pair-tab-lan"
+            @click="pairTab = 'lan'"
+          >
+            <MonitorSmartphone :size="13" aria-hidden="true" />
+            <span>{{ t('peers.pairPanel.tabLan') }}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            class="peer-pair-tab"
+            :class="{ active: pairTab === 'denv' }"
+            :aria-selected="pairTab === 'denv'"
+            data-testid="peer-pair-tab-denv"
+            @click="pairTab = 'denv'"
+          >
+            <Globe :size="13" aria-hidden="true" />
+            <span>{{ t('peers.pairPanel.tabDenv') }}</span>
+          </button>
+        </div>
+      </div>
+
+      <div v-if="pairTab === 'lan'" class="peer-pair-lan-row" data-testid="peer-pair-lan-panel">
+        <p class="peer-pair-hint">{{ t('peers.pairPanel.lanHint') }}</p>
+        <UiButton
+          type="button"
+          size="sm"
+          :disabled="!canAccessBackend"
+          data-testid="peer-pair-lan-open-btn"
+          @click="pairingModalOpen = true"
+        >
+          <Plus :size="14" aria-hidden="true" />
+          <span>{{ t('peers.pairNewDevice') }}</span>
+        </UiButton>
+      </div>
+
+      <form
+        v-else
+        class="peer-denv-pair-form"
+        data-testid="peer-denv-pair-form"
+        @submit.prevent="handlePairDenvChannel"
+      >
+        <div class="peer-form-grid">
+          <div class="peer-field">
+            <UiLabel for="peer-denv-server-url">{{ t('companionCenter.denvBridge.serverUrl') }}</UiLabel>
+            <UiInput
+              id="peer-denv-server-url"
+              v-model="denvPairForm.serverUrl"
+              :disabled="denvPairing || !canAccessBackend"
+              :placeholder="t('companionCenter.denvBridge.serverUrlPlaceholder')"
+              data-testid="peer-denv-server-url"
+            />
+          </div>
+          <div class="peer-field">
+            <UiLabel for="peer-denv-code">{{ t('companionCenter.denvBridge.pairingCode') }}</UiLabel>
+            <input
+              id="peer-denv-code"
+              :value="denvPairForm.code"
+              type="text"
+              class="peer-denv-text-input"
+              :disabled="denvPairing || !canAccessBackend"
+              :placeholder="t('companionCenter.denvBridge.pairingCodePlaceholder')"
+              data-testid="peer-denv-code"
+              @input="onDenvPairingCodeInput"
+            />
+          </div>
+        </div>
+        <div class="peer-field">
+          <UiLabel for="peer-denv-node-name">{{ t('companionCenter.denvBridge.nodeName') }}</UiLabel>
+          <UiInput
+            id="peer-denv-node-name"
+            v-model="denvPairForm.nodeName"
+            :disabled="denvPairing || !canAccessBackend"
+            :placeholder="t('companionCenter.denvBridge.nodeNamePlaceholder')"
+            data-testid="peer-denv-node-name"
+          />
+        </div>
+        <p v-if="denvPairError" class="peer-callout-danger" role="alert" data-testid="peer-denv-pair-error">
+          {{ denvPairError }}
+        </p>
+        <div class="peer-denv-pair-actions">
+          <UiButton
+            type="submit"
+            size="sm"
+            :disabled="denvPairing || !canAccessBackend"
+            data-testid="peer-denv-pair-submit"
+          >
+            <Loader2 v-if="denvPairing" :size="13" class="animate-spin" aria-hidden="true" />
+            <Link2 v-else :size="13" aria-hidden="true" />
+            <span>{{ denvPairing ? t('companionCenter.denvBridge.pairing') : t('companionCenter.denvBridge.pairSubmit') }}</span>
+          </UiButton>
+        </div>
+      </form>
+    </section>
 
     <!-- =======================================================================
          BLOCK 1: Local Inbound Listener & Pairing Credentials
@@ -788,7 +1199,7 @@ defineExpose({
     </section>
 
     <!-- =======================================================================
-         BLOCK 2: Paired Remote Devices (Controller View)
+         BLOCK 2: Paired Remote Devices & Bound Denv Collaboration Channels
          ======================================================================= -->
     <section class="peer-surface-card" data-testid="peer-block-devices">
       <div class="peer-card-head">
@@ -796,12 +1207,23 @@ defineExpose({
         <div class="peer-card-head-text">
           <h3>{{ t('peers.devices.title') }}</h3>
         </div>
-        <UiBadge variant="outline">{{ devices.length }}</UiBadge>
+        <UiBadge variant="outline">{{ totalConnectedEntities }}</UiBadge>
       </div>
 
-      <div v-if="devices.length > 0" class="peer-entity-list">
+      <div
+        v-if="denvStoreCorrupt"
+        role="alert"
+        class="peer-callout-danger"
+        data-testid="peer-denv-store-corrupt-alert"
+      >
+        <AlertTriangle :size="15" aria-hidden="true" />
+        <span>{{ denvStoreErrorDetail || t('companionCenter.denvBridge.storeCorruptAlert') }}</span>
+      </div>
+
+      <div v-if="totalConnectedEntities > 0" class="peer-entity-list">
+        <!-- LAN / Relay Peer Devices -->
         <article
-          v-for="device in devices"
+          v-for="device in lanRelayDevices"
           :key="device.device_id"
           class="peer-entity-card"
           :data-testid="`peer-device-card-${device.device_id}`"
@@ -811,7 +1233,7 @@ defineExpose({
               <strong>{{ device.display_name }}</strong>
               <PeerDeviceBadge :state="device.last_state" />
               <UiBadge variant="outline">
-                {{ device.transport === 'relay' ? t('peers.devices.transportRelay') : t('peers.devices.transportLan') }}
+                {{ transportLabel(device.transport) }}
               </UiBadge>
             </div>
 
@@ -933,6 +1355,100 @@ defineExpose({
             </div>
           </div>
         </article>
+
+        <!-- Bound Denv Collaboration Channels (transport = 'denv') -->
+        <article
+          v-for="channel in unifiedDenvChannels"
+          :key="`denv:${channel.id}`"
+          class="peer-entity-card peer-denv-channel-card"
+          :data-testid="`peer-denv-channel-card-${channel.id}`"
+        >
+          <div class="peer-entity-top">
+            <div class="peer-entity-identity">
+              <strong>{{ channel.spaceName }}</strong>
+              <span
+                class="peer-denv-status-pill"
+                :class="denvChannelStatusBadge(channel).cls"
+                :data-testid="`peer-denv-status-${channel.id}`"
+              >
+                {{ denvChannelStatusBadge(channel).text }}
+              </span>
+              <UiBadge variant="outline" :data-testid="`peer-denv-transport-badge-${channel.id}`">
+                {{ t('peers.devices.transportDenv') }}
+              </UiBadge>
+            </div>
+
+            <div class="peer-entity-actions">
+              <UiButton
+                type="button"
+                variant="outline"
+                size="sm"
+                :disabled="Boolean(denvBusyIds[channel.id])"
+                :title="t('companionCenter.denvBridge.reconnect')"
+                :data-testid="`peer-denv-reconnect-${channel.id}`"
+                @click="handleReconnectDenvChannel(channel)"
+              >
+                <RefreshCw :size="13" aria-hidden="true" />
+                <span>{{ t('companionCenter.denvBridge.reconnect') }}</span>
+              </UiButton>
+              <UiButton
+                type="button"
+                variant="ghost"
+                size="icon"
+                :disabled="Boolean(denvBusyIds[channel.id])"
+                :title="t('companionCenter.denvBridge.unbind')"
+                :aria-label="t('companionCenter.denvBridge.unbind')"
+                :data-testid="`peer-denv-unbind-${channel.id}`"
+                @click="handleUnbindDenvChannel(channel)"
+              >
+                <Trash2 :size="13" aria-hidden="true" />
+              </UiButton>
+            </div>
+          </div>
+
+          <div class="peer-entity-meta-row">
+            <span>{{ t('companionCenter.denvBridge.serverUrl') }}: <code>{{ channel.serverUrl }}</code></span>
+            <span :data-testid="`peer-denv-synced-count-${channel.id}`">
+              {{ t('companionCenter.denvBridge.syncedCount', { synced: channel.syncedCount, total: channel.totalCount }) }}
+            </span>
+          </div>
+
+          <p
+            v-if="channel.status === 'credential_error'"
+            class="peer-callout-danger"
+            role="alert"
+            :data-testid="`peer-denv-credential-error-${channel.id}`"
+          >
+            <ShieldAlert :size="14" aria-hidden="true" />
+            <span>{{ channel.lastError || t('companionCenter.denvBridge.credentialErrorHint') }}</span>
+          </p>
+          <p v-else-if="channel.lastError" class="peer-callout-danger" role="status">
+            <span>{{ channel.lastError }}</span>
+          </p>
+
+          <div class="peer-denv-launch-row" :data-testid="`peer-denv-launch-${channel.id}`">
+            <button
+              type="button"
+              class="peer-denv-launch-btn peer-denv-launch-btn--primary"
+              :disabled="Boolean(denvLaunchingKey[`${channel.id}:client`])"
+              :data-testid="`peer-denv-open-client-${channel.id}`"
+              @click="handleLaunchDenvChannel(channel, 'client')"
+            >
+              <AppWindow :size="13" aria-hidden="true" />
+              <span>{{ t('companionCenter.denvBridge.openClient') }}</span>
+            </button>
+            <button
+              type="button"
+              class="peer-denv-launch-btn"
+              :disabled="Boolean(denvLaunchingKey[`${channel.id}:web`])"
+              :data-testid="`peer-denv-open-web-${channel.id}`"
+              @click="handleLaunchDenvChannel(channel, 'web')"
+            >
+              <ExternalLink :size="13" aria-hidden="true" />
+              <span>{{ t('companionCenter.denvBridge.openWeb') }}</span>
+            </button>
+          </div>
+        </article>
       </div>
 
       <p v-else class="peer-empty-card">{{ t('peers.devices.empty') }}</p>
@@ -960,6 +1476,9 @@ defineExpose({
           <div class="peer-entity-top">
             <div class="peer-entity-identity">
               <strong>{{ grant.display_name }}</strong>
+              <UiBadge variant="outline">
+                {{ transportLabel(grant.transport) }}
+              </UiBadge>
               <UiBadge variant="secondary">
                 {{ t('peers.grants.revisionBadge', { revision: grant.policy?.revision ?? '1' }) }}
               </UiBadge>
@@ -1024,6 +1543,50 @@ defineExpose({
               </div>
             </div>
             <p v-else class="peer-empty-inline">{{ t('peers.grants.workspaceWhitelistEmpty') }}</p>
+          </div>
+
+          <!-- Unified Companion Sync Scope -->
+          <div class="peer-field">
+            <UiLabel>{{ t('peers.grants.companionModeLabel') }}</UiLabel>
+            <UiSelectField
+              :model-value="ensureGrantDraft(grant).companion_mode"
+              :options="companionModeOptions"
+              :aria-label="t('peers.grants.companionModeLabel')"
+              :disabled="grantBusyId === grant.controller_device_id"
+              :data-testid="`peer-grant-companion-mode-${grant.controller_device_id}`"
+              @update:model-value="ensureGrantDraft(grant).companion_mode = $event as PeerCompanionMode"
+            />
+          </div>
+
+          <div
+            v-if="ensureGrantDraft(grant).companion_mode === 'selected'"
+            class="peer-whitelist-box"
+            :data-testid="`peer-grant-companion-whitelist-${grant.controller_device_id}`"
+          >
+            <span class="peer-meta-label">
+              {{ t('peers.grants.companionWhitelistLabel', { count: ensureGrantDraft(grant).companion_ids.length }) }}
+            </span>
+            <div v-if="localCompanions.length > 0" class="peer-whitelist-grid">
+              <div
+                v-for="bot in localCompanions"
+                :key="bot.id"
+                class="peer-whitelist-item"
+                @click="toggleGrantCompanion(grant, bot.id)"
+              >
+                <UiCheckbox
+                  :model-value="ensureGrantDraft(grant).companion_ids.includes(bot.id)"
+                  :aria-label="bot.name"
+                  :disabled="grantBusyId === grant.controller_device_id"
+                  :data-testid="`peer-grant-companion-check-${grant.controller_device_id}-${bot.id}`"
+                  @update:model-value="toggleGrantCompanion(grant, bot.id, $event)"
+                />
+                <div class="peer-whitelist-text">
+                  <strong>{{ bot.name }}</strong>
+                  <code v-if="bot.tagline">{{ bot.tagline }}</code>
+                </div>
+              </div>
+            </div>
+            <p v-else class="peer-empty-inline">{{ t('peers.grants.companionWhitelistEmpty') }}</p>
           </div>
 
           <!-- Governance Policy Toggles -->
@@ -1113,3 +1676,169 @@ defineExpose({
     />
   </section>
 </template>
+
+<style scoped>
+.peer-pair-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px;
+  border-radius: 8px;
+  border: 1px solid var(--border-muted);
+  background: var(--surface-section);
+}
+
+.peer-pair-tab {
+  display: inline-flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.peer-pair-tab.active {
+  background: var(--surface-selected, var(--surface-raised));
+  color: var(--text-primary);
+}
+
+.peer-pair-tab :deep(svg) {
+  flex-shrink: 0;
+}
+
+.peer-pair-lan-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.peer-pair-hint {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.peer-denv-pair-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.peer-denv-text-input {
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  box-sizing: border-box;
+  border-radius: var(--radius-control, 6px);
+  border: 1px solid var(--border-muted);
+  background: var(--surface-input, var(--surface-section));
+  color: var(--text-primary);
+  font-size: 12.5px;
+}
+
+.peer-denv-text-input:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent-primary) 55%, transparent);
+  outline-offset: 1px;
+  border-color: var(--accent-primary);
+}
+
+.peer-denv-pair-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.peer-denv-status-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  border: 1px solid var(--border-muted);
+  background: var(--surface-section);
+  color: var(--text-secondary);
+}
+
+.peer-denv-status-pill.is-connected {
+  color: var(--accent-success, #22c55e);
+  border-color: color-mix(in srgb, var(--accent-success, #22c55e) 35%, transparent);
+}
+
+.peer-denv-status-pill.is-reconnecting {
+  color: var(--accent-warning, #f59e0b);
+  border-color: color-mix(in srgb, var(--accent-warning, #f59e0b) 35%, transparent);
+}
+
+.peer-denv-status-pill.is-error {
+  color: var(--accent-danger, #ef4444);
+  border-color: color-mix(in srgb, var(--accent-danger, #ef4444) 35%, transparent);
+}
+
+.peer-denv-launch-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--border-muted) 65%, transparent);
+}
+
+.peer-denv-launch-btn {
+  display: inline-flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid var(--border-default, var(--border-muted));
+  border-radius: var(--radius-control, 6px);
+  background: var(--surface-section);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease, opacity 120ms ease;
+}
+
+.peer-denv-launch-btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.peer-denv-launch-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.peer-denv-launch-btn :deep(svg) {
+  flex-shrink: 0;
+}
+
+.peer-denv-launch-btn--primary {
+  border-color: transparent;
+  background: var(--bg-primary-button, var(--accent-primary, #18181b));
+  color: var(--text-on-primary, #ffffff);
+}
+
+.peer-denv-launch-btn--primary:hover:not(:disabled) {
+  opacity: 0.92;
+  background: var(--bg-primary-button, var(--accent-primary, #18181b));
+}
+</style>

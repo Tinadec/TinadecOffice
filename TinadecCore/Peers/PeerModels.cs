@@ -10,10 +10,15 @@ public static class PeerConstants
     public const int DefaultPairingCodeTtlSeconds = 300;
     public const int MaxPairingCodeAttempts = 5;
 
+    public const string TransportLan = "lan";
+    public const string TransportRelay = "relay";
+    public const string TransportDenv = "denv";
+
     public static readonly IReadOnlySet<string> Transports = new HashSet<string>(StringComparer.Ordinal)
     {
-        "lan",
-        "relay"
+        TransportLan,
+        TransportRelay,
+        TransportDenv
     };
 
     public static readonly IReadOnlySet<string> ConnectionStates = new HashSet<string>(StringComparer.Ordinal)
@@ -39,6 +44,13 @@ public static class PeerConstants
     {
         "all",
         "selected"
+    };
+
+    public static readonly IReadOnlySet<string> CompanionModes = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "all",
+        "selected",
+        "none"
     };
 
     public static readonly IReadOnlySet<string> IngressStages = new HashSet<string>(StringComparer.Ordinal)
@@ -126,6 +138,8 @@ public sealed class PeerAccessPolicyRecord
     public int SyncAllSessions { get; set; }
     public int AllowAgentDelegation { get; set; }
     public int AllowProviderProxy { get; set; }
+    public string CompanionMode { get; set; } = "all";
+    public string CompanionIdsJson { get; set; } = "[]";
     public string Revision { get; set; } = string.Empty;
     public long UpdatedAt { get; set; }
 }

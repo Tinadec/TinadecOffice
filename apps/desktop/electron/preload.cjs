@@ -118,18 +118,8 @@ contextBridge.exposeInMainWorld('tinadec', {
     },
   },
 
-  // --- Standalone TinadecDenv Window API ---
-  denv: {
-    open: () => ipcRenderer.invoke('denv:open'),
-    status: () => ipcRenderer.invoke('denv:status'),
-    close: () => ipcRenderer.invoke('denv:close'),
-    onStatusChanged: (callback) => {
-      if (typeof callback !== 'function') return () => {};
-      const handler = (_event, status) => callback(status);
-      ipcRenderer.on('denv:status-changed', handler);
-      return () => ipcRenderer.removeListener('denv:status-changed', handler);
-    },
-  },
+  // --- External TinadecDenv Target Launcher (safe structured deep link / browser fallback) ---
+  openDenvTarget: (payload) => ipcRenderer.invoke('tinadec:open-denv-target', payload),
 
   // --- TinadecUIE layout persistence ---
   layout: {

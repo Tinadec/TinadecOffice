@@ -646,11 +646,11 @@ public sealed partial class TinaChatService
     private static async Task<bool> CanReadOrganizationMessageAsync(TinaChatDbContext db, ChatParticipant actor, ChatMessage message, CancellationToken ct)
     {
         if (message.Sensitivity != "confidential") return true;
-        return await db.Audiences.AnyAsync(x => x.MessageId == message.Id && x.ParticipantId == actor.Id && x.CanReadOriginal, ct);
+        return await db.Audiences.AsNoTracking().AnyAsync(x => x.MessageId == message.Id && x.ParticipantId == actor.Id && x.CanReadOriginal, ct);
     }
 
     private static async Task<bool> IsActiveMemberAsync(TinaChatDbContext db, Guid conversationId, Guid participantId, CancellationToken ct) =>
-        await db.Members.AnyAsync(x => x.ConversationId == conversationId && x.ParticipantId == participantId && x.Status == "active", ct);
+        await db.Members.AsNoTracking().AnyAsync(x => x.ConversationId == conversationId && x.ParticipantId == participantId && x.Status == "active", ct);
 
     private static async Task RequirePostableAsync(TinaChatDbContext db, ChatConversation conversation, ChatParticipant actor, CancellationToken ct)
     {
@@ -696,7 +696,7 @@ public sealed partial class TinaChatService
         var term = address.Trim().TrimStart('@');
         if (term.Length == 0) throw Invalid("address must name a member; addresses are listed by org_directory.");
         var lowered = term.ToLowerInvariant();
-        var candidates = await db.Participants.Where(x => x.OrganizationId == org.Id && x.Status == "active"
+        var candidates = await db.Participants.AsNoTracking().Where(x => x.OrganizationId == org.Id && x.Status == "active"
             && (x.DisplayName.ToLower() == lowered || x.Handle == lowered)).Take(20).ToListAsync(ct);
         if (candidates.Count == 0)
             throw new TinaChatException(404, "tina_chat_not_found", $"Nobody in this organization is called '{term}'. Look up addresses with org_directory.");

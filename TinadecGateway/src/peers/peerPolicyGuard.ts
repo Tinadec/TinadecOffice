@@ -14,6 +14,7 @@ import { ensureRequestId, PRINCIPAL_VALUE } from '../headers.js';
 import type { PeerRole } from './peerProtocol.js';
 
 export type PeerWorkspaceMode = 'all' | 'selected';
+export type PeerCompanionMode = 'all' | 'selected' | 'none';
 
 export interface PeerAccessPolicy {
   controller_device_id: string;
@@ -25,6 +26,9 @@ export interface PeerAccessPolicy {
   sync_all_sessions?: boolean | number;
   allow_agent_delegation?: boolean | number;
   allow_provider_proxy?: boolean | number;
+  companion_mode?: PeerCompanionMode;
+  companion_ids?: string[] | null;
+  companion_ids_json?: string | null;
   revision: string;
 }
 
@@ -87,6 +91,46 @@ export function parseAllowedWorkspaceIds(policy: PeerAccessPolicy): Set<string> 
     }
   }
   return out;
+}
+
+export function normalizePeerCompanionMode(raw: unknown): PeerCompanionMode {
+  const normalized = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  if (normalized === 'selected' || normalized === 'none') return normalized;
+  return 'all';
+}
+
+export function parseAllowedCompanionIds(policy: PeerAccessPolicy): Set<string> {
+  const out = new Set<string>();
+  if (Array.isArray(policy.companion_ids)) {
+    for (const id of policy.companion_ids) {
+      const trimmed = String(id ?? '').trim();
+      if (trimmed) out.add(trimmed);
+    }
+  }
+  if (typeof policy.companion_ids_json === 'string' && policy.companion_ids_json.trim().length > 0) {
+    try {
+      const parsed = JSON.parse(policy.companion_ids_json) as unknown;
+      if (Array.isArray(parsed)) {
+        for (const id of parsed) {
+          const trimmed = String(id ?? '').trim();
+          if (trimmed) out.add(trimmed);
+        }
+      }
+    } catch {
+      // Ignore malformed JSON; fail closed with whatever valid IDs were parsed.
+    }
+  }
+  return out;
+}
+
+export function normalizePeerAccessPolicy(policy: PeerAccessPolicy): PeerAccessPolicy {
+  const companionMode = normalizePeerCompanionMode(policy.companion_mode);
+  const companionIds = companionMode === 'selected' ? [...parseAllowedCompanionIds(policy)] : [];
+  return {
+    ...policy,
+    companion_mode: companionMode,
+    companion_ids: companionIds,
+  };
 }
 
 function deny(message: string): PolicyDecision {

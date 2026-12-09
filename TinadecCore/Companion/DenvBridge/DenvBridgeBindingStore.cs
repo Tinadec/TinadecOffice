@@ -327,6 +327,7 @@ public sealed class DenvBridgeBindingStore
         SpaceId = src.SpaceId,
         SpaceName = src.SpaceName,
         NodeName = src.NodeName,
+        LocalDeviceId = src.LocalDeviceId,
         HostLabel = src.HostLabel,
         GatewayUrl = src.GatewayUrl,
         Paused = src.Paused,

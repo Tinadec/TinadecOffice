@@ -254,39 +254,30 @@ declare global {
     onStateChanged: (callback: (state: CompanionState) => void) => () => void;
   }
 
-  type DenvSource = 'dev' | 'bundle' | null;
+  interface DenvExternalTargetRequest {
+    mode: 'client' | 'web';
+    serverUrl: string;
+    spaceId?: string;
+    channelId?: string;
+  }
 
-  type DenvReason =
-    | 'bundle_not_installed'
-    | 'manifest_invalid'
-    | 'checksum_mismatch'
-    | 'load_failed'
-    | 'unauthorized';
+  type DenvExternalTargetOpenedMode = 'client' | 'web' | 'web_fallback';
 
-  interface DenvStatus {
-    open: boolean;
-    focused: boolean;
-    source: DenvSource;
-    version: string | null;
-    url: string | null;
-    bundleAvailable: boolean;
-    reason?: DenvReason | string;
+  type DenvExternalTargetReason =
+    | 'unauthorized'
+    | 'invalid_payload'
+    | 'invalid_mode'
+    | 'invalid_server_url'
+    | 'invalid_identifier'
+    | 'open_failed';
+
+  interface DenvExternalTargetResult {
+    ok: boolean;
+    openedMode: DenvExternalTargetOpenedMode | null;
+    targetUrl: string | null;
+    fallbackReason?: string;
+    reason?: DenvExternalTargetReason | string;
     message?: string;
-  }
-
-  interface DenvOpenResult extends DenvStatus {
-    ok: boolean;
-  }
-
-  interface DenvCloseResult extends DenvStatus {
-    ok: boolean;
-  }
-
-  interface DenvApi {
-    open: () => Promise<DenvOpenResult>;
-    status: () => Promise<DenvStatus>;
-    close: () => Promise<DenvCloseResult>;
-    onStatusChanged: (callback: (status: DenvStatus) => void) => () => void;
   }
 
   interface DiscoveredService {
@@ -324,8 +315,8 @@ declare global {
       saveCompanionCapsuleReveal: (reveal: number) => Promise<{ companion_capsule_reveal: number }>;
       /** The companion window's own geometry gestures; other windows are rejected by the main process. */
       companion: CompanionApi;
-      /** Standalone TinadecDenv Electron window bridge (dev URL or installed bundle). */
-      denv?: DenvApi;
+      /** Dedicated safe external Denv target launcher (structured tinadec-denv:// client or validated HTTP(S) web URL). */
+      openDenvTarget?: (payload: DenvExternalTargetRequest) => Promise<DenvExternalTargetResult>;
       /** Listen for main-window surface navigation requests originating from satellite windows (e.g. companion). */
       onNavigateSurface?: (callback: (payload: { target?: string; companionId?: string; sessionId?: string; runId?: string }) => void) => () => void;
       saveGatewayUrl: (gatewayUrl: string) => Promise<{ gateway_url: string; source: 'user'; managed: false }>;

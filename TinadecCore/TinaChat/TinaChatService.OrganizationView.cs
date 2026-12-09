@@ -22,7 +22,7 @@ public sealed partial class TinaChatService : ISessionOrganizationView
         return await SqliteTransientRetry.ReadAsync(async token =>
         {
             await using var db = await factory.CreateDbContextAsync(token);
-            var org = await OwnedOrganizationAsync(db, scope, sessionId, token);
+            var org = await OwnedOrganizationReadOnlyAsync(db, scope, sessionId, token);
             if (org is null) return null;
             var members = await db.Participants.AsNoTracking().Where(x => x.OrganizationId == org.Id && x.OrgRole != OrganizationRoles.Host)
                 .OrderBy(x => x.Presence == Online ? 0 : 1).ThenBy(x => x.OrgRole).ThenBy(x => x.DisplayName)
@@ -51,7 +51,7 @@ public sealed partial class TinaChatService : ISessionOrganizationView
         return await SqliteTransientRetry.ReadAsync(async token =>
         {
             await using var db = await factory.CreateDbContextAsync(token);
-            var org = await OwnedOrganizationAsync(db, scope, sessionId, token) ?? throw Missing();
+            var org = await OwnedOrganizationReadOnlyAsync(db, scope, sessionId, token) ?? throw Missing();
             var human = await db.Participants.AsNoTracking().SingleAsync(x => x.Id == org.HumanParticipantId, token);
             var room = await db.Conversations.AsNoTracking().SingleOrDefaultAsync(x => x.Id == roomId && x.OrganizationId == org.Id, token) ?? throw Missing();
             var rows = await db.Messages.AsNoTracking().Where(x => x.ConversationId == room.Id && x.Sequence > afterSequence)
@@ -93,7 +93,7 @@ public sealed partial class TinaChatService : ISessionOrganizationView
             return row.Id;
         }, ct);
         await using var read = await factory.CreateDbContextAsync(ct);
-        var organization = await OwnedOrganizationAsync(read, scope, sessionId, ct) ?? throw Missing();
+        var organization = await OwnedOrganizationReadOnlyAsync(read, scope, sessionId, ct) ?? throw Missing();
         var message = await read.Messages.AsNoTracking().SingleAsync(x => x.Id == messageId, ct);
         return (await ViewMessagesAsync(read, organization, [message], ct))[0];
     }
@@ -106,7 +106,7 @@ public sealed partial class TinaChatService : ISessionOrganizationView
         return await SqliteTransientRetry.ReadAsync(async token =>
         {
             await using var db = await factory.CreateDbContextAsync(token);
-            var org = await OwnedOrganizationAsync(db, scope, sessionId, token);
+            var org = await OwnedOrganizationReadOnlyAsync(db, scope, sessionId, token);
             if (org is null) return new OrganizationReportPage([], false);
             var query = db.Reports.AsNoTracking().Where(x => x.OrganizationId == org.Id);
             if (status is not null) query = query.Where(x => x.Status == status);
@@ -159,6 +159,12 @@ public sealed partial class TinaChatService : ISessionOrganizationView
         }
         return new OrganizationMemberDto(member.Id, member.Handle, member.DisplayName, member.OrgRole ?? "",
             member.Presence ?? Offline, member.AgentSlug, member.ParentParticipantId, member.CurrentRunId, member.VisibilityScope);
+    }
+
+    private static async Task<ChatOrganization?> OwnedOrganizationReadOnlyAsync(TinaChatDbContext db, TenantContext scope, Guid sessionId, CancellationToken ct)
+    {
+        var org = await db.Organizations.AsNoTracking().SingleOrDefaultAsync(x => x.TenantId == scope.TenantId && x.SessionId == sessionId, ct);
+        return org is not null && org.WorkspaceId == scope.WorkspaceId && org.OwnerPrincipalId == scope.PrincipalId ? org : null;
     }
 
     /// <summary>The organization of a session the caller owns; null otherwise, without saying whether it exists.</summary>

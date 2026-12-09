@@ -25,6 +25,7 @@ public static class PeerErrorCodes
     public const string DeviceOffline = "device_offline";
     public const string SubmissionUncertain = "submission_uncertain";
     public const string DelegationHopLimitExceeded = "delegation_hop_limit_exceeded";
+    public const string UnsupportedTransport = "unsupported_transport";
 }
 
 /// <summary>
@@ -71,11 +72,40 @@ public interface IPeerPairingService
 public interface IPeerPolicyService
 {
     Task<IReadOnlyList<PeerGrantWithPolicyDto>> ListGrantsAsync(CancellationToken cancellationToken = default);
+    Task<PeerAccessPolicyDto?> GetPolicyAsync(string controllerDeviceId, CancellationToken cancellationToken = default);
+    Task<PeerGrantWithPolicyDto> UpsertGrantAsync(PeerUpsertGrantRequestDto request, CancellationToken cancellationToken = default);
     Task<PeerGrantWithPolicyDto> UpdateGrantPolicyAsync(string controllerDeviceId, PeerUpdateAccessPolicyRequestDto request, CancellationToken cancellationToken = default);
     Task<bool> RevokeGrantAsync(string controllerDeviceId, CancellationToken cancellationToken = default);
     Task<PeerPolicySnapshotDto> GetPolicySnapshotAsync(CancellationToken cancellationToken = default);
     IAsyncEnumerable<PeerPolicyEventDto> SubscribePolicyEventsAsync(CancellationToken cancellationToken = default);
     void PublishPolicyEvent(PeerPolicyEventDto evt);
+}
+
+public sealed class PeerUpsertGrantRequestDto
+{
+    [JsonPropertyName("controller_device_id")]
+    public string ControllerDeviceId { get; init; } = string.Empty;
+
+    [JsonPropertyName("display_name")]
+    public string DisplayName { get; init; } = string.Empty;
+
+    [JsonPropertyName("transport")]
+    public string Transport { get; init; } = "lan";
+
+    [JsonPropertyName("certificate_fingerprint")]
+    public string CertificateFingerprint { get; init; } = string.Empty;
+
+    [JsonPropertyName("account_identity")]
+    public string? AccountIdentity { get; init; }
+
+    [JsonPropertyName("organization_id")]
+    public string? OrganizationId { get; init; }
+
+    [JsonPropertyName("default_role")]
+    public string? DefaultRole { get; init; }
+
+    [JsonPropertyName("default_companion_mode")]
+    public string? DefaultCompanionMode { get; init; }
 }
 
 public sealed record PeerLocalIdentitySnapshot(
@@ -205,6 +235,12 @@ public sealed class PeerAccessPolicyDto
     [JsonPropertyName("allow_provider_proxy")]
     public bool AllowProviderProxy { get; init; }
 
+    [JsonPropertyName("companion_mode")]
+    public string CompanionMode { get; init; } = "all";
+
+    [JsonPropertyName("companion_ids")]
+    public IReadOnlyList<string> CompanionIds { get; init; } = [];
+
     [JsonPropertyName("revision")]
     public string Revision { get; init; } = string.Empty;
 
@@ -234,6 +270,12 @@ public sealed class PeerUpdateAccessPolicyRequestDto
 
     [JsonPropertyName("allow_provider_proxy")]
     public bool? AllowProviderProxy { get; init; }
+
+    [JsonPropertyName("companion_mode")]
+    public string? CompanionMode { get; init; }
+
+    [JsonPropertyName("companion_ids")]
+    public IReadOnlyList<string>? CompanionIds { get; init; }
 }
 
 public sealed class PeerGrantWithPolicyDto
@@ -252,6 +294,14 @@ public sealed class PeerGrantWithPolicyDto
 
     [JsonPropertyName("certificate_fingerprint")]
     public string CertificateFingerprint { get; init; } = string.Empty;
+
+    [JsonPropertyName("account_identity")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AccountIdentity { get; init; }
+
+    [JsonPropertyName("organization_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OrganizationId { get; init; }
 
     [JsonPropertyName("granted_at")]
     public long GrantedAt { get; init; }
@@ -354,6 +404,14 @@ public sealed class PeerDeviceDto
     [JsonPropertyName("protocol_minor")]
     public int ProtocolMinor { get; init; }
 
+    [JsonPropertyName("account_identity")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AccountIdentity { get; init; }
+
+    [JsonPropertyName("organization_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OrganizationId { get; init; }
+
     [JsonPropertyName("paired_at")]
     public long PairedAt { get; init; }
 
@@ -377,6 +435,38 @@ public sealed class PeerDeviceDto
     [JsonPropertyName("access_revision")]
     [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? AccessRevision { get; init; }
+
+    [JsonPropertyName("denv_binding_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DenvBindingId { get; init; }
+
+    [JsonPropertyName("local_device_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LocalDeviceId { get; init; }
+
+    [JsonPropertyName("denv_node_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DenvNodeId { get; init; }
+
+    [JsonPropertyName("denv_space_name")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DenvSpaceName { get; init; }
+
+    [JsonPropertyName("denv_status")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DenvStatus { get; init; }
+
+    [JsonPropertyName("denv_paused")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? DenvPaused { get; init; }
+
+    [JsonPropertyName("synced_companion_count")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? SyncedCompanionCount { get; init; }
+
+    [JsonPropertyName("total_companion_count")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? TotalCompanionCount { get; init; }
 }
 
 public sealed class PeerPairDeviceRequestDto
@@ -395,6 +485,30 @@ public sealed class PeerPairDeviceRequestDto
 
     [JsonPropertyName("address")]
     public string? Address { get; init; }
+
+    [JsonPropertyName("server_url")]
+    public string? ServerUrl { get; init; }
+
+    [JsonPropertyName("code")]
+    public string? Code { get; init; }
+
+    [JsonPropertyName("pairing_code")]
+    public string? PairingCode { get; init; }
+
+    [JsonPropertyName("node_name")]
+    public string? NodeName { get; init; }
+
+    [JsonPropertyName("host_label")]
+    public string? HostLabel { get; init; }
+
+    [JsonPropertyName("gateway_url")]
+    public string? GatewayUrl { get; init; }
+
+    [JsonPropertyName("account_identity")]
+    public string? AccountIdentity { get; init; }
+
+    [JsonPropertyName("organization_id")]
+    public string? OrganizationId { get; init; }
 
     [JsonPropertyName("certificate_fingerprint")]
     public string? CertificateFingerprint { get; init; }
@@ -1794,4 +1908,24 @@ public interface IPeerDelegationCoordinator
         Guid? sessionId,
         Guid? runId,
         string? sessionOrigin = null);
+}
+
+public interface IPeerInboundDelegationAuthorizer
+{
+    Task<(PeerLocalIdentitySnapshot LocalIdentity, PeerAccessPolicyDto Policy)> AuthorizeInboundDelegationAsync(
+        string? controllerDeviceId,
+        string? targetProjectId,
+        int? hopDepth = null,
+        IReadOnlyList<string>? hopChain = null,
+        bool requireProviderProxy = false,
+        CancellationToken cancellationToken = default);
+}
+
+public interface IDenvWorkspaceDelegationExecutor
+{
+    Task<PeerInboundDelegateResponseDto> ExecuteDelegationAsync(
+        string controllerDeviceId,
+        string controllerDisplayName,
+        PeerInboundDelegateRequestDto request,
+        CancellationToken cancellationToken = default);
 }

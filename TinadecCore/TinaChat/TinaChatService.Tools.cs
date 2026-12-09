@@ -187,7 +187,7 @@ public sealed partial class TinaChatService : ITinaChatToolGateway
         var requested = List(call.Arguments, "audience_handles");
         var audience = await ResolveAudienceAsync(db, scope, actor, conversationId, requested, ct)
             ?? await InterpretableAudienceAsync(db, scope, actor, conversationId, sources, ct);
-        var conversation = await db.Conversations.SingleOrDefaultAsync(x => x.Id == conversationId && x.TenantId == scope.TenantId, ct) ?? throw Missing();
+        var conversation = await db.Conversations.AsNoTracking().SingleOrDefaultAsync(x => x.Id == conversationId && x.TenantId == scope.TenantId, ct) ?? throw Missing();
         var content = new TinaChatIntentContent(
             Text(call.Arguments, "goal", max: 8192),
             List(call.Arguments, "user_statements"), List(call.Arguments, "constraints"), List(call.Arguments, "assumptions"),
@@ -209,7 +209,7 @@ public sealed partial class TinaChatService : ITinaChatToolGateway
         await using var db = await factory.CreateDbContextAsync(ct);
         var actor = await ActorAsync(db, scope, call, ct);
         var conversationId = Identifier(call.Arguments, "conversation_id");
-        var conversation = await db.Conversations.SingleOrDefaultAsync(x => x.Id == conversationId && x.TenantId == scope.TenantId, ct) ?? throw Missing();
+        var conversation = await db.Conversations.AsNoTracking().SingleOrDefaultAsync(x => x.Id == conversationId && x.TenantId == scope.TenantId, ct) ?? throw Missing();
         var intents = await ListIntentsAsync(conversationId, actor.Id, ct);
         return new
         {
@@ -249,7 +249,7 @@ public sealed partial class TinaChatService : ITinaChatToolGateway
         if (decision is not ("accepted" or "rejected")) throw Invalid("decision must be 'accepted' or 'rejected'.");
         var result = await DecideIntentAsync(conversationId, intentId,
             new TinaChatIntentDecisionRequest(actor.Id, decision, Long(call.Arguments, "expected_revision")), ct);
-        var conversation = await db.Conversations.SingleAsync(x => x.Id == conversationId, ct);
+        var conversation = await db.Conversations.AsNoTracking().SingleAsync(x => x.Id == conversationId, ct);
         return new
         {
             status = result.Status,
@@ -271,19 +271,43 @@ public sealed partial class TinaChatService : ITinaChatToolGateway
         Guid conversationId, string[] handles, CancellationToken ct)
     {
         if (handles.Length == 0) return null;
-        var ids = new List<Guid>();
-        foreach (var raw in handles)
+        var normalized = handles
+            .Select(raw => raw.Trim().TrimStart('@').ToLowerInvariant())
+            .Where(h => h.Length > 0)
+            .Distinct()
+            .ToArray();
+        if (normalized.Length == 0) return null;
+        var participantsByHandle = await db.Participants.AsNoTracking()
+            .Where(x => x.TenantId == scope.TenantId && normalized.Contains(x.Handle))
+            .ToListAsync(ct);
+        var byHandle = new Dictionary<string, ChatParticipant>(StringComparer.Ordinal);
+        foreach (var p in participantsByHandle)
         {
-            var handle = raw.Trim().TrimStart('@').ToLowerInvariant();
-            if (handle.Length == 0) continue;
-            var participant = await db.Participants.SingleOrDefaultAsync(x => x.TenantId == scope.TenantId && x.Handle == handle, ct)
-                ?? throw new TinaChatException(404, "tina_chat_not_found", $"No participant '@{handle}' exists in this tenant. Find real handles with tina_chat_search_people.");
-            var member = await db.Members.SingleOrDefaultAsync(x => x.ConversationId == conversationId && x.ParticipantId == participant.Id && x.Status == "active", ct);
-            if (member is null) throw Forbidden($"'@{handle}' is not an active member of this conversation, so it cannot be addressed here.");
-            if (participant.Status != "active") throw Forbidden($"'@{handle}' is archived and cannot receive messages.");
+            if (byHandle.ContainsKey(p.Handle))
+                throw new InvalidOperationException($"Sequence contains more than one element for handle '{p.Handle}'.");
+            byHandle[p.Handle] = p;
+        }
+        var matchedParticipants = new List<ChatParticipant>(normalized.Length);
+        foreach (var handle in normalized)
+        {
+            if (!byHandle.TryGetValue(handle, out var participant))
+                throw new TinaChatException(404, "tina_chat_not_found", $"No participant '@{handle}' exists in this tenant. Find real handles with tina_chat_search_people.");
+            matchedParticipants.Add(participant);
+        }
+        var participantIds = matchedParticipants.Select(p => p.Id).ToArray();
+        var activeMemberIds = (await db.Members.AsNoTracking()
+            .Where(x => x.ConversationId == conversationId && participantIds.Contains(x.ParticipantId) && x.Status == "active")
+            .Select(x => x.ParticipantId)
+            .ToArrayAsync(ct)).ToHashSet();
+        var ids = new List<Guid>(matchedParticipants.Count + 1);
+        foreach (var participant in matchedParticipants)
+        {
+            if (!activeMemberIds.Contains(participant.Id))
+                throw Forbidden($"'@{participant.Handle}' is not an active member of this conversation, so it cannot be addressed here.");
+            if (participant.Status != "active")
+                throw Forbidden($"'@{participant.Handle}' is archived and cannot receive messages.");
             ids.Add(participant.Id);
         }
-        if (ids.Count == 0) return null;
         return ids.Append(actor.Id).Distinct().ToArray();
     }
 
@@ -291,7 +315,7 @@ public sealed partial class TinaChatService : ITinaChatToolGateway
     private async Task<Guid[]> InterpretableAudienceAsync(TinaChatDbContext db, TenantContext scope, ChatParticipant actor,
         Guid conversationId, Guid[] sources, CancellationToken ct)
     {
-        var conversation = await db.Conversations.SingleOrDefaultAsync(x => x.Id == conversationId && x.TenantId == scope.TenantId, ct) ?? throw Missing();
+        var conversation = await db.Conversations.AsNoTracking().SingleOrDefaultAsync(x => x.Id == conversationId && x.TenantId == scope.TenantId, ct) ?? throw Missing();
         var messages = await SourcesAsync(db, conversation, actor, sources, ct);
         return (await RecipientsAsync(db, scope, conversation, actor, null, messages, derived: true, ct)).Select(x => x.Id).ToArray();
     }
@@ -300,17 +324,17 @@ public sealed partial class TinaChatService : ITinaChatToolGateway
     private static async Task<ChatParticipant> ActorAsync(TinaChatDbContext db, TenantContext scope, TinaChatToolCall call, CancellationToken ct)
     {
         var participantId = (await BindingAsync(db, call.SessionId, ct))?.ParticipantId
-            ?? await db.Executions.Where(x => x.SessionId == call.SessionId).Select(x => (Guid?)x.ParticipantId).FirstOrDefaultAsync(ct);
+            ?? await db.Executions.AsNoTracking().Where(x => x.SessionId == call.SessionId).Select(x => (Guid?)x.ParticipantId).FirstOrDefaultAsync(ct);
         if (participantId is null)
             throw Invalid("This session has no chat identity yet. Call tina_chat_bind with a handle you own before reading or speaking in a conversation.");
-        var participant = await ParticipantAsync(db, scope.TenantId, participantId.Value, ct);
+        var participant = await ParticipantReadOnlyAsync(db, scope.TenantId, participantId.Value, ct);
         if (participant.Status != "active") throw Forbidden("The bound participant is archived and cannot speak.");
         if (participant.OwnerPrincipalId != scope.PrincipalId) throw Forbidden("The bound participant is no longer controlled by this run's principal.");
         return participant;
     }
 
     private static async Task<ChatSessionIdentity?> BindingAsync(TinaChatDbContext db, Guid sessionId, CancellationToken ct) =>
-        await db.SessionIdentities.SingleOrDefaultAsync(x => x.SessionId == sessionId, ct);
+        await db.SessionIdentities.AsNoTracking().SingleOrDefaultAsync(x => x.SessionId == sessionId, ct);
 
     private static string ToolKey(TinaChatToolCall call) => "tool:" + (call.ToolCallId == 0 ? Guid.NewGuid().ToString("N") : call.ToolCallId.ToString());
     private static Guid[] Identifiers(JsonElement? args, string field) => List(args, field).Select(Parse).ToArray();

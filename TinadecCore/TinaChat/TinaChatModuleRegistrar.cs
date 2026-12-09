@@ -15,6 +15,7 @@ public sealed class TinaChatModuleRegistrar : IModuleRegistrar
         builder.Services.AddDbContextFactory<TinaChatDbContext>((sp, options) => options.UseTinadecDatabase(sp));
         builder.Services.AddSingleton<IStorageMigrationParticipant, DbContextMigrationParticipant<TinaChatDbContext>>();
         builder.Services.AddOptions<TinaChatWakeOptions>().BindConfiguration(TinaChatWakeOptions.SectionName);
+        builder.Services.AddSingleton<ITinaChatWakeSignal, TinaChatWakeSignal>();
         builder.Services.AddSingleton<TinaChatService>();
         builder.Services.AddSingleton<ITinaChatService>(sp => sp.GetRequiredService<TinaChatService>());
         builder.Services.AddSingleton<ITinaChatRunInput>(sp => sp.GetRequiredService<TinaChatService>());

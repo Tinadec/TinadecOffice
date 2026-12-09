@@ -108,8 +108,7 @@ const {
   getSessionPartnerStorageId,
 } = require('./petWindow.cjs');
 const companionWindow = require('./companionWindow.cjs');
-const { createDenvWindowManager } = require('./denvWindow.cjs');
-const { PAIRING_AUTH_CHANNEL } = require('./denvPreload.cjs');
+const { openDenvExternalTarget } = require('./denvExternalTarget.cjs');
 const { createCompanionApiBridge } = require('./companionApi.cjs');
 const { createPetAgentApiBridge } = require('./petAgentApi.cjs');
 const {
@@ -178,36 +177,6 @@ const agentBrowserManager = createAgentBrowserManager({
 const browserBridge = createBrowserBridge({
   agentBrowser: agentBrowserManager,
   officeRoot: hostPaths.root,
-  logger: console,
-});
-
-function broadcastDenvStatus(status) {
-  for (const win of BrowserWindow.getAllWindows()) {
-    if (win.isDestroyed() || win.webContents.isDestroyed() || win._isTinadecDenv) continue;
-    if (win._isTinadecMain || win._isTinadecPanel || companionWindow.isCompanionWindowSender(win.webContents)) {
-      win.webContents.send('denv:status-changed', status);
-    }
-  }
-}
-
-const denvWindowManager = createDenvWindowManager({
-  BrowserWindow,
-  env: process.env,
-  resourcesPath: process.resourcesPath,
-  localBundleDir: path.join(__dirname, '..', 'resources', 'denv'),
-  electronDir: __dirname,
-  preloadPath: path.join(__dirname, 'denvPreload.cjs'),
-  isDev,
-  getGatewayUrl: () => process.env.TINADEC_RESOLVED_GATEWAY_URL ?? process.env.TINADEC_GATEWAY_URL ?? 'http://127.0.0.1:48730',
-  getOfficeVersion: () => app.getVersion(),
-  onStatusChange: broadcastDenvStatus,
-  onPairingAuthRequest: (request) => {
-    const target = mainWindow && !mainWindow.isDestroyed() ? mainWindow : getMainWindow();
-    if (target && !target.isDestroyed() && !target.webContents.isDestroyed()) {
-      target.webContents.send('tinadec:denv-pairing-auth-request', request);
-    }
-    return { ok: true };
-  },
   logger: console,
 });
 
@@ -385,7 +354,6 @@ async function createWindow() {
       // main window must take it down too, or `window-all-closed` never fires.
       companionWindow.closeCompanionWindow();
       agentBrowserManager.closeAll();
-      denvWindowManager.disposeSync();
       return;
     }
     event.preventDefault();
@@ -758,67 +726,26 @@ ipcMain.handle('tinadec:agent-browser-takeover', (event, sessionId) => {
   }
 });
 
-// --- Standalone TinadecDenv Window IPC (Office main / panel / companion windows only) ---
-function isOfficeDenvControlSender(event) {
-  if (!event?.sender || denvWindowManager.isDenvWindowSender(event.sender)) return false;
+// --- External TinadecDenv Target Launcher IPC (Office main / panel / companion windows only) ---
+function isOfficeDenvTargetSender(event) {
+  if (!event?.sender) return false;
   if (isTrustedHostDocumentSender(event)) return true;
   if (companionWindow.isCompanionWindowSender(event.sender)) return true;
   return isAgentBrowserMirrorSender(event);
 }
 
-ipcMain.handle('denv:open', async (event) => {
-  if (!isOfficeDenvControlSender(event)) {
+ipcMain.handle('tinadec:open-denv-target', async (event, payload) => {
+  if (!isOfficeDenvTargetSender(event)) {
     return {
       ok: false,
-      open: false,
-      focused: false,
-      source: null,
-      version: null,
-      url: null,
-      bundleAvailable: false,
+      openedMode: null,
+      targetUrl: null,
       reason: 'unauthorized',
-      message: 'Denv window control is restricted to TinadecOffice windows.',
+      message: 'External Denv target launch is restricted to TinadecOffice windows.',
     };
   }
-  return denvWindowManager.open();
+  return openDenvExternalTarget(payload, { shell });
 });
-
-ipcMain.handle('denv:status', (event) => {
-  if (!isOfficeDenvControlSender(event)) {
-    return {
-      open: false,
-      focused: false,
-      source: null,
-      version: null,
-      url: null,
-      bundleAvailable: false,
-      reason: 'unauthorized',
-      message: 'Denv window status is restricted to TinadecOffice windows.',
-    };
-  }
-  return denvWindowManager.getStatus();
-});
-
-ipcMain.handle('denv:close', async (event) => {
-  if (!isOfficeDenvControlSender(event)) {
-    return {
-      ok: false,
-      open: false,
-      focused: false,
-      source: null,
-      version: null,
-      url: null,
-      bundleAvailable: false,
-      reason: 'unauthorized',
-      message: 'Denv window control is restricted to TinadecOffice windows.',
-    };
-  }
-  return denvWindowManager.close();
-});
-
-ipcMain.handle(PAIRING_AUTH_CHANNEL, (event, payload) =>
-  denvWindowManager.handlePairingAuthRequest(event, payload),
-);
 
 // --- TinadecUIE layout persistence IPC ---
 // The renderer owns layout semantics; the main process is a thin validated store.
@@ -1140,7 +1067,6 @@ app.on('before-quit', () => {
   companionWindow.closeCompanionWindow();
   browserBridge.stopSync();
   agentBrowserManager.closeAll();
-  denvWindowManager.disposeSync();
 });
 
 app.whenReady().then(async () => {
@@ -1362,7 +1288,6 @@ app.on('window-all-closed', () => {
   closeAllPetWindows();
   companionWindow.closeCompanionWindow();
   agentBrowserManager.closeAll();
-  denvWindowManager.disposeSync();
   // A hidden main window is still an open window, so this only runs once the window really closed:
   // the preference is off, the tray could not be created, or the user is quitting.
   if (process.platform !== 'darwin' && !keepRunningInTray()) {
@@ -1376,5 +1301,4 @@ app.on('will-quit', () => {
   // Idempotent with before-quit; also covers quit paths that skip it.
   browserBridge.stopSync();
   agentBrowserManager.closeAll();
-  denvWindowManager.disposeSync();
 });

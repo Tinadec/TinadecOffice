@@ -6,7 +6,10 @@ public sealed record TinaChatObserverAccessDto(string Level, TinaChatObserverWor
 public sealed record TinaChatObservedConversationDto(
     Guid Id, Guid WorkspaceId, string WorkspaceName, string Title, string Kind,
     long Revision, long LastSequence, int MemberCount, string[] ParticipantNames,
-    string? LastMessagePreview, DateTimeOffset? LastMessageAt);
+    string? LastMessagePreview, DateTimeOffset? LastMessageAt,
+    string? ExternalChannelRef = null, string? ExternalConversationId = null,
+    string? ExternalProvider = null, string? ExternalChannelKey = null,
+    string? ExternalParentChannelKey = null);
 
 public sealed record TinaChatObservedConversationPage(
     TinaChatObservedConversationDto[] Items, int Total, int NextOffset, bool HasMore);

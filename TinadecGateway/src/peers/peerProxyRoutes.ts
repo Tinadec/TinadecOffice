@@ -576,6 +576,9 @@ export function registerPeerRoutes(app: AnyElysia, options: RegisterPeerRoutesOp
             : [];
 
         const enriched = rawList.map((dev) => {
+          if (dev.transport === 'denv') {
+            return dev;
+          }
           const live = peerClientPool.getLiveState(dev.device_id);
           if (!live) return dev;
           return {
@@ -674,6 +677,23 @@ export function registerPeerRoutes(app: AnyElysia, options: RegisterPeerRoutesOp
         const denied = checkMgmt(request, set, server);
         if (denied) return denied;
         const rid = ensureRequestId(request.headers.get('x-request-id'));
+        const isDenvPair =
+          body?.transport === 'denv' ||
+          (typeof body?.server_url === 'string' && body.server_url.trim().length > 0);
+        if (isDenvPair) {
+          const result = await callCoreJson('/api/v1/peers/devices/pair', {
+            method: 'POST',
+            body: { ...(body as Record<string, unknown>), transport: 'denv' },
+            headers: forwardHeaders(request),
+            signal: request.signal,
+          });
+          set.status = result.status;
+          if (result.status >= 400) {
+            set.headers['content-type'] = 'application/problem+json';
+            return mapCoreErrorToExternal(result.status, result.data, '/api/v1/peers/devices/pair');
+          }
+          return result.data;
+        }
         try {
           const paired = await peerClientPool.pairWithPeer(body);
           set.status = 201;
@@ -778,6 +798,19 @@ export function registerPeerRoutes(app: AnyElysia, options: RegisterPeerRoutesOp
         if (denied) return denied;
         const rid = ensureRequestId(request.headers.get('x-request-id'));
         const path = `/api/v1/peers/devices/${encodeURIComponent(params.deviceId)}/connect`;
+        if (params.deviceId.startsWith('denv:')) {
+          const result = await callCoreJson(path, {
+            method: 'POST',
+            headers: forwardHeaders(request),
+            signal: request.signal,
+          });
+          set.status = result.status;
+          if (result.status >= 400) {
+            set.headers['content-type'] = 'application/problem+json';
+            return mapCoreErrorToExternal(result.status, result.data, path);
+          }
+          return result.data;
+        }
         try {
           return await peerClientPool.connectDevice(params.deviceId);
         } catch (err) {
@@ -803,6 +836,19 @@ export function registerPeerRoutes(app: AnyElysia, options: RegisterPeerRoutesOp
         if (denied) return denied;
         const rid = ensureRequestId(request.headers.get('x-request-id'));
         const path = `/api/v1/peers/devices/${encodeURIComponent(params.deviceId)}/disconnect`;
+        if (params.deviceId.startsWith('denv:')) {
+          const result = await callCoreJson(path, {
+            method: 'POST',
+            headers: forwardHeaders(request),
+            signal: request.signal,
+          });
+          set.status = result.status;
+          if (result.status >= 400) {
+            set.headers['content-type'] = 'application/problem+json';
+            return mapCoreErrorToExternal(result.status, result.data, path);
+          }
+          return result.data;
+        }
         const updated = await peerClientPool.disconnectDevice(params.deviceId);
         if (!updated) {
           set.status = 404;

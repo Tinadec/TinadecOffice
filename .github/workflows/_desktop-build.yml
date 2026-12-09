@@ -55,10 +55,6 @@ on:
         type: string
         required: false
         default: 'normal'
-    secrets:
-      DENV_BUNDLE_TOKEN:
-        description: "Optional read-only token for fetching pinned precompiled TinadecDenv bundle on official builds"
-        required: false
 
 permissions:
   contents: read
@@ -334,11 +330,13 @@ jobs:
         if: matrix.label == 'linux-x64'
         run: bun run setup:bwrap
 
-      - name: Fetch & verify precompiled Denv bundle (official builds only)
-        if: github.event_name != 'pull_request' && github.repository == 'Tinadec/TinadecOffice'
-        env:
-          DENV_BUNDLE_TOKEN: ${{ secrets.DENV_BUNDLE_TOKEN }}
-        run: node scripts/fetch-denv-bundle-from-lock.mjs
+      - name: Verify pure open-source desktop tree (no closed-source resources/denv)
+        shell: bash
+        run: |
+          if [ -e "apps/desktop/resources/denv" ]; then
+            echo "::error::Closed-source apps/desktop/resources/denv must not exist in pure open-source TinadecOffice builds."
+            exit 1
+          fi
 
       - name: Package Desktop app
         env:

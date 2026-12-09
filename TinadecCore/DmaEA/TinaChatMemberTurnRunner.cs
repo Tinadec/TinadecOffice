@@ -100,13 +100,14 @@ public sealed class TinaChatMemberTurnRunner : ITinaChatMemberTurnRunner
                 finalText = ModelOutputText.AnswerText(response.Text);
                 break;
             }
-            var results = new List<AIContent>();
-            foreach (var call in calls)
+            var results = new List<AIContent>(calls.Count);
+            var grantedToolIds = tools.Select(tool => tool.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            async Task<AIContent> ExecuteCallAsync(FunctionCallContent call, int index)
             {
-                var callId = string.IsNullOrWhiteSpace(call.CallId) ? $"call-{rounds}-{results.Count}" : call.CallId;
-                called.Add(call.Name);
+                var callId = string.IsNullOrWhiteSpace(call.CallId) ? $"call-{rounds}-{index}" : call.CallId;
                 string result;
-                if (!tools.Any(tool => string.Equals(tool.Id, call.Name, StringComparison.OrdinalIgnoreCase)))
+                if (!grantedToolIds.Contains(call.Name))
                 {
                     result = Failure($"'{call.Name}' is not one of your tools this turn.");
                 }
@@ -119,7 +120,45 @@ public sealed class TinaChatMemberTurnRunner : ITinaChatMemberTurnRunner
                             ? await RecallAsync(archive, turn, arguments, visibility, cancellationToken).ConfigureAwait(false)
                             : Outcome(await toolbox.ExecuteAsync(call.Name, arguments, $"{turn.TurnKey}:{rounds}:{callId}", cancellationToken).ConfigureAwait(false));
                 }
-                results.Add(new FunctionResultContent(callId, ExecutionAgent.ModelFacingResult(result)));
+                return new FunctionResultContent(callId, ExecutionAgent.ModelFacingResult(result));
+            }
+
+            // Execute contiguous batches of independent read-only tool calls concurrently via Task.WhenAll
+            // while preserving original order and keeping mutating/dependent calls strictly sequential.
+            var cursor = 0;
+            while (cursor < calls.Count)
+            {
+                if (IsReadOnlyTool(calls[cursor].Name))
+                {
+                    var batchStart = cursor;
+                    while (cursor < calls.Count && IsReadOnlyTool(calls[cursor].Name))
+                    {
+                        called.Add(calls[cursor].Name);
+                        cursor++;
+                    }
+                    var batchLength = cursor - batchStart;
+                    if (batchLength == 1)
+                    {
+                        results.Add(await ExecuteCallAsync(calls[batchStart], batchStart).ConfigureAwait(false));
+                    }
+                    else
+                    {
+                        var tasks = new Task<AIContent>[batchLength];
+                        for (var offset = 0; offset < batchLength; offset++)
+                        {
+                            var callIndex = batchStart + offset;
+                            tasks[offset] = ExecuteCallAsync(calls[callIndex], callIndex);
+                        }
+                        var batchResults = await Task.WhenAll(tasks).ConfigureAwait(false);
+                        results.AddRange(batchResults);
+                    }
+                }
+                else
+                {
+                    called.Add(calls[cursor].Name);
+                    results.Add(await ExecuteCallAsync(calls[cursor], cursor).ConfigureAwait(false));
+                    cursor++;
+                }
             }
             messages.Add(new ChatMessage(ChatRole.Tool, results));
         }
@@ -129,6 +168,17 @@ public sealed class TinaChatMemberTurnRunner : ITinaChatMemberTurnRunner
         await ArchiveAsync(turn, outcome, cancellationToken).ConfigureAwait(false);
         return outcome;
     }
+
+    private static bool IsReadOnlyTool(string toolId) =>
+        CoreVirtualToolPolicy.IsGraphView(toolId)
+        || CoreVirtualToolPolicy.IsRecallEvidence(toolId)
+        || string.Equals(toolId, CoreVirtualToolPolicy.RecallHistoryToolId, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(toolId, "org_directory", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(toolId, "org_read", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(toolId, "tina_chat_search_people", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(toolId, "tina_chat_list_rooms", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(toolId, "tina_chat_read_inbox", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(toolId, "tina_chat_list_intents", StringComparison.OrdinalIgnoreCase);
 
     private sealed record FrozenRole(FrozenRunConfigurationV1 Configuration, RuntimeAgentDefinition Agent, Guid RunId);
 

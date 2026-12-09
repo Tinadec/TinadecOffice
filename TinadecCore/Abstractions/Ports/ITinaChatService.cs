@@ -57,6 +57,13 @@ public interface ITinaChatRunService
 public interface ITinaChatWakeProcessor
 {
     Task<int> ProcessPendingWakesAsync(int maxWakes, CancellationToken ct = default);
+
+    /// <summary>
+    /// Earliest <c>due_at_unix_ms</c> among currently pending wakes, or <see langword="null"/>
+    /// when no wakes are pending. Used to cap the fallback delay for short debounced wakes
+    /// (such as active-run teammate debounce) without introducing busy polling.
+    /// </summary>
+    Task<long?> GetNextPendingWakeDueUnixMsAsync(CancellationToken ct = default) => Task.FromResult<long?>(null);
 }
 
 /// <summary>

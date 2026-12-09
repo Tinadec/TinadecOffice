@@ -54,15 +54,19 @@ export type PeerConnectionState =
   | 'fingerprint_mismatch'
   | 'error';
 
+export type PeerDeviceTransport = 'lan' | 'relay' | 'denv';
+
 export interface PeerDeviceRecord {
   device_id: string;
   display_name: string;
-  transport: 'lan' | 'relay';
+  transport: PeerDeviceTransport;
   address: string;
   remote_device_id: string;
   certificate_fingerprint: string;
   protocol_major: number;
   protocol_minor: number;
+  account_identity?: string | null;
+  organization_id?: string | null;
   paired_at: number;
   last_connected_at: number | null;
   connection_desired: boolean;
@@ -70,6 +74,13 @@ export interface PeerDeviceRecord {
   last_state: PeerConnectionState;
   last_failure_code: string | null;
   access_revision: string | null;
+  denv_binding_id?: string | null;
+  denv_node_id?: string | null;
+  denv_space_name?: string | null;
+  denv_status?: string | null;
+  denv_paused?: boolean | null;
+  synced_companion_count?: number | null;
+  total_companion_count?: number | null;
 }
 
 export interface PeerProbeResultDto {
@@ -84,13 +95,19 @@ export interface PeerProbeResultDto {
 }
 
 export interface PairPeerDeviceInput {
-  address: string;
-  transport?: PeerTransportKind;
-  pairing_code: string;
-  expected_fingerprint: string;
+  address?: string;
+  transport?: PeerDeviceTransport;
+  pairing_code?: string;
+  expected_fingerprint?: string;
   display_name?: string;
   connection_desired?: boolean;
   adopt_sessions?: boolean;
+  // Denv channel pairing fields (when transport === 'denv'):
+  server_url?: string;
+  code?: string;
+  node_name?: string;
+  host_label?: string;
+  gateway_url?: string;
 }
 
 export interface ProxyHttpOverTunnelOptions {
@@ -235,6 +252,10 @@ export class PeerClientPool {
     this.stopped = false;
     const devices = await this.fetchDevicesFromCore();
     for (const dev of devices) {
+      if (dev.transport === 'denv') {
+        // Denv outbound WebSocket bridge sessions are managed directly by Core's DenvBridgeConnectionManager.
+        continue;
+      }
       this.upsertMetadata(dev);
       if (dev.connection_desired) {
         void this.connectDevice(dev.device_id, dev).catch(() => {
@@ -292,6 +313,9 @@ export class PeerClientPool {
   }
 
   upsertMetadata(device: PeerDeviceRecord): void {
+    if (device.transport === 'denv') {
+      return;
+    }
     const resolvedTransport = inferPeerTransportKind(device.address, device.transport);
     const existing = this.entries.get(device.device_id);
     if (existing) {
@@ -326,9 +350,9 @@ export class PeerClientPool {
    * Probe a remote peer (`IP:Port` or Relay address) over end-to-end TLS, extracting its real
    * X.509 DER SHA-256 fingerprint and self-reported identity without consuming any pairing code.
    */
-  async probeAddress(rawAddress: string, explicitTransport?: PeerTransportKind): Promise<PeerProbeResultDto> {
-    const localIdentity = await this.resolveLocalIdentity();
+  async probeAddress(rawAddress: string, explicitTransport?: PeerDeviceTransport | string): Promise<PeerProbeResultDto> {
     const channel = this.resolveTransportChannel(rawAddress, explicitTransport);
+    const localIdentity = await this.resolveLocalIdentity();
     const dialed = await channel.connect({
       address: rawAddress,
       certPem: localIdentity.certPem,
@@ -366,6 +390,16 @@ export class PeerClientPool {
    * persist the paired device in Core, and adopt the live tunnel into the pool.
    */
   async pairWithPeer(input: PairPeerDeviceInput): Promise<PeerDeviceRecord> {
+    if (input.transport === 'denv' || input.address?.trim().toLowerCase().startsWith('denv:')) {
+      throw new PeerProtocolError(
+        'unsupported_transport',
+        "Transport 'denv' is managed by Core DenvBridge and is not supported by Peer mTLS pairing.",
+      );
+    }
+    const rawAddress = input.address?.trim();
+    if (!rawAddress) {
+      throw new PeerProtocolError('handshake_failed', 'Peer address is required.');
+    }
     const pairingCode = input.pairing_code?.trim();
     if (!pairingCode) {
       throw new PeerProtocolError('pairing_code_rejected', 'Pairing code is required.');
@@ -379,9 +413,9 @@ export class PeerClientPool {
     }
 
     const localIdentity = await this.resolveLocalIdentity();
-    const channel = this.resolveTransportChannel(input.address, input.transport);
+    const channel = this.resolveTransportChannel(rawAddress, input.transport);
     const dialed = await channel.connect({
-      address: input.address,
+      address: rawAddress,
       certPem: localIdentity.certPem,
       privateKeyPem: localIdentity.privateKeyPem,
       alpnProtocols: [PEER_ALPN_HTTP],
@@ -449,9 +483,21 @@ export class PeerClientPool {
    * Establish or reuse a `grant` mTLS tunnel to an already-paired remote peer.
    */
   async connectDevice(deviceId: string, providedRecord?: PeerDeviceRecord): Promise<PeerDeviceRecord> {
+    if (deviceId.trim().toLowerCase().startsWith('denv:') || providedRecord?.transport === 'denv') {
+      throw new PeerProtocolError(
+        'unsupported_transport',
+        "Transport 'denv' is managed by Core DenvBridge and cannot be connected over Peer mTLS.",
+      );
+    }
     const record = providedRecord ?? (await this.findDeviceFromCore(deviceId));
     if (!record) {
       throw new PeerProtocolError('device_offline', `Paired peer device '${deviceId}' was not found.`);
+    }
+    if (record.transport === 'denv') {
+      throw new PeerProtocolError(
+        'unsupported_transport',
+        "Transport 'denv' is managed by Core DenvBridge and cannot be connected over Peer mTLS.",
+      );
     }
 
     const entry = this.getOrCreateEntry(record);
@@ -1274,11 +1320,14 @@ export class PeerClientPool {
 
   private resolveTransportChannel(
     rawAddress: string,
-    explicitTransport?: PeerTransportKind | null,
+    explicitTransport?: PeerDeviceTransport | string | null,
   ): IPeerTransportChannel {
+    // Strictly validate transport BEFORE checking customTransports so 'denv' (or any unknown transport)
+    // is explicitly rejected with 'unsupported_transport' and NEVER falls back to defaultLanTransport.
+    const kind = inferPeerTransportKind(rawAddress, explicitTransport);
     if (this.options.customTransports?.length) {
       for (const ch of this.options.customTransports) {
-        if (explicitTransport && ch.kind === explicitTransport && ch.canHandleAddress(rawAddress)) {
+        if (ch.kind === kind && ch.canHandleAddress(rawAddress)) {
           return ch;
         }
       }
@@ -1288,7 +1337,6 @@ export class PeerClientPool {
         }
       }
     }
-    const kind = inferPeerTransportKind(rawAddress, explicitTransport);
     return kind === 'relay' ? this.defaultRelayTransport : this.defaultLanTransport;
   }
 

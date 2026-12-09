@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hostRuntimeTarget } from "./runtimeTargets.mjs";
@@ -35,43 +35,26 @@ function readDesktopVersion(baseDir = desktopDir) {
 	return readDesktopPackage(baseDir).version;
 }
 
-export function hasDenvBundle(baseDir = desktopDir) {
-	return existsSync(join(baseDir, "resources", "denv", "denv-bundle.manifest.json"));
-}
-
-export function buildDenvExtraResourcesConfig(baseDir = desktopDir) {
-	const pkg = readDesktopPackage(baseDir);
-	const buildConfig = pkg.build && typeof pkg.build === "object" ? { ...pkg.build } : {};
-	const existing = Array.isArray(buildConfig.extraResources) ? [...buildConfig.extraResources] : [];
-	const hasDenvEntry = existing.some(
-		(entry) =>
-			entry &&
-			typeof entry === "object" &&
-			entry.from === "resources/denv" &&
-			entry.to === "denv",
-	);
-	if (!hasDenvEntry) {
-		existing.push({
-			from: "resources/denv",
-			to: "denv",
-			filter: ["**/*"],
-		});
+export function assertNoClosedSourceDenvResources(baseDir = desktopDir) {
+	const denvDir = join(baseDir, "resources", "denv");
+	if (existsSync(denvDir)) {
+		throw new Error(
+			`Refusing to package TinadecOffice while closed-source directory exists: ${denvDir}. Remove it to keep builds pure open-source.`,
+		);
 	}
-	return {
-		...buildConfig,
-		extraResources: existing,
-	};
-}
-
-export function denvBundleOverrides({
-	baseDir = desktopDir,
-	configPath = join(baseDir, ".runtime-cache", "tmp", "electron-builder-denv.json"),
-} = {}) {
-	if (!hasDenvBundle(baseDir)) return [];
-	const merged = buildDenvExtraResourcesConfig(baseDir);
-	mkdirSync(dirname(configPath), { recursive: true });
-	writeFileSync(configPath, `${JSON.stringify(merged, null, 2)}\n`, "utf8");
-	return ["--config", configPath];
+	const pkg = readDesktopPackage(baseDir);
+	const extraResources = Array.isArray(pkg.build?.extraResources) ? pkg.build.extraResources : [];
+	const hasDenvResource = extraResources.some((entry) => {
+		if (typeof entry === "string") return entry.includes("resources/denv") || entry.includes("denv");
+		return Boolean(
+			entry &&
+				typeof entry === "object" &&
+				(String(entry.from || "").includes("resources/denv") || String(entry.to || "") === "denv"),
+		);
+	});
+	if (hasDenvResource) {
+		throw new Error("apps/desktop/package.json build.extraResources must never include resources/denv.");
+	}
 }
 
 export function artifactLabelOverrides(targetKey, { artifactLabel, packageVersion } = {}) {
@@ -123,18 +106,12 @@ export function builderArgs(
 		artifactLabel = process.env.OFFICE_ARTIFACT_LABEL,
 		packageVersion = readDesktopVersion(),
 		compression = process.env.OFFICE_BUILDER_COMPRESSION,
-		baseDir = desktopDir,
-		denvConfigPath,
 	} = {},
 ) {
 	const entry = requireBuilderTarget(targetKey);
 	const overrides = [
 		...artifactLabelOverrides(targetKey, { artifactLabel, packageVersion }),
 		...compressionOverrides({ compression }),
-		...denvBundleOverrides({
-			baseDir,
-			...(denvConfigPath ? { configPath: denvConfigPath } : {}),
-		}),
 	];
 	return [entry.flag, entry.arch, "--publish", "never", ...overrides, ...extra];
 }
@@ -143,6 +120,7 @@ const isDirectRun =
 	process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
 
 if (isDirectRun) {
+	assertNoClosedSourceDenvResources(desktopDir);
 	const target = hostRuntimeTarget();
 	const passthrough = process.argv.slice(2);
 	mkdirSync(tempDir, { recursive: true });

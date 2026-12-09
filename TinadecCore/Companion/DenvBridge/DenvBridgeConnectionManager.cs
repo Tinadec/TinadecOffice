@@ -1,12 +1,16 @@
 using System.Collections.Concurrent;
 using System.Net.Http.Json;
 using System.Net.WebSockets;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using TinadecCore.Abstractions.Ports;
+using TinadecCore.Persistence;
 
 namespace TinadecCore.Companion.DenvBridge;
 
@@ -28,6 +32,8 @@ public sealed class DenvBridgeConnectionManager : BackgroundService
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower
     };
 
+    public const string DenvPeerDevicePrefix = "denv:";
+
     private readonly DenvBridgeBindingStore _store;
     private readonly IDbContextFactory<CompanionDbContext> _dbFactory;
     private readonly CompanionService _companionService;
@@ -39,6 +45,12 @@ public sealed class DenvBridgeConnectionManager : BackgroundService
     private readonly HttpClient _httpClient;
     private readonly bool _ownsHttpClient;
     private readonly Func<ClientWebSocket> _wsFactory;
+    private readonly IServiceProvider? _services;
+    private readonly IPeerIdentityService? _peerIdentityService;
+    private readonly IPeerPolicyService? _peerPolicyService;
+    private readonly IPeerInboundDelegationAuthorizer? _delegationAuthorizer;
+    private IDenvWorkspaceDelegationExecutor? _delegationExecutor;
+    private Func<CancellationToken, ValueTask<(IServiceProvider Services, IAsyncDisposable? Lease)>>? _userPeerScopeFactory;
 
     private readonly ConcurrentDictionary<string, BindingSession> _sessions = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<Guid, string> _activeRunDispatches = new();
@@ -56,7 +68,13 @@ public sealed class DenvBridgeConnectionManager : BackgroundService
         ILogger<DenvBridgeConnectionManager> logger,
         DenvBridgeOptions? options = null,
         HttpClient? httpClient = null,
-        Func<ClientWebSocket>? wsFactory = null)
+        Func<ClientWebSocket>? wsFactory = null,
+        IServiceProvider? services = null,
+        IPeerIdentityService? peerIdentityService = null,
+        IPeerPairingService? peerPairingService = null,
+        IPeerPolicyService? peerPolicyService = null,
+        IPeerInboundDelegationAuthorizer? delegationAuthorizer = null,
+        IDenvWorkspaceDelegationExecutor? delegationExecutor = null)
     {
         _store = store;
         _dbFactory = dbFactory;
@@ -77,6 +95,32 @@ public sealed class DenvBridgeConnectionManager : BackgroundService
             _ownsHttpClient = true;
         }
         _wsFactory = wsFactory ?? (static () => new ClientWebSocket());
+        _services = services;
+        _peerIdentityService = peerIdentityService;
+        _ = peerPairingService; // Denv channels are never inserted into the mTLS peer_devices table.
+        _peerPolicyService = peerPolicyService;
+        _delegationAuthorizer = delegationAuthorizer;
+        _delegationExecutor = delegationExecutor;
+    }
+
+    public static string FormatPeerDeviceId(string bindingId) => $"{DenvPeerDevicePrefix}{bindingId.Trim()}";
+
+    public void SetWorkspaceDelegationExecutor(IDenvWorkspaceDelegationExecutor executor) =>
+        _delegationExecutor = executor;
+
+    public void SetUserPeerScopeFactory(Func<CancellationToken, ValueTask<(IServiceProvider Services, IAsyncDisposable? Lease)>> factory) =>
+        _userPeerScopeFactory = factory;
+
+    public static bool TryParseDenvPeerDeviceId(string? deviceId, out string bindingId)
+    {
+        bindingId = string.Empty;
+        if (string.IsNullOrWhiteSpace(deviceId)) return false;
+        var trimmed = deviceId.Trim();
+        if (!trimmed.StartsWith(DenvPeerDevicePrefix, StringComparison.OrdinalIgnoreCase)) return false;
+        var raw = trimmed[DenvPeerDevicePrefix.Length..].Trim();
+        if (string.IsNullOrWhiteSpace(raw)) return false;
+        bindingId = raw;
+        return true;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -91,6 +135,26 @@ public sealed class DenvBridgeConnectionManager : BackgroundService
             foreach (var (bindingId, errMsg) in migrationErrors)
             {
                 _logger.LogWarning("DenvBridge credential migration failed for binding {BindingId}: {Error}", bindingId, errMsg);
+            }
+
+            // Project existing Denv bindings into unified peer_grants/peer_access_policies (never into mTLS peer_devices)
+            // and backfill LocalDeviceId from IPeerIdentityService for unified identity correlation.
+            var startupIdentity = await TryEnsureLocalPeerIdentityAsync(stoppingToken).ConfigureAwait(false);
+            foreach (var binding in _store.ListAll())
+            {
+                try
+                {
+                    if (string.IsNullOrWhiteSpace(binding.LocalDeviceId) && !string.IsNullOrWhiteSpace(startupIdentity?.LocalDeviceId))
+                    {
+                        binding.LocalDeviceId = startupIdentity.LocalDeviceId;
+                        _store.AddOrUpdate(binding);
+                    }
+                    await ProjectBindingGrantToPeersAsync(binding, startupIdentity, stoppingToken).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogDebug(ex, "DenvBridge startup Peers grant projection skipped for binding {BindingId}.", binding.Id);
+                }
             }
 
             if (_options.AutoConnectOnStartup)
@@ -134,16 +198,19 @@ public sealed class DenvBridgeConnectionManager : BackgroundService
     {
         var companions = await _companionService.ListActiveCompanionsCoreAsync(tenantId, ct).ConfigureAwait(false);
         var bindings = _store.ListForTenant(tenantId);
+        var localIdentity = await TryEnsureLocalPeerIdentityAsync(ct).ConfigureAwait(false);
         return new DenvBridgeDiscoverDto(
             Service: "tinadec-office",
             Version: _options.ServiceVersion,
-            HostLabel: _options.HostLabel,
+            HostLabel: localIdentity?.DisplayName is { Length: > 0 } idName ? idName : _options.HostLabel,
             GatewayUrl: _options.DefaultGatewayUrl,
             CompanionCount: companions.Count,
             BindingsCount: bindings.Count,
             BridgeReady: !_store.IsStoreCorrupt,
             StoreStatus: _store.StoreStatus,
-            StoreError: _store.StoreError);
+            StoreError: _store.StoreError,
+            LocalDeviceId: localIdentity?.LocalDeviceId,
+            CertificateFingerprint: localIdentity?.LocalFingerprint);
     }
 
     public async Task<IReadOnlyList<DenvBridgeBindingDto>> ListBindingsAsync(Guid tenantId, CancellationToken ct = default)
@@ -171,7 +238,13 @@ public sealed class DenvBridgeConnectionManager : BackgroundService
         }
 
         var bindings = _store.ListForTenant(tenantId);
-        return bindings.Select(b => ToBindingDto(b, companions)).ToList();
+        var list = new List<DenvBridgeBindingDto>(bindings.Count);
+        foreach (var b in bindings)
+        {
+            var policy = await TryGetBindingPolicyAsync(b.Id, ct).ConfigureAwait(false);
+            list.Add(ToBindingDto(b, companions, policy));
+        }
+        return list;
     }
 
     public async Task<DenvBridgeBindingDto> PairAsync(Guid tenantId, DenvBridgePairRequest request, CancellationToken ct = default)
@@ -193,8 +266,12 @@ public sealed class DenvBridgeConnectionManager : BackgroundService
         if (!Uri.TryCreate(serverUrl, UriKind.Absolute, out var uri) || (uri.Scheme != "http" && uri.Scheme != "https"))
             throw new CompanionException("validation_error", "server_url must be a valid http(s) URL.", 400);
 
-        var hostLabel = string.IsNullOrWhiteSpace(request.HostLabel) ? _options.HostLabel : request.HostLabel.Trim();
-        var nodeName = string.IsNullOrWhiteSpace(request.NodeName) ? $"TinadecOffice ({hostLabel})" : request.NodeName.Trim();
+        var localIdentity = await TryEnsureLocalPeerIdentityAsync(ct).ConfigureAwait(false);
+        var defaultHost = string.IsNullOrWhiteSpace(localIdentity?.DisplayName) ? _options.HostLabel : localIdentity.DisplayName;
+        var hostLabel = string.IsNullOrWhiteSpace(request.HostLabel) ? defaultHost : request.HostLabel.Trim();
+        var nodeName = string.IsNullOrWhiteSpace(request.NodeName)
+            ? (string.IsNullOrWhiteSpace(localIdentity?.DisplayName) ? $"TinadecOffice ({hostLabel})" : localIdentity.DisplayName)
+            : request.NodeName.Trim();
         var gatewayUrl = string.IsNullOrWhiteSpace(request.GatewayUrl) ? _options.DefaultGatewayUrl : request.GatewayUrl.Trim().TrimEnd('/');
 
         var pairEndpoint = $"{serverUrl}/api/v1/office-bridge/pair";
@@ -204,7 +281,14 @@ public sealed class DenvBridgeConnectionManager : BackgroundService
             node_name = nodeName,
             host_label = hostLabel,
             gateway_url = gatewayUrl,
-            version = _options.ServiceVersion
+            version = _options.ServiceVersion,
+            local_device_id = localIdentity?.LocalDeviceId,
+            certificate_fingerprint = localIdentity?.LocalFingerprint,
+            protocol_version = 1,
+            node_kind = "office_desktop",
+            os = DetectNodeOs(),
+            arch = DetectNodeArch(),
+            capabilities = new[] { "chat", "companion_sync", "workspace_delegation" }
         }, WireJson, ct).ConfigureAwait(false);
 
         if (!resp.IsSuccessStatusCode)
@@ -241,26 +325,50 @@ public sealed class DenvBridgeConnectionManager : BackgroundService
             SpaceId = redeemed.SpaceId,
             SpaceName = string.IsNullOrWhiteSpace(redeemed.SpaceName) ? redeemed.SpaceId : redeemed.SpaceName,
             NodeName = nodeName,
+            LocalDeviceId = localIdentity?.LocalDeviceId,
             HostLabel = hostLabel,
             GatewayUrl = gatewayUrl,
             Paused = false,
             CreatedAt = DateTimeOffset.UtcNow
         };
         var saved = _store.AddOrUpdate(record);
+        await ProjectBindingGrantToPeersAsync(saved, localIdentity, ct).ConfigureAwait(false);
         SubscribeCompanionEvents();
         StartOrRestartSession(saved);
 
         var companions = await _companionService.ListActiveCompanionsCoreAsync(tenantId, ct).ConfigureAwait(false);
-        return ToBindingDto(saved, companions);
+        var policy = await TryGetBindingPolicyAsync(saved.Id, ct).ConfigureAwait(false);
+        return ToBindingDto(saved, companions, policy);
     }
 
     public async Task<DenvBridgeBindingDto> ReconnectAsync(Guid tenantId, string bindingId, CancellationToken ct = default)
     {
         var binding = _store.GetForTenant(tenantId, bindingId)
             ?? throw new CompanionException("denv_binding_not_found", "Denv bridge binding not found.", 404);
+        if (binding.Paused)
+        {
+            binding.Paused = false;
+            _store.UpdatePaused(binding.Id, false);
+        }
+        await ProjectBindingGrantToPeersAsync(binding, null, ct).ConfigureAwait(false);
         StartOrRestartSession(binding);
         var companions = await _companionService.ListActiveCompanionsCoreAsync(tenantId, ct).ConfigureAwait(false);
-        return ToBindingDto(binding, companions);
+        var policy = await TryGetBindingPolicyAsync(binding.Id, ct).ConfigureAwait(false);
+        return ToBindingDto(binding, companions, policy);
+    }
+
+    public async Task<DenvBridgeBindingDto> DisconnectAsync(Guid tenantId, string bindingId, CancellationToken ct = default)
+    {
+        var binding = _store.GetForTenant(tenantId, bindingId)
+            ?? throw new CompanionException("denv_binding_not_found", "Denv bridge binding not found.", 404);
+
+        if (_sessions.TryRemove(binding.Id, out var session))
+        {
+            await session.StopAsync().ConfigureAwait(false);
+        }
+        var companions = await _companionService.ListActiveCompanionsCoreAsync(tenantId, ct).ConfigureAwait(false);
+        var policy = await TryGetBindingPolicyAsync(binding.Id, ct).ConfigureAwait(false);
+        return ToBindingDto(binding, companions, policy);
     }
 
     public async Task<bool> UnbindAsync(Guid tenantId, string bindingId, CancellationToken ct = default)
@@ -272,7 +380,9 @@ public sealed class DenvBridgeConnectionManager : BackgroundService
         {
             await session.StopAsync().ConfigureAwait(false);
         }
-        return await _store.RemoveAsync(binding.Id, ct).ConfigureAwait(false);
+        var removed = await _store.RemoveAsync(binding.Id, ct).ConfigureAwait(false);
+        await RemoveBindingGrantFromPeersAsync(binding.Id, ct).ConfigureAwait(false);
+        return removed;
     }
 
     public async Task<IReadOnlyList<DenvBridgeCompanionSyncItemDto>> GetCompanionSyncStatesAsync(
@@ -283,18 +393,21 @@ public sealed class DenvBridgeConnectionManager : BackgroundService
         await RequireCompanionOwnershipAsync(tenantId, companionId, ct).ConfigureAwait(false);
 
         var bindings = _store.ListForTenant(tenantId);
-        return bindings.Select(b =>
+        var items = new List<DenvBridgeCompanionSyncItemDto>(bindings.Count);
+        foreach (var b in bindings)
         {
             var status = _sessions.TryGetValue(b.Id, out var s) ? s.Status : (b.Paused ? "paused" : "offline");
-            return new DenvBridgeCompanionSyncItemDto(
+            var policy = await TryGetBindingPolicyAsync(b.Id, ct).ConfigureAwait(false);
+            items.Add(new DenvBridgeCompanionSyncItemDto(
                 BindingId: b.Id,
                 NodeId: b.NodeId,
                 ServerUrl: b.ServerUrl,
                 SpaceId: b.SpaceId,
                 SpaceName: b.SpaceName,
                 Status: status,
-                SyncEnabled: _store.IsCompanionSyncEnabled(b.Id, companionId));
-        }).ToList();
+                SyncEnabled: ResolveEffectiveCompanionSync(b.Id, companionId, policy)));
+        }
+        return items;
     }
 
     public async Task<bool> SetCompanionSyncAsync(
@@ -310,12 +423,104 @@ public sealed class DenvBridgeConnectionManager : BackgroundService
             ?? throw new CompanionException("denv_binding_not_found", "Denv bridge binding not found.", 404);
 
         _store.SetCompanionSyncEnabled(binding.Id, companionId, syncEnabled);
+        await SynchronizePolicyCompanionToggleAsync(binding.Id, companionId, syncEnabled, ct).ConfigureAwait(false);
 
         if (_sessions.TryGetValue(binding.Id, out var session))
         {
             await PushFullRosterAsync(session, ct).ConfigureAwait(false);
         }
         return syncEnabled;
+    }
+
+    /// <summary>
+    /// Called when a unified <see cref="PeerAccessPolicyDto"/> is updated for a Denv channel grant
+    /// (<c>controllerDeviceId = "denv:&lt;bindingId&gt;"</c>), immediately re-pushing companion roster sync.
+    /// </summary>
+    public async Task NotifyPeerPolicyUpdatedAsync(string controllerDeviceId, CancellationToken ct = default)
+    {
+        if (!TryParseDenvPeerDeviceId(controllerDeviceId, out var bindingId)) return;
+        if (_sessions.TryGetValue(bindingId, out var session))
+        {
+            await PushFullRosterAsync(session, ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Projects all bindings for <paramref name="tenantId"/> into unified <see cref="PeerDeviceDto"/>
+    /// records (enabling <c>GET /api/v1/peers/devices</c> to return live Denv channel status alongside LAN/Relay).
+    /// </summary>
+    public async Task<IReadOnlyList<PeerDeviceDto>> BuildUnifiedPeerDevicesAsync(Guid tenantId, CancellationToken ct = default)
+    {
+        var bindings = await ListBindingsAsync(tenantId, ct).ConfigureAwait(false);
+        if (bindings.Count == 0) return [];
+        var localIdentity = await TryEnsureLocalPeerIdentityAsync(ct).ConfigureAwait(false);
+        var results = new List<PeerDeviceDto>(bindings.Count);
+        foreach (var dto in bindings)
+        {
+            if (string.Equals(dto.Id, "binding-store-corrupt", StringComparison.Ordinal)) continue;
+            var policy = await TryGetBindingPolicyAsync(dto.Id, ct).ConfigureAwait(false);
+            results.Add(ToUnifiedPeerDeviceDto(dto, localIdentity, policy));
+        }
+        return results;
+    }
+
+    public async Task<PeerDeviceDto> ToUnifiedPeerDeviceDtoAsync(DenvBridgeBindingDto dto, CancellationToken ct = default)
+    {
+        var localIdentity = await TryEnsureLocalPeerIdentityAsync(ct).ConfigureAwait(false);
+        var policy = await TryGetBindingPolicyAsync(dto.Id, ct).ConfigureAwait(false);
+        return ToUnifiedPeerDeviceDto(dto, localIdentity, policy);
+    }
+
+    public static string MapDenvStatusToPeerState(string? denvStatus, bool paused)
+    {
+        if (paused) return "unauthorized";
+        return (denvStatus ?? string.Empty).Trim().ToLowerInvariant() switch
+        {
+            "connected" => "ready",
+            "connecting" or "reconnecting" => "connecting",
+            "paused" or "credential_error" => "unauthorized",
+            "binding_store_corrupt" => "error",
+            _ => "disconnected"
+        };
+    }
+
+    private static PeerDeviceDto ToUnifiedPeerDeviceDto(
+        DenvBridgeBindingDto dto,
+        PeerLocalIdentitySnapshot? localIdentity,
+        PeerAccessPolicyDto? policy)
+    {
+        var fingerprint = localIdentity?.LocalFingerprint is { Length: 64 } fp
+            ? fp
+            : ComputeFallbackFingerprint(dto.ServerUrl, dto.SpaceId);
+        var lastState = MapDenvStatusToPeerState(dto.Status, dto.Paused);
+        return new PeerDeviceDto
+        {
+            DeviceId = FormatPeerDeviceId(dto.Id),
+            DisplayName = string.IsNullOrWhiteSpace(dto.SpaceName) ? dto.ServerUrl : dto.SpaceName,
+            Transport = "denv",
+            Address = dto.ServerUrl,
+            RemoteDeviceId = string.IsNullOrWhiteSpace(dto.NodeId) ? dto.Id : dto.NodeId,
+            CertificateFingerprint = fingerprint,
+            ProtocolMajor = 1,
+            ProtocolMinor = 0,
+            AccountIdentity = dto.ServerUrl,
+            OrganizationId = dto.SpaceId,
+            PairedAt = dto.CreatedAt.ToUnixTimeMilliseconds(),
+            LastConnectedAt = dto.LastConnectedAt?.ToUnixTimeMilliseconds(),
+            ConnectionDesired = !dto.Paused && lastState != "disconnected",
+            AdoptSessions = false,
+            LastState = lastState,
+            LastFailureCode = dto.LastError ?? (dto.Paused ? "paused" : null),
+            AccessRevision = policy?.Revision,
+            DenvBindingId = dto.Id,
+            LocalDeviceId = !string.IsNullOrWhiteSpace(dto.LocalDeviceId) ? dto.LocalDeviceId : localIdentity?.LocalDeviceId,
+            DenvNodeId = dto.NodeId,
+            DenvSpaceName = dto.SpaceName,
+            DenvStatus = dto.Status,
+            DenvPaused = dto.Paused,
+            SyncedCompanionCount = dto.SyncedCompanionCount,
+            TotalCompanionCount = dto.TotalCompanionCount
+        };
     }
 
     /// <summary>Triggers an immediate roster push to all connected bindings for a tenant.</summary>
@@ -519,14 +724,28 @@ public sealed class DenvBridgeConnectionManager : BackgroundService
                 session.LastError = null;
                 session.Status = session.Binding.Paused ? "paused" : "connected";
                 backoff = _options.MinReconnectDelay;
+                var localIdentity = await TryEnsureLocalPeerIdentityAsync(ct).ConfigureAwait(false);
+                if (string.IsNullOrWhiteSpace(session.Binding.LocalDeviceId) && !string.IsNullOrWhiteSpace(localIdentity?.LocalDeviceId))
+                {
+                    session.Binding.LocalDeviceId = localIdentity.LocalDeviceId;
+                    _store.AddOrUpdate(session.Binding);
+                }
 
                 await session.SendFrameAsync("node.hello", null, new
                 {
                     node_id = session.Binding.NodeId,
                     node_name = session.Binding.NodeName,
+                    display_name = localIdentity?.DisplayName ?? session.Binding.NodeName,
+                    local_device_id = localIdentity?.LocalDeviceId,
+                    certificate_fingerprint = localIdentity?.LocalFingerprint,
                     host_label = session.Binding.HostLabel,
                     gateway_url = session.Binding.GatewayUrl,
-                    version = _options.ServiceVersion
+                    version = _options.ServiceVersion,
+                    protocol_version = 1,
+                    node_kind = "office_desktop",
+                    os = DetectNodeOs(),
+                    arch = DetectNodeArch(),
+                    capabilities = new[] { "chat", "companion_sync", "workspace_delegation" }
                 }, ct).ConfigureAwait(false);
 
                 await PushFullRosterAsync(session, ct).ConfigureAwait(false);
@@ -666,11 +885,18 @@ public sealed class DenvBridgeConnectionManager : BackgroundService
                 }
                 break;
 
+            case "node.revoked":
+                session.Status = "credential_error";
+                session.LastError = "Node token revoked by Denv administrator.";
+                session.RequestCancel();
+                break;
+
             case "node.unbind":
                 session.Unbound = true;
                 session.Status = "unbound";
                 _sessions.TryRemove(session.Binding.Id, out _);
                 await _store.RemoveAsync(session.Binding.Id, CancellationToken.None).ConfigureAwait(false);
+                await RemoveBindingGrantFromPeersAsync(session.Binding.Id, CancellationToken.None).ConfigureAwait(false);
                 session.RequestCancel();
                 break;
 
@@ -685,6 +911,10 @@ public sealed class DenvBridgeConnectionManager : BackgroundService
             case "recruitment.decision":
                 _ = Task.Run(() => HandleRecruitmentDecisionAsync(session, env, session.Token));
                 break;
+
+            case "workspace.delegate":
+                _ = Task.Run(() => HandleWorkspaceDelegateAsync(session, env, session.Token));
+                break;
         }
     }
 
@@ -693,10 +923,11 @@ public sealed class DenvBridgeConnectionManager : BackgroundService
     internal async Task PushFullRosterAsync(BindingSession session, CancellationToken ct)
     {
         var active = await _companionService.ListActiveCompanionsCoreAsync(session.Binding.TenantId, ct).ConfigureAwait(false);
+        var policy = await TryGetBindingPolicyAsync(session.Binding.Id, ct).ConfigureAwait(false);
         var items = new List<DenvRosterCompanionWire>(active.Count);
         foreach (var comp in active)
         {
-            var syncEnabled = _store.IsCompanionSyncEnabled(session.Binding.Id, comp.Id);
+            var syncEnabled = ResolveEffectiveCompanionSync(session.Binding.Id, comp.Id, policy);
             items.Add(BuildRosterItem(comp, syncEnabled, online: !session.Binding.Paused && syncEnabled));
         }
 
@@ -1515,6 +1746,321 @@ public sealed class DenvBridgeConnectionManager : BackgroundService
         }
     }
 
+    // ── Cross-Mode Workspace/Project Delegation (Unified Peers Policy + Delegation Service) ──
+
+    private async Task HandleWorkspaceDelegateAsync(BindingSession session, DenvWireEnvelope env, CancellationToken ct)
+    {
+        var correlationId = env.Id ?? string.Empty;
+        if (env.Payload is not { ValueKind: JsonValueKind.Object } payload)
+        {
+            await SendWorkspaceDelegateErrorAsync(session, correlationId, string.Empty, 400, "invalid_request", "workspace.delegate payload is required.", ct).ConfigureAwait(false);
+            return;
+        }
+
+        var delegationId = (GetStr(payload, "delegation_id") ?? correlationId)?.Trim();
+        if (string.IsNullOrWhiteSpace(delegationId))
+            delegationId = $"denv_del_{Guid.NewGuid():N}";
+        var remoteProjectId = (GetStr(payload, "remote_project_id") ?? GetStr(payload, "project_id"))?.Trim() ?? string.Empty;
+        var goal = GetStr(payload, "goal")?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(remoteProjectId) || string.IsNullOrWhiteSpace(goal))
+        {
+            await SendWorkspaceDelegateErrorAsync(session, correlationId, delegationId, 400, "invalid_request", "remote_project_id and goal are required for workspace.delegate.", ct).ConfigureAwait(false);
+            return;
+        }
+
+        var hopDepth = payload.TryGetProperty("hop_depth", out var hdEl) && hdEl.TryGetInt32(out var hdVal) ? hdVal : 1;
+        var useProviderProxy = payload.TryGetProperty("use_provider_proxy", out var ppEl) && ppEl.ValueKind == JsonValueKind.True;
+        var branchOrCommit = GetStr(payload, "branch_or_commit")?.Trim();
+        var permissionMode = GetStr(payload, "permission_mode")?.Trim();
+        var teammateHandle = GetStr(payload, "teammate_handle")?.Trim();
+        var parentRunId = GetStr(payload, "parent_run_id")?.Trim();
+        var parentSessionId = GetStr(payload, "parent_session_id")?.Trim();
+        var writeScope = ParseStringArray(payload, "write_scope");
+        var hopChain = ParseStringArray(payload, "hop_chain");
+
+        var controllerDeviceId = FormatPeerDeviceId(session.Binding.Id);
+        var controllerDisplayName = string.IsNullOrWhiteSpace(session.Binding.SpaceName)
+            ? session.Binding.ServerUrl
+            : session.Binding.SpaceName;
+
+        try
+        {
+            await using var peerScope = await AcquireUserPeerScopeAsync(ct).ConfigureAwait(false);
+            var authorizer = _delegationAuthorizer ?? peerScope.Services?.GetService<IPeerInboundDelegationAuthorizer>();
+            if (authorizer is null)
+            {
+                await SendWorkspaceDelegateErrorAsync(session, correlationId, delegationId, 503, "delegation_unavailable", "Peer delegation authorization service is not registered.", ct).ConfigureAwait(false);
+                return;
+            }
+
+            var (localIdentity, _) = await authorizer.AuthorizeInboundDelegationAsync(
+                controllerDeviceId: controllerDeviceId,
+                targetProjectId: remoteProjectId,
+                hopDepth: hopDepth,
+                hopChain: hopChain,
+                requireProviderProxy: useProviderProxy,
+                cancellationToken: ct).ConfigureAwait(false);
+
+            var executor = _delegationExecutor
+                ?? _services?.GetService<IDenvWorkspaceDelegationExecutor>()
+                ?? peerScope.Services?.GetService<IDenvWorkspaceDelegationExecutor>();
+            if (executor is null)
+            {
+                await SendWorkspaceDelegateErrorAsync(session, correlationId, delegationId, 503, "delegation_unavailable", "Workspace delegation executor is not registered on this Office host.", ct).ConfigureAwait(false);
+                return;
+            }
+
+            var result = await executor.ExecuteDelegationAsync(
+                controllerDeviceId,
+                controllerDisplayName,
+                new PeerInboundDelegateRequestDto
+                {
+                    DelegationId = delegationId,
+                    ParentRunId = parentRunId,
+                    ParentSessionId = parentSessionId,
+                    ProjectId = remoteProjectId,
+                    RemoteProjectId = remoteProjectId,
+                    TeammateHandle = teammateHandle,
+                    Goal = goal,
+                    BranchOrCommit = branchOrCommit,
+                    WriteScope = writeScope,
+                    HopDepth = hopDepth,
+                    HopChain = hopChain,
+                    UseProviderProxy = useProviderProxy,
+                    PermissionMode = string.IsNullOrWhiteSpace(permissionMode) ? "default" : permissionMode
+                },
+                ct).ConfigureAwait(false);
+
+            await session.SendFrameAsync("workspace.delegate_result", env.Id, new
+            {
+                ok = true,
+                delegation_id = result.DelegationId,
+                remote_device_id = string.IsNullOrWhiteSpace(result.RemoteDeviceId) ? localIdentity.LocalDeviceId : result.RemoteDeviceId,
+                remote_device_name = string.IsNullOrWhiteSpace(result.RemoteDeviceName) ? localIdentity.DisplayName : result.RemoteDeviceName,
+                remote_session_id = result.RemoteSessionId,
+                remote_run_id = result.RemoteRunId,
+                status = result.Status,
+                awaiting_approval = string.Equals(result.Status, "awaiting_approval", StringComparison.OrdinalIgnoreCase),
+                hop_depth = result.HopDepth,
+                runtime_badge = result.RuntimeBadge
+            }, ct).ConfigureAwait(false);
+        }
+        catch (PeerException pex)
+        {
+            await SendWorkspaceDelegateErrorAsync(session, correlationId, delegationId, pex.StatusCode, pex.Code, pex.Message, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "DenvBridge workspace.delegate failed for binding {BindingId}.", session.Binding.Id);
+            await SendWorkspaceDelegateErrorAsync(session, correlationId, delegationId, 500, "delegation_failed", ex.Message, ct).ConfigureAwait(false);
+        }
+    }
+
+    private static Task SendWorkspaceDelegateErrorAsync(
+        BindingSession session,
+        string? envelopeId,
+        string delegationId,
+        int statusCode,
+        string code,
+        string message,
+        CancellationToken ct) =>
+        session.SendFrameAsync("workspace.delegate_result", envelopeId, new
+        {
+            ok = false,
+            delegation_id = delegationId,
+            status_code = statusCode,
+            code,
+            message
+        }, ct);
+
+    private static IReadOnlyList<string> ParseStringArray(JsonElement obj, string prop)
+    {
+        if (!obj.TryGetProperty(prop, out var el) || el.ValueKind != JsonValueKind.Array)
+            return [];
+        var list = new List<string>();
+        foreach (var item in el.EnumerateArray())
+        {
+            if (item.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(item.GetString()))
+                list.Add(item.GetString()!.Trim());
+        }
+        return list;
+    }
+
+    // ── Unified Peers Projection & Policy Helpers ──
+
+    private readonly record struct ResolvedPeerServicesScope(IServiceProvider? Services, IAsyncDisposable? Lease) : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync() => Lease?.DisposeAsync() ?? ValueTask.CompletedTask;
+    }
+
+    private async ValueTask<ResolvedPeerServicesScope> AcquireUserPeerScopeAsync(CancellationToken ct)
+    {
+        if (_userPeerScopeFactory is { } factory)
+        {
+            try
+            {
+                var (services, lease) = await factory(ct).ConfigureAwait(false);
+                return new ResolvedPeerServicesScope(services, lease);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "DenvBridge could not acquire user storage scope; falling back to root services.");
+            }
+        }
+        return new ResolvedPeerServicesScope(_services, null);
+    }
+
+    private async Task<PeerLocalIdentitySnapshot?> TryEnsureLocalPeerIdentityAsync(CancellationToken ct)
+    {
+        try
+        {
+            if (_peerIdentityService is not null)
+                return await _peerIdentityService.EnsureLocalIdentityAsync(ct).ConfigureAwait(false);
+            await using var scope = await AcquireUserPeerScopeAsync(ct).ConfigureAwait(false);
+            if (scope.Services?.GetService<IPeerIdentityService>() is { } svc)
+                return await svc.EnsureLocalIdentityAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "DenvBridge local peer identity lookup failed; continuing with fallback metadata.");
+        }
+        return null;
+    }
+
+    private async Task<PeerAccessPolicyDto?> TryGetBindingPolicyAsync(string bindingId, CancellationToken ct)
+    {
+        try
+        {
+            var controllerId = FormatPeerDeviceId(bindingId);
+            if (_peerPolicyService is not null)
+                return await _peerPolicyService.GetPolicyAsync(controllerId, ct).ConfigureAwait(false);
+            await using var scope = await AcquireUserPeerScopeAsync(ct).ConfigureAwait(false);
+            if (scope.Services?.GetService<IPeerPolicyService>() is { } svc)
+                return await svc.GetPolicyAsync(controllerId, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "DenvBridge policy lookup skipped for binding {BindingId}.", bindingId);
+        }
+        return null;
+    }
+
+    internal bool ResolveEffectiveCompanionSync(string bindingId, Guid companionId, PeerAccessPolicyDto? policy)
+    {
+        if (policy is not null)
+        {
+            var mode = (policy.CompanionMode ?? "all").Trim().ToLowerInvariant();
+            if (mode == "none") return false;
+            if (mode == "selected")
+            {
+                var idStr = companionId.ToString("D");
+                return policy.CompanionIds.Any(id => string.Equals(id, idStr, StringComparison.OrdinalIgnoreCase));
+            }
+        }
+        return _store.IsCompanionSyncEnabled(bindingId, companionId);
+    }
+
+    private async Task SynchronizePolicyCompanionToggleAsync(string bindingId, Guid companionId, bool syncEnabled, CancellationToken ct)
+    {
+        try
+        {
+            var controllerId = FormatPeerDeviceId(bindingId);
+            await using var scope = await AcquireUserPeerScopeAsync(ct).ConfigureAwait(false);
+            var policySvc = _peerPolicyService ?? scope.Services?.GetService<IPeerPolicyService>();
+            if (policySvc is null) return;
+
+            var existing = await policySvc.GetPolicyAsync(controllerId, ct).ConfigureAwait(false);
+            if (existing is null) return;
+
+            var mode = (existing.CompanionMode ?? "all").Trim().ToLowerInvariant();
+            var idStr = companionId.ToString("D");
+            if (mode == "selected")
+            {
+                var nextIds = new HashSet<string>(existing.CompanionIds, StringComparer.OrdinalIgnoreCase);
+                if (syncEnabled) nextIds.Add(idStr);
+                else nextIds.Remove(idStr);
+                await policySvc.UpdateGrantPolicyAsync(controllerId, new PeerUpdateAccessPolicyRequestDto
+                {
+                    CompanionMode = "selected",
+                    CompanionIds = nextIds.ToArray()
+                }, ct).ConfigureAwait(false);
+            }
+            else if (mode == "none" && syncEnabled)
+            {
+                await policySvc.UpdateGrantPolicyAsync(controllerId, new PeerUpdateAccessPolicyRequestDto
+                {
+                    CompanionMode = "selected",
+                    CompanionIds = [idStr]
+                }, ct).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "DenvBridge failed to sync companion toggle into peer_access_policies for binding {BindingId}.", bindingId);
+        }
+    }
+
+    /// <summary>
+    /// Projects ONLY governance records (<c>peer_grants</c> + <c>peer_access_policies</c>) for a bound
+    /// Denv channel so <c>PUT /api/v1/peers/grants/denv:{bindingId}/policy</c> governs it seamlessly.
+    /// NEVER inserts Denv rows into the mTLS <c>peer_devices</c> table; <c>GET /api/v1/peers/devices</c>
+    /// surfaces Denv channels as read-only live projections.
+    /// </summary>
+    private async Task ProjectBindingGrantToPeersAsync(DenvBridgeBindingRecord binding, PeerLocalIdentitySnapshot? knownIdentity, CancellationToken ct)
+    {
+        try
+        {
+            await using var scope = await AcquireUserPeerScopeAsync(ct).ConfigureAwait(false);
+            var policySvc = _peerPolicyService ?? scope.Services?.GetService<IPeerPolicyService>();
+            if (policySvc is null) return;
+
+            var identity = knownIdentity ?? await TryEnsureLocalPeerIdentityAsync(ct).ConfigureAwait(false);
+            var fingerprint = identity?.LocalFingerprint is { Length: 64 } fp
+                ? fp
+                : ComputeFallbackFingerprint(binding.ServerUrl, binding.SpaceId);
+            var peerDeviceId = FormatPeerDeviceId(binding.Id);
+            var displayName = string.IsNullOrWhiteSpace(binding.SpaceName) ? binding.ServerUrl : binding.SpaceName;
+
+            await policySvc.UpsertGrantAsync(new PeerUpsertGrantRequestDto
+            {
+                ControllerDeviceId = peerDeviceId,
+                DisplayName = displayName,
+                Transport = "denv",
+                CertificateFingerprint = fingerprint,
+                AccountIdentity = binding.ServerUrl,
+                OrganizationId = binding.SpaceId,
+                DefaultRole = "operator",
+                DefaultCompanionMode = "all"
+            }, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "DenvBridge peer grant projection skipped for binding {BindingId}.", binding.Id);
+        }
+    }
+
+    private async Task RemoveBindingGrantFromPeersAsync(string bindingId, CancellationToken ct)
+    {
+        try
+        {
+            await using var scope = await AcquireUserPeerScopeAsync(ct).ConfigureAwait(false);
+            var peerDeviceId = FormatPeerDeviceId(bindingId);
+            var policySvc = _peerPolicyService ?? scope.Services?.GetService<IPeerPolicyService>();
+            if (policySvc is not null)
+                await policySvc.RevokeGrantAsync(peerDeviceId, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "DenvBridge peer grant cleanup skipped for binding {BindingId}.", bindingId);
+        }
+    }
+
+    private static string ComputeFallbackFingerprint(string serverUrl, string spaceId)
+    {
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes($"denv:{serverUrl}:{spaceId}"));
+        return Convert.ToHexString(bytes).ToLowerInvariant();
+    }
+
     // ── Helpers ──
 
     private static Task SendChatErrorAsync(
@@ -1540,9 +2086,12 @@ public sealed class DenvBridgeConnectionManager : BackgroundService
         }, ct);
     }
 
-    private DenvBridgeBindingDto ToBindingDto(DenvBridgeBindingRecord b, IReadOnlyList<CompanionAgentRecord> activeCompanions)
+    private DenvBridgeBindingDto ToBindingDto(
+        DenvBridgeBindingRecord b,
+        IReadOnlyList<CompanionAgentRecord> activeCompanions,
+        PeerAccessPolicyDto? policy = null)
     {
-        var syncedCount = activeCompanions.Count(c => _store.IsCompanionSyncEnabled(b.Id, c.Id));
+        var syncedCount = activeCompanions.Count(c => ResolveEffectiveCompanionSync(b.Id, c.Id, policy));
         _sessions.TryGetValue(b.Id, out var s);
         var status = s?.Status ?? (b.Paused ? "paused" : "offline");
         return new DenvBridgeBindingDto(
@@ -1558,7 +2107,8 @@ public sealed class DenvBridgeConnectionManager : BackgroundService
             LastHeartbeatAt: s?.LastHeartbeatAt,
             SyncedCompanionCount: syncedCount,
             TotalCompanionCount: activeCompanions.Count,
-            CreatedAt: b.CreatedAt);
+            CreatedAt: b.CreatedAt,
+            LocalDeviceId: b.LocalDeviceId);
     }
 
     private static DenvRecruitmentCardWire MapRecruitmentCard(CompanionRecruitmentEventRecord ev, string? denvConvId, string? topicId) =>
@@ -1620,6 +2170,23 @@ public sealed class DenvBridgeConnectionManager : BackgroundService
 
     private static string BuildWsUrlFromHttp(string httpUrl) =>
         BuildWsOriginFromHttp(httpUrl.TrimEnd('/')) + "/ws/v1/office-bridge";
+
+    private static string DetectNodeOs()
+    {
+        if (OperatingSystem.IsWindows()) return "windows";
+        if (OperatingSystem.IsMacOS()) return "macos";
+        if (OperatingSystem.IsLinux()) return "linux";
+        return "unknown";
+    }
+
+    private static string DetectNodeArch() => RuntimeInformation.OSArchitecture switch
+    {
+        Architecture.X64 => "amd64",
+        Architecture.Arm64 => "arm64",
+        Architecture.X86 => "386",
+        Architecture.Arm => "arm",
+        var other => other.ToString().ToLowerInvariant()
+    };
 
     private static string? GetStr(JsonElement obj, string prop)
     {

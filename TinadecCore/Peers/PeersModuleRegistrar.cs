@@ -34,6 +34,7 @@ public sealed class PeersModuleRegistrar : IModuleRegistrar
         builder.Services.TryAddSingleton<IPeerTransportLoopbackClient, HttpPeerTransportLoopbackClient>();
         builder.Services.AddSingleton<PeerDelegationService>();
         builder.Services.AddSingleton<IPeerDelegationCoordinator>(sp => sp.GetRequiredService<PeerDelegationService>());
+        builder.Services.AddSingleton<IPeerInboundDelegationAuthorizer>(sp => sp.GetRequiredService<PeerDelegationService>());
 
         builder.RegisterModule(new ModuleDescriptor
         {

@@ -76,17 +76,49 @@ public sealed partial class TinaChatService : ITinaChatExecutionResults
     private async Task<ChatParticipant[]> EntitledAudienceAsync(TinaChatDbContext db, TenantContext scope, ChatConversation conversation,
         ChatParticipant actor, ChatMessage brief, CancellationToken ct)
     {
-        var entitled = await db.Audiences.Where(x => x.MessageId == brief.Id && x.CanReadOriginal).Select(x => x.ParticipantId).ToListAsync(ct);
-        var permitted = new List<ChatParticipant>();
-        foreach (var id in entitled.Append(actor.Id).Distinct())
+        var entitled = await db.Audiences.AsNoTracking().Where(x => x.MessageId == brief.Id && x.CanReadOriginal)
+            .Select(x => x.ParticipantId).ToListAsync(ct);
+        var ids = entitled.Append(actor.Id).Distinct().ToArray();
+        if (ids.Length == 0) return [];
+
+        var participants = await db.Participants.AsNoTracking()
+            .Where(x => x.TenantId == scope.TenantId && ids.Contains(x.Id))
+            .ToDictionaryAsync(x => x.Id, ct);
+        var activeMembers = await db.Members.AsNoTracking()
+            .Where(x => x.ConversationId == conversation.Id && ids.Contains(x.ParticipantId) && x.Status == "active")
+            .ToDictionaryAsync(x => x.ParticipantId, ct);
+        var workspaceIds = participants.Values.Select(p => p.WorkspaceId)
+            .Append(actor.WorkspaceId).Append(conversation.WorkspaceId).Distinct().ToArray();
+        var policies = workspaceIds.Length <= 1
+            ? new Dictionary<Guid, ChatWorkspacePolicy>()
+            : await LoadPoliciesAsync(db, scope.TenantId, workspaceIds, ct);
+        var allBriefMessages = await PreloadProvenanceMessagesAsync(db, scope.TenantId, [brief], ct, conversation.Id);
+        var allBriefIds = allBriefMessages.Keys.ToArray();
+        var briefAudiences = (await db.Audiences.AsNoTracking()
+            .Where(x => allBriefIds.Contains(x.MessageId) && ids.Contains(x.ParticipantId))
+            .ToArrayAsync(ct))
+            .ToDictionary(x => (x.MessageId, x.ParticipantId));
+        var briefSenderIds = allBriefMessages.Values.Select(m => m.SenderId).Distinct().ToArray();
+        var senders = await db.Participants.AsNoTracking()
+            .Where(x => x.TenantId == scope.TenantId && briefSenderIds.Contains(x.Id))
+            .ToDictionaryAsync(x => x.Id, ct);
+        var wsCache = new Dictionary<(Guid, Guid, Guid), bool>();
+
+        var permitted = new List<ChatParticipant>(ids.Length);
+        foreach (var id in ids)
         {
-            var participant = await db.Participants.SingleOrDefaultAsync(x => x.Id == id && x.TenantId == scope.TenantId, ct);
-            if (participant is null || participant.Status != "active") continue;
-            var member = await db.Members.SingleOrDefaultAsync(x => x.ConversationId == conversation.Id && x.ParticipantId == id && x.Status == "active", ct);
-            if (member is null) continue;
-            if (!await identity.IsWorkspaceMemberAsync(scope.TenantId, participant.WorkspaceId, participant.OwnerPrincipalId, ct)) continue;
-            if (!await CanCommunicateAsync(db, conversation, actor.WorkspaceId, participant.WorkspaceId, ct)) continue;
-            if (!await CanReadAsync(db, conversation, participant, brief, ct)) continue;
+            if (!participants.TryGetValue(id, out var participant) || participant.Status != "active") continue;
+            if (!activeMembers.TryGetValue(id, out var member)) continue;
+            var wsKey = (scope.TenantId, participant.WorkspaceId, participant.OwnerPrincipalId);
+            if (!wsCache.TryGetValue(wsKey, out var wsMember))
+            {
+                wsMember = await identity.IsWorkspaceMemberAsync(scope.TenantId, participant.WorkspaceId, participant.OwnerPrincipalId, ct);
+                wsCache[wsKey] = wsMember;
+            }
+            if (!wsMember) continue;
+            if (!CanCommunicate(conversation, actor.WorkspaceId, participant.WorkspaceId, policies)) continue;
+            var cache = new ReadAuthCache(member, allBriefMessages, briefAudiences, senders, policies, wsCache);
+            if (!await CanReadAsync(db, conversation, participant, brief, ct, cache: cache)) continue;
             permitted.Add(participant);
         }
         return permitted.ToArray();

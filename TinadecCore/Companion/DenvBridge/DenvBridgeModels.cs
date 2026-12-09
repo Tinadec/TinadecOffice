@@ -41,6 +41,7 @@ public sealed class DenvBridgeBindingRecord
     public string SpaceId { get; set; } = string.Empty;
     public string SpaceName { get; set; } = string.Empty;
     public string NodeName { get; set; } = string.Empty;
+    public string? LocalDeviceId { get; set; }
     public string HostLabel { get; set; } = string.Empty;
     public string GatewayUrl { get; set; } = string.Empty;
     public bool Paused { get; set; }
@@ -79,7 +80,9 @@ public sealed record DenvBridgeDiscoverDto(
     int BindingsCount,
     bool BridgeReady,
     string StoreStatus = "ok",
-    string? StoreError = null);
+    string? StoreError = null,
+    string? LocalDeviceId = null,
+    string? CertificateFingerprint = null);
 
 public sealed record DenvBridgeBindingDto(
     string Id,
@@ -94,7 +97,8 @@ public sealed record DenvBridgeBindingDto(
     DateTimeOffset? LastHeartbeatAt,
     int SyncedCompanionCount,
     int TotalCompanionCount,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    string? LocalDeviceId = null);
 
 public sealed record DenvBridgeCompanionSyncItemDto(
     string BindingId,

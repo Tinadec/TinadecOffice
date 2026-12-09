@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using TinadecCore.Abstractions.Ports;
 using TinadecCore.AgentConfiguration;
+using TinadecCore.Companion;
+using TinadecCore.Companion.DenvBridge;
 using TinadecCore.Contracts.Dtos;
 using TinadecCore.Contracts.Events;
 using TinadecCore.DmaEA;
@@ -42,6 +44,20 @@ public static class PeerDeviceEndpoints
 
     public static IEndpointRouteBuilder MapPeerDeviceEndpoints(this IEndpointRouteBuilder app)
     {
+        if (app.ServiceProvider.GetService<DenvBridgeConnectionManager>() is { } denvBridgeMgr)
+        {
+            denvBridgeMgr.SetWorkspaceDelegationExecutor(new CoreDenvWorkspaceDelegationExecutor(app.ServiceProvider));
+            denvBridgeMgr.SetUserPeerScopeFactory(async ct =>
+            {
+                if (app.ServiceProvider.GetService<IStorageScopeRegistry>() is { } registry)
+                {
+                    var lease = await registry.AcquireAsync("user", ct).ConfigureAwait(false);
+                    return (lease.Services, (IAsyncDisposable?)lease);
+                }
+                return (app.ServiceProvider, null);
+            });
+        }
+
         // --- A. Local Management Plane (/api/v1/peers/*) ---
         var mgmt = app.MapGroup("/api/v1/peers")
             .AddEndpointFilter(EnforceLocalManagementOnlyAsync);
@@ -100,7 +116,30 @@ public static class PeerDeviceEndpoints
         {
             await using var scope = await AcquireUserPeerScopeAsync(ctx, ct).ConfigureAwait(false);
             var pairing = scope.Services.GetRequiredService<IPeerPairingService>();
-            var devices = await pairing.ListDevicesAsync(ct).ConfigureAwait(false);
+            var devices = (await pairing.ListDevicesAsync(ct).ConfigureAwait(false)).ToList();
+
+            if (ctx.RequestServices.GetService<DenvBridgeConnectionManager>() is { } denvMgr)
+            {
+                var tenantId = ctx.RequestServices.GetService<ITenantContextAccessor>()?.Current.TenantId ?? Guid.Empty;
+                var denvDevices = await denvMgr.BuildUnifiedPeerDevicesAsync(tenantId, ct).ConfigureAwait(false);
+                var byId = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                for (var i = 0; i < devices.Count; i++)
+                {
+                    byId[devices[i].DeviceId] = i;
+                }
+                foreach (var denvDev in denvDevices)
+                {
+                    if (byId.TryGetValue(denvDev.DeviceId, out var existingIdx))
+                    {
+                        devices[existingIdx] = denvDev;
+                    }
+                    else
+                    {
+                        devices.Add(denvDev);
+                    }
+                }
+            }
+
             return Results.Ok(new { devices });
         });
 
@@ -135,6 +174,34 @@ public static class PeerDeviceEndpoints
         {
             if (input is null)
                 return Problem(ctx, StatusCodes.Status400BadRequest, "invalid_request", "Pair request body is required.");
+
+            if (string.Equals(input.Transport, PeerConstants.TransportDenv, StringComparison.OrdinalIgnoreCase))
+            {
+                var denvMgr = ctx.RequestServices.GetService<DenvBridgeConnectionManager>();
+                if (denvMgr is null)
+                    return Problem(ctx, StatusCodes.Status503ServiceUnavailable, PeerErrorCodes.Unreachable, "Denv bridge service is not enabled on this host.");
+
+                var tenantId = ctx.RequestServices.GetService<ITenantContextAccessor>()?.Current.TenantId ?? Guid.Empty;
+                try
+                {
+                    var binding = await denvMgr.PairAsync(
+                        tenantId,
+                        new DenvBridgePairRequest(
+                            ServerUrl: !string.IsNullOrWhiteSpace(input.ServerUrl) ? input.ServerUrl : input.Address,
+                            Code: !string.IsNullOrWhiteSpace(input.Code) ? input.Code : input.PairingCode,
+                            NodeName: !string.IsNullOrWhiteSpace(input.NodeName) ? input.NodeName : input.DisplayName,
+                            HostLabel: input.HostLabel,
+                            GatewayUrl: input.GatewayUrl),
+                        ct).ConfigureAwait(false);
+                    var denvDevice = await denvMgr.ToUnifiedPeerDeviceDtoAsync(binding, ct).ConfigureAwait(false);
+                    return Results.Json(denvDevice, statusCode: StatusCodes.Status201Created);
+                }
+                catch (CompanionException ex)
+                {
+                    return Problem(ctx, ex.StatusCode, ex.Code, ex.Message);
+                }
+            }
+
             await using var scope = await AcquireUserPeerScopeAsync(ctx, ct).ConfigureAwait(false);
             var pairing = scope.Services.GetRequiredService<IPeerPairingService>();
             var device = await pairing.UpsertPairedDeviceAsync(input, ct).ConfigureAwait(false);
@@ -160,6 +227,15 @@ public static class PeerDeviceEndpoints
 
         mgmt.MapDelete("/devices/{deviceId}", async (string deviceId, HttpContext ctx, CancellationToken ct) =>
         {
+            if (DenvBridgeConnectionManager.TryParseDenvPeerDeviceId(deviceId, out var denvBindingId)
+                && ctx.RequestServices.GetService<DenvBridgeConnectionManager>() is { } denvMgr)
+            {
+                var tenantId = ctx.RequestServices.GetService<ITenantContextAccessor>()?.Current.TenantId ?? Guid.Empty;
+                var unbound = await denvMgr.UnbindAsync(tenantId, denvBindingId, ct).ConfigureAwait(false);
+                if (unbound)
+                    return Results.Ok(new { deleted = true, device_id = deviceId });
+            }
+
             await using var scope = await AcquireUserPeerScopeAsync(ctx, ct).ConfigureAwait(false);
             var shadow = scope.Services.GetRequiredService<IPeerShadowService>();
             var pairing = scope.Services.GetRequiredService<IPeerPairingService>();
@@ -172,6 +248,22 @@ public static class PeerDeviceEndpoints
 
         mgmt.MapPost("/devices/{deviceId}/connect", async (string deviceId, HttpContext ctx, CancellationToken ct) =>
         {
+            if (DenvBridgeConnectionManager.TryParseDenvPeerDeviceId(deviceId, out var denvBindingId)
+                && ctx.RequestServices.GetService<DenvBridgeConnectionManager>() is { } denvMgr)
+            {
+                var tenantId = ctx.RequestServices.GetService<ITenantContextAccessor>()?.Current.TenantId ?? Guid.Empty;
+                try
+                {
+                    var binding = await denvMgr.ReconnectAsync(tenantId, denvBindingId, ct).ConfigureAwait(false);
+                    var denvDevice = await denvMgr.ToUnifiedPeerDeviceDtoAsync(binding, ct).ConfigureAwait(false);
+                    return Results.Ok(denvDevice);
+                }
+                catch (CompanionException ex)
+                {
+                    return Problem(ctx, ex.StatusCode, ex.Code, ex.Message);
+                }
+            }
+
             await using var scope = await AcquireUserPeerScopeAsync(ctx, ct).ConfigureAwait(false);
             var pairing = scope.Services.GetRequiredService<IPeerPairingService>();
             try
@@ -198,6 +290,22 @@ public static class PeerDeviceEndpoints
 
         mgmt.MapPost("/devices/{deviceId}/disconnect", async (string deviceId, HttpContext ctx, CancellationToken ct) =>
         {
+            if (DenvBridgeConnectionManager.TryParseDenvPeerDeviceId(deviceId, out var denvBindingId)
+                && ctx.RequestServices.GetService<DenvBridgeConnectionManager>() is { } denvMgr)
+            {
+                var tenantId = ctx.RequestServices.GetService<ITenantContextAccessor>()?.Current.TenantId ?? Guid.Empty;
+                try
+                {
+                    var binding = await denvMgr.DisconnectAsync(tenantId, denvBindingId, ct).ConfigureAwait(false);
+                    var denvDevice = await denvMgr.ToUnifiedPeerDeviceDtoAsync(binding, ct).ConfigureAwait(false);
+                    return Results.Ok(denvDevice);
+                }
+                catch (CompanionException ex)
+                {
+                    return Problem(ctx, ex.StatusCode, ex.Code, ex.Message);
+                }
+            }
+
             await using var scope = await AcquireUserPeerScopeAsync(ctx, ct).ConfigureAwait(false);
             var pairing = scope.Services.GetRequiredService<IPeerPairingService>();
             try
@@ -331,6 +439,10 @@ public static class PeerDeviceEndpoints
             try
             {
                 var updated = await policy.UpdateGrantPolicyAsync(controllerDeviceId, input, ct).ConfigureAwait(false);
+                if (ctx.RequestServices.GetService<DenvBridgeConnectionManager>() is { } denvMgr)
+                {
+                    await denvMgr.NotifyPeerPolicyUpdatedAsync(controllerDeviceId, ct).ConfigureAwait(false);
+                }
                 return Results.Ok(updated);
             }
             catch (KeyNotFoundException ex)
@@ -344,6 +456,13 @@ public static class PeerDeviceEndpoints
             await using var scope = await AcquireUserPeerScopeAsync(ctx, ct).ConfigureAwait(false);
             var policy = scope.Services.GetRequiredService<IPeerPolicyService>();
             var revoked = await policy.RevokeGrantAsync(controllerDeviceId, ct).ConfigureAwait(false);
+            if (DenvBridgeConnectionManager.TryParseDenvPeerDeviceId(controllerDeviceId, out var denvBindingId)
+                && ctx.RequestServices.GetService<DenvBridgeConnectionManager>() is { } denvMgr)
+            {
+                var tenantId = ctx.RequestServices.GetService<ITenantContextAccessor>()?.Current.TenantId ?? Guid.Empty;
+                var unbound = await denvMgr.UnbindAsync(tenantId, denvBindingId, ct).ConfigureAwait(false);
+                revoked = revoked || unbound;
+            }
             return revoked
                 ? Results.Ok(new { revoked = true, controller_device_id = controllerDeviceId })
                 : Problem(ctx, StatusCodes.Status404NotFound, "not_found", $"Active peer grant for '{controllerDeviceId}' was not found.");
@@ -1529,5 +1648,214 @@ public static class PeerDeviceEndpoints
         }
 
         return null;
+    }
+
+    private sealed class CoreDenvWorkspaceDelegationExecutor(IServiceProvider rootServices) : IDenvWorkspaceDelegationExecutor
+    {
+        public async Task<PeerInboundDelegateResponseDto> ExecuteDelegationAsync(
+            string controllerDeviceId,
+            string controllerDisplayName,
+            PeerInboundDelegateRequestDto input,
+            CancellationToken ct = default)
+        {
+            var targetProjectRaw = !string.IsNullOrWhiteSpace(input.RemoteProjectId) ? input.RemoteProjectId!.Trim() : input.ProjectId?.Trim();
+            if (string.IsNullOrWhiteSpace(targetProjectRaw) || !Guid.TryParse(targetProjectRaw, out var targetProjectId))
+                throw new PeerException(400, "invalid_request", "Valid 'remote_project_id' (Guid) is required.");
+
+            var goal = input.Goal?.Trim();
+            if (string.IsNullOrWhiteSpace(goal))
+                throw new PeerException(400, "invalid_request", "Non-empty 'goal' is required.");
+
+            ResolvedPeerScope userScope;
+            if (rootServices.GetService<IStorageScopeRegistry>() is { } reg)
+            {
+                var lease = await reg.AcquireAsync("user", ct).ConfigureAwait(false);
+                userScope = new ResolvedPeerScope(lease.Services, lease, "user");
+            }
+            else
+            {
+                userScope = new ResolvedPeerScope(rootServices, null, rootServices.GetService<IScopeStorageLocations>()?.StorageId);
+            }
+
+            PeerLocalIdentitySnapshot localIdentity;
+            await using (userScope)
+            {
+                var delegationService = userScope.Services.GetRequiredService<PeerDelegationService>();
+                (localIdentity, _) = await delegationService.AuthorizeInboundDelegationAsync(
+                    controllerDeviceId,
+                    targetProjectId.ToString(),
+                    hopDepth: input.HopDepth,
+                    hopChain: input.HopChain,
+                    requireProviderProxy: input.UseProviderProxy,
+                    cancellationToken: ct).ConfigureAwait(false);
+            }
+
+            ResolvedPeerScope? projectScope = null;
+            if (rootServices.GetService<IStorageScopeRegistry>() is { } projRegistry)
+            {
+                var matching = projRegistry.List().FirstOrDefault(s => s.ProjectId == targetProjectId);
+                if (matching is not null)
+                {
+                    var lease = await projRegistry.AcquireAsync(matching.StorageId, ct).ConfigureAwait(false);
+                    projectScope = new ResolvedPeerScope(lease.Services, lease, matching.StorageId);
+                }
+                else
+                {
+                    var userLease = await projRegistry.AcquireAsync("user", ct).ConfigureAwait(false);
+                    var userProj = await userLease.Services.GetRequiredService<ProjectSessionStore>()
+                        .GetProjectAnyStatusAsync(targetProjectId, ct).ConfigureAwait(false);
+                    if (userProj is not null && userProj.LifecycleStatus == LifecycleStatuses.Active)
+                    {
+                        projectScope = new ResolvedPeerScope(userLease.Services, userLease, "user");
+                    }
+                    else
+                    {
+                        await userLease.DisposeAsync().ConfigureAwait(false);
+                    }
+                }
+            }
+            else if (rootServices.GetService<ProjectSessionStore>() is { } directStore)
+            {
+                var proj = await directStore.GetProjectAnyStatusAsync(targetProjectId, ct).ConfigureAwait(false);
+                if (proj is not null && proj.LifecycleStatus == LifecycleStatuses.Active)
+                {
+                    projectScope = new ResolvedPeerScope(rootServices, null, rootServices.GetService<IScopeStorageLocations>()?.StorageId);
+                }
+            }
+
+            if (projectScope is null)
+                throw new PeerException(404, "not_found", $"Workspace project '{targetProjectId}' was not found on worker '{localIdentity.DisplayName}'.");
+
+            await using var ownedProjectScope = projectScope.Value;
+            var sp = ownedProjectScope.Services;
+            var store = sp.GetRequiredService<ProjectSessionStore>();
+            var cfgFactory = sp.GetRequiredService<IDbContextFactory<AgentConfigurationDbContext>>();
+            var globalConfig = sp.GetRequiredService<GlobalAgentConfiguration>();
+            var tenant = sp.GetRequiredService<ITenantContextAccessor>();
+            var coordinator = sp.GetRequiredService<IFullDuplexRunCoordinator>();
+            var ingressQueue = sp.GetRequiredService<IPeerIngressQueueService>();
+
+            var modeVersionId = await ResolveWorkerDelegationModeVersionIdAsync(
+                cfgFactory, globalConfig, tenant.Current.TenantId, tenant.Current.WorkspaceId, ct).ConfigureAwait(false)
+                ?? throw new PeerException(409, "agent_mode_not_configured", "No published Agent Mode is configured on the worker workspace.");
+
+            var modeFactory = await AgentConfigurationLookup.SelectModeFactoryAsync(
+                cfgFactory, globalConfig, tenant.Current.TenantId, tenant.Current.WorkspaceId, modeVersionId, ct).ConfigureAwait(false);
+            ConversationIdentityResolver.ConversationIdentity? identity;
+            await using (var cfg = await modeFactory.CreateDbContextAsync(ct).ConfigureAwait(false))
+            {
+                var modeVersion = await cfg.ModeVersions.AsNoTracking()
+                    .FirstOrDefaultAsync(x => x.Id == modeVersionId
+                        && x.TenantId == tenant.Current.TenantId
+                        && x.WorkspaceId == tenant.Current.WorkspaceId
+                        && x.Status == "published", ct).ConfigureAwait(false)
+                    ?? throw new PeerException(409, "agent_mode_not_configured", "Default Agent Mode version is unavailable.");
+
+                var definitions = await cfg.AgentDefinitions.AsNoTracking()
+                    .Where(x => x.TenantId == tenant.Current.TenantId && x.WorkspaceId == tenant.Current.WorkspaceId)
+                    .Select(x => new ConversationIdentityResolver.DefinitionInput(x.Id, x.Slug, x.Layer, x.CapabilitiesJson))
+                    .ToListAsync(ct).ConfigureAwait(false);
+                identity = ConversationIdentityResolver.Resolve(modeVersion.SnapshotJson, definitions)
+                    ?? throw new PeerException(409, "agent_mode_not_configured", "Default Agent Mode does not declare a conversation node.");
+            }
+
+            var delegationId = string.IsNullOrWhiteSpace(input.DelegationId) ? $"denv_del_{Guid.NewGuid():N}" : input.DelegationId.Trim();
+            var writeScope = input.WriteScope?.Select(path => path?.Trim().Replace('\\', '/') ?? "").Distinct(StringComparer.Ordinal).ToArray();
+            if (writeScope?.Any(path => path.Contains(':') || path.Split('/').Any(part => part is "" or "." or "..")) == true)
+                throw new PeerException(400, "invalid_request", "write_scope requires workspace-relative path prefixes.");
+
+            var permissionMode = string.IsNullOrWhiteSpace(input.PermissionMode) ? "default" : input.PermissionMode.Trim().ToLowerInvariant();
+            var titleGoal = goal.Length <= 80 ? goal : goal[..80] + "…";
+            var session = await store.CreateSessionAsync(
+                targetProjectId,
+                $"[Denv:{controllerDisplayName}] {titleGoal}",
+                modeVersionId,
+                meetingModelOverride: null,
+                identity.NodeKey,
+                identity.TemplateSlug,
+                ct,
+                stableSessionId: PeerDelegationConstants.StableId(controllerDeviceId, delegationId),
+                viewMode: "flat",
+                permissionMode: permissionMode,
+                origin: PeerDelegationConstants.FormatSessionOrigin(input.HopDepth)).ConfigureAwait(false);
+
+            var hopChain = (input.HopChain ?? [])
+                .Where(h => !string.IsNullOrWhiteSpace(h))
+                .Select(h => h.Trim())
+                .Append(controllerDeviceId)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+
+            PeerInboundDelegationRuntimeRegistry.Register(new PeerInboundDelegationContext(
+                SessionId: session.Id.ToString(),
+                RunId: null,
+                DelegationId: delegationId,
+                ControllerDeviceId: controllerDeviceId,
+                ControllerDisplayName: controllerDisplayName,
+                HopDepth: input.HopDepth,
+                HopChain: hopChain));
+
+            var clientReqId = $"delegate-{delegationId}";
+            var ingressOutcome = await ingressQueue.ExecuteSerializedAsync(
+                new PeerIngressSubmitCommand(
+                    SessionId: session.Id.ToString(),
+                    ClientRequestId: clientReqId,
+                    OriginDeviceId: controllerDeviceId,
+                    OriginDisplayName: controllerDisplayName,
+                    Method: "denv.workspace.delegate",
+                    PayloadJson: JsonSerializer.Serialize(new { content = goal, client_request_id = clientReqId })),
+                async (_, innerCt) =>
+                {
+                    var submitted = await coordinator.SubmitAsync(new FullDuplexInvocation(
+                        SessionId: session.Id,
+                        Content: goal,
+                        ClientMessageId: clientReqId,
+                        PermissionMode: permissionMode,
+                        TargetRunId: null,
+                        ExpectedContextRevision: null,
+                        ModeVersionId: modeVersionId,
+                        QueueBehindActiveRun: false,
+                        PeerWriteScope: writeScope), innerCt).ConfigureAwait(false);
+                    return new PeerIngressWorkResult(
+                        Accepted: true,
+                        HttpStatusCode: StatusCodes.Status201Created,
+                        RunId: submitted.RunId.ToString(),
+                        TurnId: submitted.TurnId.ToString(),
+                        MessageId: submitted.MessageId.ToString(),
+                        LastEventSeq: 0,
+                        ResponseJson: JsonSerializer.Serialize(new { run_id = submitted.RunId, session_id = session.Id }));
+                },
+                ct).ConfigureAwait(false);
+
+            var remoteRunId = ingressOutcome.RunId;
+            if (!string.IsNullOrWhiteSpace(remoteRunId))
+                PeerInboundDelegationRuntimeRegistry.AttachRun(session.Id.ToString(), remoteRunId);
+
+            var status = "running";
+            if (Guid.TryParse(remoteRunId, out var runGuid) && sp.GetService<ILifecycleManager>() is { } lifecycle)
+            {
+                try
+                {
+                    var runState = await lifecycle.GetRunStateAsync(runGuid.ToString(), ct).ConfigureAwait(false);
+                    status = PeerDelegationService.NormalizeDelegationStatus(RunStatusToWire(runState.Status));
+                }
+                catch { /* default running */ }
+            }
+
+            return new PeerInboundDelegateResponseDto
+            {
+                DelegationId = delegationId,
+                RemoteDeviceId = localIdentity.LocalDeviceId,
+                RemoteDeviceName = localIdentity.DisplayName,
+                RemoteSessionId = session.Id.ToString(),
+                RemoteRunId = remoteRunId,
+                RemoteStorageId = ownedProjectScope.StorageId,
+                TeammateHandle = string.IsNullOrWhiteSpace(input.TeammateHandle) ? $"denv-{localIdentity.DisplayName}" : input.TeammateHandle.Trim(),
+                Status = status,
+                HopDepth = input.HopDepth,
+                ProviderProxyEnabled = input.UseProviderProxy,
+                RuntimeBadge = $"peer:{localIdentity.DisplayName}"
+            };
+        }
     }
 }

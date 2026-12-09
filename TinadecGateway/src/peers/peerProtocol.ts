@@ -50,6 +50,7 @@ export const PEER_ERROR_CODES = [
   'policy_denied',
   'device_offline',
   'submission_uncertain',
+  'unsupported_transport',
 ] as const;
 
 export type PeerErrorCode = (typeof PEER_ERROR_CODES)[number];
@@ -70,6 +71,8 @@ export function peerErrorHttpStatus(code: PeerErrorCode): number {
       return 403;
     case 'unauthorized':
       return 401;
+    case 'unsupported_transport':
+      return 400;
     case 'protocol_major_mismatch':
       return 409;
     case 'encryption_unavailable':

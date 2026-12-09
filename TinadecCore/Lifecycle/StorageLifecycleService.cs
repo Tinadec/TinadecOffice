@@ -10,7 +10,7 @@ using TinadecCore.Persistence;
 
 namespace TinadecCore.Lifecycle;
 
-public sealed class StorageLifecycleService : IStorageMigrationParticipant, IRunStreamPublicationSource
+public sealed class StorageLifecycleService : IStorageMigrationParticipant, IRunStreamPublicationSource, IRunTerminalPublicationSource
 {
     private readonly ConcurrentDictionary<Guid, SemaphoreSlim> RunLocks = new();
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
@@ -24,6 +24,55 @@ public sealed class StorageLifecycleService : IStorageMigrationParticipant, IRun
     private TaskCompletionSource<bool> _eventSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly object _streamListenersGate = new();
     private Action<Guid, DurableRunStreamChunk>[] _streamListeners = [];
+    private readonly object _terminalListenersGate = new();
+    private Action<Guid, RunStatus>[] _terminalListeners = [];
+
+    public IDisposable SubscribeRunTerminal(Action<Guid, RunStatus> listener)
+    {
+        ArgumentNullException.ThrowIfNull(listener);
+        lock (_terminalListenersGate)
+        {
+            _terminalListeners = [.. _terminalListeners, listener];
+        }
+        return new RunTerminalSubscription(this, listener);
+    }
+
+    private void UnsubscribeRunTerminal(Action<Guid, RunStatus> listener)
+    {
+        lock (_terminalListenersGate)
+        {
+            var idx = Array.IndexOf(_terminalListeners, listener);
+            if (idx < 0) return;
+            if (_terminalListeners.Length == 1)
+            {
+                _terminalListeners = [];
+                return;
+            }
+            var next = new Action<Guid, RunStatus>[_terminalListeners.Length - 1];
+            Array.Copy(_terminalListeners, 0, next, 0, idx);
+            Array.Copy(_terminalListeners, idx + 1, next, idx, _terminalListeners.Length - idx - 1);
+            _terminalListeners = next;
+        }
+    }
+
+    private void NotifyRunTerminalListeners(Guid runId, RunStatus status)
+    {
+        var listeners = Volatile.Read(ref _terminalListeners);
+        foreach (var listener in listeners)
+        {
+            try { listener(runId, status); } catch { /* terminal observers must never fault durable persistence */ }
+        }
+    }
+
+    private sealed class RunTerminalSubscription(StorageLifecycleService owner, Action<Guid, RunStatus> listener) : IDisposable
+    {
+        private int _disposed;
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) == 0)
+                owner.UnsubscribeRunTerminal(listener);
+        }
+    }
 
     public IDisposable SubscribeRunStream(Action<Guid, DurableRunStreamChunk> listener)
     {
@@ -268,7 +317,7 @@ public sealed class StorageLifecycleService : IStorageMigrationParticipant, IRun
         // read/SaveChanges pair lets cancel/fail/complete all validate the same old
         // status and then overwrite one another; the conditional update makes the
         // terminal claim itself atomic across hosts and DbContext instances.
-        await db.Runs
+        var updated = await db.Runs
             .Where(x => x.Id == runId
                 && x.Status != "completed"
                 && x.Status != "failed"
@@ -278,6 +327,10 @@ public sealed class StorageLifecycleService : IStorageMigrationParticipant, IRun
                 .SetProperty(x => x.CompletedAt, x => x.CompletedAt ?? now)
                 .SetProperty(x => x.UpdatedAt, now), cancellationToken)
             .ConfigureAwait(false);
+        if (updated > 0)
+        {
+            NotifyRunTerminalListeners(runId, RunStatus.Completed);
+        }
     }
 
     public async Task<bool> TryClaimRunCompletionAsync(
@@ -433,6 +486,17 @@ public sealed class StorageLifecycleService : IStorageMigrationParticipant, IRun
             if (updated == 1)
             {
                 await CascadeChildStatusAsync(db, runId, target, now, cancellationToken).ConfigureAwait(false);
+                if (RunStatusMachine.IsTerminal(target))
+                {
+                    var terminalStatus = target switch
+                    {
+                        "completed" => RunStatus.Completed,
+                        "failed" => RunStatus.Failed,
+                        "cancelled" => RunStatus.Cancelled,
+                        _ => RunStatus.Completed,
+                    };
+                    NotifyRunTerminalListeners(runId, terminalStatus);
+                }
                 return;
             }
         }

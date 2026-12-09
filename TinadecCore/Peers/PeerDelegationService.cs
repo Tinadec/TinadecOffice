@@ -159,7 +159,7 @@ public sealed class HttpPeerTransportLoopbackClient : IPeerTransportLoopbackClie
 /// - Mints/attaches optional short-lived single-session <c>proxy_session_token</c>
 /// - Persists <c>peer_delegation_links</c> and projects remote <c>awaiting_approval</c> &amp; <c>runtime_badge: "peer:&lt;deviceName&gt;"</c>
 /// </summary>
-public sealed class PeerDelegationService : IPeerDelegationCoordinator
+public sealed class PeerDelegationService : IPeerDelegationCoordinator, IPeerInboundDelegationAuthorizer
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
@@ -825,11 +825,6 @@ public sealed class PeerDelegationService : IPeerDelegationCoordinator
         CancellationToken cancellationToken = default)
     {
         var localIdentity = await _identityService.EnsureLocalIdentityAsync(cancellationToken).ConfigureAwait(false);
-        if (!localIdentity.InboundEnabled)
-        {
-            throw new PeerException(403, PeerErrorCodes.InboundDisabled, "Inbound peer connections are disabled on this device.");
-        }
-
         var normalizedController = controllerDeviceId?.Trim() ?? string.Empty;
         if (string.IsNullOrWhiteSpace(normalizedController)
             || string.Equals(normalizedController, "local", StringComparison.OrdinalIgnoreCase))
@@ -843,7 +838,18 @@ public sealed class PeerDelegationService : IPeerDelegationCoordinator
             && string.Equals(g.ControllerDeviceId, normalizedController, StringComparison.Ordinal));
         if (activeGrant is null)
         {
+            if (!localIdentity.InboundEnabled)
+            {
+                throw new PeerException(403, PeerErrorCodes.InboundDisabled, "Inbound peer connections are disabled on this device.");
+            }
             throw new PeerException(403, PeerErrorCodes.PolicyDenied, $"No active peer grant exists for controller '{normalizedController}'.");
+        }
+
+        // Denv channels connect outbound over the user-paired persistent bridge; LAN/Relay inbound requires the mTLS listener enabled.
+        if (!string.Equals(activeGrant.Transport, PeerConstants.TransportDenv, StringComparison.OrdinalIgnoreCase)
+            && !localIdentity.InboundEnabled)
+        {
+            throw new PeerException(403, PeerErrorCodes.InboundDisabled, "Inbound peer connections are disabled on this device.");
         }
 
         var policy = activeGrant.Policy;

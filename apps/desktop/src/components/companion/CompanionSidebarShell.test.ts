@@ -421,6 +421,12 @@ describe('CompanionCenterPage unified AppSidebar integration', () => {
     expect(wrapper.find('.sidebar-footer-actions').classes()).toContain('sidebar-footer-actions-collapsed')
     expect(localStorage.getItem(COMPANION_SIDEBAR_COLLAPSED_KEY)).toBe('true')
 
+    // Click Denv/Interconnect button in AppSidebar footer navigates cleanly to Settings -> peers
+    await wrapper.get('[data-testid="sidebar-denv-btn"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/settings')
+    expect(pendingSettingsSection.value).toBe('peers')
+
     // Click settings button navigates to /settings with companions section requested
     await wrapper.get('[data-testid="sidebar-settings-btn"]').trigger('click')
     await flushPromises()

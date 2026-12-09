@@ -60,13 +60,11 @@ import { errorCodeMessage } from '@/lib/apiError'
 import { userProfile } from '@/lib/userProfile'
 import { profileNameFits } from '@/lib/profileNameFit'
 import { auth } from '@/lib/auth'
-import { useDenvWindow } from '@/composables/useDenvWindow'
 import { hasOfficeUpdate } from '@/lib/updateReminderState'
 
 const { t, te, locale } = useI18n()
 const { confirm } = useNotifications()
 const { isElectronMac, isFullScreen } = usePlatform()
-const { denvStatus, denvOpening, openDenvWindow } = useDenvWindow()
 
 const props = withDefaults(defineProps<{
   projects?: ProjectDto[]
@@ -108,6 +106,7 @@ const emit = defineEmits<{
   'go-settings': []
   'go-personal': []
   'go-companion-center': []
+  'go-peers': []
   'go-board': []
   /** Companion-domain shortcuts: which view the centre should show next. */
   'companion-nav': [target: 'all' | 'attention' | 'settings']
@@ -215,6 +214,14 @@ function openCompanionCenter() {
   viewMenu.value?.hidePopover()
   viewMenuTrigger?.focus({ preventScroll: true })
   emit('go-companion-center')
+}
+
+function handleOpenInterconnectNetwork() {
+  requestSettingsSection('peers')
+  emit('go-peers')
+  if (injectedRouter && currentRoutePath.value !== '/settings') {
+    void injectedRouter.push('/settings')
+  }
 }
 
 // ---- Lifecycle management (context menu + inline rename) ----
@@ -1270,21 +1277,12 @@ watch([displayName, () => props.collapsed], async () => {
           variant="ghost"
           size="icon"
           class="sidebar-footer-action sidebar-footer-action--denv"
-          :class="{ 'is-denv-open': denvStatus.open }"
-          :disabled="denvOpening"
-          :title="denvStatus.open ? `${t('sidebar.openDenv')} · ${t('sidebar.denvOpenDot')}` : t('sidebar.openDenv')"
+          :title="t('sidebar.openDenv')"
           :aria-label="t('sidebar.openDenv')"
-          :aria-pressed="denvStatus.open ? 'true' : 'false'"
           data-testid="sidebar-denv-btn"
-          @click="openDenvWindow"
+          @click="handleOpenInterconnectNetwork"
         >
           <Globe :size="16" aria-hidden="true" />
-          <span
-            v-if="denvStatus.open"
-            class="sidebar-action-dot sidebar-action-dot--denv"
-            data-testid="sidebar-denv-online-dot"
-            aria-hidden="true"
-          />
         </UiButton>
         <UiButton
           variant="ghost"
@@ -1410,7 +1408,8 @@ watch([displayName, () => props.collapsed], async () => {
 .sidebar-footer-action--settings {
   position: relative;
 }
-.sidebar-footer-action--denv.is-denv-open {
+.sidebar-footer-action--denv.is-denv-active {
+  background: var(--surface-selected);
   color: var(--text-primary);
 }
 .sidebar-action-dot {
@@ -1422,9 +1421,6 @@ watch([displayName, () => props.collapsed], async () => {
   border-radius: 50%;
   pointer-events: none;
   box-shadow: 0 0 0 1.5px var(--bg-sidebar, var(--surface-base, #ffffff));
-}
-.sidebar-action-dot--denv {
-  background: var(--accent-success, #22c55e);
 }
 .sidebar-action-dot--update {
   background: var(--text-primary, #18181b);

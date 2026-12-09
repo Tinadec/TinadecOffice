@@ -14,6 +14,7 @@ using Microsoft.Extensions.Options;
 using TinadecCore.Abstractions.Ports;
 using TinadecCore.Companion;
 using TinadecCore.Companion.DenvBridge;
+using TinadecCore.Peers;
 using TinadecCore.Persistence;
 using Xunit;
 
@@ -73,7 +74,18 @@ public sealed class DenvBridgeIntegrationTests
         Assert.Contains("node_token_secret_ref", rawBindingsJson, StringComparison.Ordinal);
 
         var hello = await denvServer.WaitForFrameAsync("node.hello", TimeSpan.FromSeconds(5));
-        Assert.Equal("ofn_test1", hello.GetProperty("payload").GetProperty("node_id").GetString());
+        var helloPayload = hello.GetProperty("payload");
+        Assert.Equal("ofn_test1", helloPayload.GetProperty("node_id").GetString());
+        Assert.Equal(1, helloPayload.GetProperty("protocol_version").GetInt32());
+        Assert.Equal("office_desktop", helloPayload.GetProperty("node_kind").GetString());
+        var helloOs = helloPayload.GetProperty("os").GetString();
+        Assert.Contains(helloOs, new[] { "windows", "macos", "linux" });
+        var helloArch = helloPayload.GetProperty("arch").GetString();
+        Assert.Contains(helloArch, new[] { "amd64", "arm64", "386", "arm" });
+        var helloCaps = helloPayload.GetProperty("capabilities").EnumerateArray().Select(c => c.GetString()).ToList();
+        Assert.Contains("chat", helloCaps);
+        Assert.Contains("companion_sync", helloCaps);
+        Assert.Contains("workspace_delegation", helloCaps);
 
         var initialRoster = await denvServer.WaitForFrameAsync("roster.sync", TimeSpan.FromSeconds(5));
         var initialCompanions = initialRoster.GetProperty("payload").GetProperty("companions").EnumerateArray().ToList();
@@ -699,6 +711,402 @@ public sealed class DenvBridgeIntegrationTests
     private sealed class SimpleDbContextFactory(DbContextOptions<CompanionDbContext> options) : IDbContextFactory<CompanionDbContext>
     {
         public CompanionDbContext CreateDbContext() => new(options);
+    }
+
+    private sealed class SimplePeerDbContextFactory(DbContextOptions<PeerDbContext> options) : IDbContextFactory<PeerDbContext>
+    {
+        public PeerDbContext CreateDbContext() => new(options);
+    }
+
+    private sealed class StubWorkspaceDelegationExecutor : IDenvWorkspaceDelegationExecutor
+    {
+        public List<(string ControllerId, string DisplayName, PeerInboundDelegateRequestDto Request)> Received { get; } = [];
+        public string ReturnStatus { get; set; } = "awaiting_approval";
+
+        public Task<PeerInboundDelegateResponseDto> ExecuteDelegationAsync(
+            string controllerDeviceId,
+            string controllerDisplayName,
+            PeerInboundDelegateRequestDto request,
+            CancellationToken cancellationToken = default)
+        {
+            Received.Add((controllerDeviceId, controllerDisplayName, request));
+            return Task.FromResult(new PeerInboundDelegateResponseDto
+            {
+                DelegationId = request.DelegationId ?? "del_1",
+                RemoteDeviceId = "local_dev",
+                RemoteDeviceName = "Local Office",
+                RemoteSessionId = Guid.NewGuid().ToString("D"),
+                RemoteRunId = Guid.NewGuid().ToString("D"),
+                TeammateHandle = request.TeammateHandle ?? "denv-worker",
+                Status = ReturnStatus,
+                HopDepth = request.HopDepth,
+                ProviderProxyEnabled = request.UseProviderProxy,
+                RuntimeBadge = "peer:Local Office"
+            });
+        }
+    }
+
+    [Fact]
+    public async Task PeerMigrations_LegacySqliteUpgradeAndPostgresDdl_AllowsDenvTransportAndCompanionMode()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"tinadec-peer-legacy-mig-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var dbPath = Path.Combine(tempDir, "peers_legacy.db");
+            var connStr = $"Data Source={dbPath}";
+
+            // Seed legacy SQLite peer tables with old CHECK (transport IN ('lan', 'relay'))
+            // and peer_access_policies WITHOUT companion_mode / companion_ids_json.
+            await using (var rawConn = new SqliteConnection(connStr))
+            {
+                await rawConn.OpenAsync();
+                await using var cmd = rawConn.CreateCommand();
+                cmd.CommandText = """
+                    CREATE TABLE "peer_devices" (
+                        "device_id" TEXT NOT NULL CONSTRAINT "pk_peer_devices" PRIMARY KEY,
+                        "display_name" TEXT NOT NULL,
+                        "transport" TEXT NOT NULL,
+                        "address" TEXT NOT NULL,
+                        "remote_device_id" TEXT NOT NULL,
+                        "certificate_fingerprint" TEXT NOT NULL,
+                        "protocol_major" INTEGER NOT NULL,
+                        "protocol_minor" INTEGER NOT NULL,
+                        "account_identity" TEXT NULL,
+                        "organization_id" TEXT NULL,
+                        "paired_at" INTEGER NOT NULL,
+                        "last_connected_at" INTEGER NULL,
+                        "connection_desired" INTEGER NOT NULL DEFAULT 1,
+                        "adopt_sessions" INTEGER NOT NULL DEFAULT 1,
+                        "last_state" TEXT NOT NULL DEFAULT 'disconnected',
+                        "last_failure_code" TEXT NULL,
+                        "access_revision" TEXT NULL,
+                        "archived_at" INTEGER NULL,
+                        "created_at" INTEGER NOT NULL,
+                        "updated_at" INTEGER NOT NULL,
+                        CONSTRAINT "ck_peer_devices_transport" CHECK (transport IN ('lan', 'relay'))
+                    );
+                    CREATE TABLE "peer_grants" (
+                        "grant_id" TEXT NOT NULL CONSTRAINT "pk_peer_grants" PRIMARY KEY,
+                        "controller_device_id" TEXT NOT NULL,
+                        "display_name" TEXT NOT NULL,
+                        "transport" TEXT NOT NULL,
+                        "certificate_fingerprint" TEXT NOT NULL,
+                        "account_identity" TEXT NULL,
+                        "organization_id" TEXT NULL,
+                        "granted_at" INTEGER NOT NULL,
+                        "last_controlled_at" INTEGER NULL,
+                        "revoked_at" INTEGER NULL,
+                        CONSTRAINT "ck_peer_grants_transport" CHECK (transport IN ('lan', 'relay'))
+                    );
+                    CREATE TABLE "peer_access_policies" (
+                        "controller_device_id" TEXT NOT NULL CONSTRAINT "pk_peer_access_policies" PRIMARY KEY,
+                        "role" TEXT NOT NULL,
+                        "workspace_mode" TEXT NOT NULL,
+                        "workspace_ids_json" TEXT NULL,
+                        "allow_non_workspace_sessions" INTEGER NOT NULL DEFAULT 0,
+                        "sync_all_sessions" INTEGER NOT NULL DEFAULT 0,
+                        "allow_agent_delegation" INTEGER NOT NULL DEFAULT 0,
+                        "allow_provider_proxy" INTEGER NOT NULL DEFAULT 0,
+                        "revision" TEXT NOT NULL,
+                        "updated_at" INTEGER NOT NULL
+                    );
+                    INSERT INTO "peer_devices" ("device_id","display_name","transport","address","remote_device_id","certificate_fingerprint","protocol_major","protocol_minor","paired_at","created_at","updated_at")
+                    VALUES ('lan_1','Old LAN Peer','lan','192.168.1.5:48735','rem_1','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',1,0,1000,1000,1000);
+                    INSERT INTO "peer_grants" ("grant_id","controller_device_id","display_name","transport","certificate_fingerprint","granted_at")
+                    VALUES ('g_1','ctrl_1','Old LAN Controller','lan','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',1000);
+                    INSERT INTO "peer_access_policies" ("controller_device_id","role","workspace_mode","revision","updated_at")
+                    VALUES ('ctrl_1','operator','all','rev_old',1000);
+                    """;
+                await cmd.ExecuteNonQueryAsync();
+            }
+
+            var peerOpts = new DbContextOptionsBuilder<PeerDbContext>().UseSqlite(connStr).Options;
+            var peerFactory = new SimplePeerDbContextFactory(peerOpts);
+            var migrations = new PeerMigrations(peerFactory);
+
+            // Run MigrateAsync TWICE to verify strict idempotency on legacy SQLite schema!
+            await migrations.MigrateAsync();
+            await migrations.MigrateAsync();
+
+            var policySvc = new PeerPolicyService(peerFactory);
+            var grants = await policySvc.ListGrantsAsync();
+            Assert.Single(grants);
+            Assert.Equal("all", grants[0].Policy.CompanionMode);
+            Assert.Empty(grants[0].Policy.CompanionIds);
+
+            // Insert a transport='denv' grant & update CompanionMode='selected' on upgraded DB!
+            var denvGrant = await policySvc.UpsertGrantAsync(new PeerUpsertGrantRequestDto
+            {
+                ControllerDeviceId = "denv:bind_upg",
+                DisplayName = "Upgraded Denv Space",
+                Transport = "denv",
+                CertificateFingerprint = new string('b', 64),
+                AccountIdentity = "https://denv.example.com",
+                OrganizationId = "chn_upg"
+            });
+            Assert.Equal("denv", denvGrant.Transport);
+            Assert.Equal("https://denv.example.com", denvGrant.AccountIdentity);
+            Assert.Equal("chn_upg", denvGrant.OrganizationId);
+
+            var updated = await policySvc.UpdateGrantPolicyAsync("denv:bind_upg", new PeerUpdateAccessPolicyRequestDto
+            {
+                CompanionMode = "selected",
+                CompanionIds = ["cmp_a", "cmp_b"]
+            });
+            Assert.Equal("selected", updated.Policy.CompanionMode);
+            Assert.Equal(2, updated.Policy.CompanionIds.Count);
+
+            // Also verify PostgreSQL reconciliation DDL statements cover all required clauses
+            // (peer_grants + peer_access_policies ONLY; peer_devices remains strictly lan|relay!).
+            var pgSql = string.Join("\n", PeerMigrations.BuildPostgresDenvReconciliationSql());
+            Assert.Contains("ADD COLUMN IF NOT EXISTS companion_mode", pgSql, StringComparison.Ordinal);
+            Assert.Contains("ADD COLUMN IF NOT EXISTS companion_ids_json", pgSql, StringComparison.Ordinal);
+            Assert.Contains("ck_peer_grants_transport", pgSql, StringComparison.Ordinal);
+            Assert.Contains("CHECK (transport IN ('lan', 'relay', 'denv'))", pgSql, StringComparison.Ordinal);
+            Assert.DoesNotContain("peer_devices", pgSql, StringComparison.Ordinal);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true); } catch { /* ignore */ }
+        }
+    }
+
+    [Fact]
+    public async Task UnifiedPeersDenv_IdentityProjection_CompanionModePolicy_And_WorkspaceDelegation()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"tinadec-unified-peers-denv-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        await using var denvServer = await MockDenvBridgeServer.StartAsync();
+
+        try
+        {
+            var peerDbPath = Path.Combine(tempDir, "peers.db");
+            var peerOpts = new DbContextOptionsBuilder<PeerDbContext>().UseSqlite($"Data Source={peerDbPath}").Options;
+            var peerFactory = new SimplePeerDbContextFactory(peerOpts);
+            await new PeerMigrations(peerFactory).MigrateAsync();
+
+            var secretStore = new EncryptedFileSecretStore(CreateTestStoragePaths(tempDir));
+            var policySvc = new PeerPolicyService(peerFactory);
+            using var identitySvc = new PeerIdentityService(peerFactory, secretStore, policySvc);
+            using var pairingSvc = new PeerPairingService(peerFactory, secretStore, identitySvc, policySvc);
+            var localIdentity = await identitySvc.EnsureLocalIdentityAsync();
+
+            var sp = new SimpleServiceProvider();
+            using var loopbackClient = new HttpPeerTransportLoopbackClient();
+            var delegationSvc = new PeerDelegationService(peerFactory, identitySvc, pairingSvc, policySvc, loopbackClient, sp);
+            var delegationExecutor = new StubWorkspaceDelegationExecutor();
+
+            var compDbPath = Path.Combine(tempDir, "companion.db");
+            var compOpts = new DbContextOptionsBuilder<CompanionDbContext>().UseSqlite($"Data Source={compDbPath}").Options;
+            IDbContextFactory<CompanionDbContext> compFactory = new SimpleDbContextFactory(compOpts);
+            await using (var cdb = await compFactory.CreateDbContextAsync())
+            {
+                await DbContextSchemaBootstrapper.EnsureTablesAsync(cdb);
+            }
+
+            var tenantId = Guid.NewGuid();
+            var tenant = new FixedTenantAccessor(tenantId);
+            using var streamBroker = new CompanionStreamBroker();
+            var companions = new CompanionService(compFactory, tenant, streamBroker);
+            var recruitment = new CompanionRecruitmentService(compFactory, tenant, companions, streamBroker);
+            var chatFactory = new StreamingTestChatClientFactory();
+            sp.Register(recruitment);
+            using var runtime = new CompanionRuntime(compFactory, chatFactory, NullLogger<CompanionRuntime>.Instance,
+                options: new CompanionRunOptions { DrainEnabled = false }, streamBroker: streamBroker, services: sp, recruitment: recruitment);
+            var channel = new CompanionChannelService(compFactory, runtime, streamBroker);
+            var bindingStore = new DenvBridgeBindingStore(Path.Combine(tempDir, "bindings.json"), secretStore);
+
+            using var bridge = new DenvBridgeConnectionManager(
+                bindingStore,
+                compFactory,
+                companions,
+                recruitment,
+                channel,
+                streamBroker,
+                NullLogger<DenvBridgeConnectionManager>.Instance,
+                new DenvBridgeOptions { AutoConnectOnStartup = false, HeartbeatInterval = TimeSpan.FromSeconds(60) },
+                peerIdentityService: identitySvc,
+                peerPairingService: pairingSvc,
+                peerPolicyService: policySvc,
+                delegationAuthorizer: delegationSvc,
+                delegationExecutor: delegationExecutor);
+
+            var tina = await companions.CreateCoreAsync(tenantId, new CompanionCreateRequest("Tina", "Chief", "vector:star:indigo", "You are Tina.", "auto_notify"));
+            var nova = await companions.CreateCoreAsync(tenantId, new CompanionCreateRequest("Nova", "Researcher", "vector:moon:cyan", "You are Nova.", "auto_notify"));
+
+            await bridge.StartAsync(CancellationToken.None);
+            try
+            {
+                // 1. Discover exposes stable IPeerIdentityService LocalDeviceId & ECDSA SHA-256 fingerprint!
+                var discover = await bridge.DiscoverAsync(tenantId);
+                Assert.Equal(localIdentity.LocalDeviceId, discover.LocalDeviceId);
+                Assert.Equal(localIdentity.LocalFingerprint, discover.CertificateFingerprint);
+
+                // 2a. PeerPairingService mTLS pairing MUST explicitly reject transport='denv' with unsupported_transport!
+                var mtlsDenvEx = await Assert.ThrowsAsync<PeerException>(() => pairingSvc.UpsertPairedDeviceAsync(new PeerPairDeviceRequestDto
+                {
+                    DeviceId = "denv:illegal",
+                    RemoteDeviceId = "ofn_illegal",
+                    DisplayName = "Illegal mTLS Denv",
+                    Transport = "denv",
+                    Address = denvServer.BaseUrl,
+                    CertificateFingerprint = localIdentity.LocalFingerprint
+                }));
+                Assert.Equal(PeerErrorCodes.UnsupportedTransport, mtlsDenvEx.Code);
+
+                // 2b. Pair stores LocalDeviceId on DenvBridgeBindingRecord, projects ONLY governance grant/policy
+                //     (ZERO rows inserted into mTLS peer_devices SQL table!), projects read-only denv:{bindingId}
+                //     on BuildUnifiedPeerDevicesAsync, and sends unified identity in node.hello!
+                var binding = await bridge.PairAsync(tenantId, new DenvBridgePairRequest(
+                    ServerUrl: denvServer.BaseUrl,
+                    Code: "PAIR-9999"));
+                var expectedPeerId = DenvBridgeConnectionManager.FormatPeerDeviceId(binding.Id);
+                Assert.Equal(localIdentity.LocalDeviceId, binding.LocalDeviceId);
+
+                var persistedRecord = bindingStore.GetForTenant(tenantId, binding.Id);
+                Assert.NotNull(persistedRecord);
+                Assert.Equal(localIdentity.LocalDeviceId, persistedRecord!.LocalDeviceId);
+
+                var hello = await denvServer.WaitForFrameAsync("node.hello", TimeSpan.FromSeconds(5));
+                var helloPayload = hello.GetProperty("payload");
+                Assert.Equal(localIdentity.LocalDeviceId, helloPayload.GetProperty("local_device_id").GetString());
+                Assert.Equal(localIdentity.LocalFingerprint, helloPayload.GetProperty("certificate_fingerprint").GetString());
+                Assert.Equal(localIdentity.DisplayName, helloPayload.GetProperty("display_name").GetString());
+                Assert.Contains("workspace_delegation", helloPayload.GetProperty("capabilities").EnumerateArray().Select(x => x.GetString()));
+
+                await denvServer.WaitForFrameAsync("roster.sync", TimeSpan.FromSeconds(5));
+
+                // ZERO Denv rows in mTLS peer_devices table!
+                var mtlsDevices = await pairingSvc.ListDevicesAsync();
+                Assert.Empty(mtlsDevices);
+                await using (var pdb = peerFactory.CreateDbContext())
+                {
+                    var denvRowCount = await pdb.Devices.CountAsync(d => d.Transport == "denv");
+                    Assert.Equal(0, denvRowCount);
+                }
+
+                // Read-only live projection surfaced on GET /api/v1/peers/devices carries denv:{bindingId}, LocalDeviceId & live status!
+                var projectedDenvDevices = await bridge.BuildUnifiedPeerDevicesAsync(tenantId);
+                var denvPeer = Assert.Single(projectedDenvDevices, d => d.DeviceId == expectedPeerId);
+                Assert.Equal("denv", denvPeer.Transport);
+                Assert.Equal(localIdentity.LocalDeviceId, denvPeer.LocalDeviceId);
+                Assert.Equal(denvServer.BaseUrl, denvPeer.AccountIdentity);
+                Assert.Equal("chn_acme", denvPeer.OrganizationId);
+                Assert.Equal(localIdentity.LocalFingerprint, denvPeer.CertificateFingerprint);
+                Assert.Equal("ready", denvPeer.LastState);
+                Assert.Equal("connected", denvPeer.DenvStatus);
+
+                var projectedGrants = await policySvc.ListGrantsAsync();
+                var denvGrant = Assert.Single(projectedGrants, g => g.ControllerDeviceId == expectedPeerId);
+                Assert.Equal("denv", denvGrant.Transport);
+                Assert.Equal("all", denvGrant.Policy.CompanionMode);
+
+                // 3. Updating unified PeerAccessPolicy CompanionMode='selected' immediately re-pushes roster.sync honoring ONLY Tina!
+                await policySvc.UpdateGrantPolicyAsync(expectedPeerId, new PeerUpdateAccessPolicyRequestDto
+                {
+                    CompanionMode = "selected",
+                    CompanionIds = [tina.Id.ToString("D")]
+                });
+                await bridge.NotifyPeerPolicyUpdatedAsync(expectedPeerId);
+
+                var selectedRoster = await denvServer.WaitForFrameAsync("roster.sync", TimeSpan.FromSeconds(5));
+                var selectedComps = selectedRoster.GetProperty("payload").GetProperty("companions").EnumerateArray().ToList();
+                Assert.True(selectedComps.Single(c => c.GetProperty("companion_id").GetString() == tina.Id.ToString("D")).GetProperty("sync_enabled").GetBoolean());
+                Assert.False(selectedComps.Single(c => c.GetProperty("companion_id").GetString() == nova.Id.ToString("D")).GetProperty("sync_enabled").GetBoolean());
+
+                // CompanionMode='none' hides ALL companions!
+                await policySvc.UpdateGrantPolicyAsync(expectedPeerId, new PeerUpdateAccessPolicyRequestDto
+                {
+                    CompanionMode = "none"
+                });
+                await bridge.NotifyPeerPolicyUpdatedAsync(expectedPeerId);
+                var noneRoster = await denvServer.WaitForFrameAsync("roster.sync", TimeSpan.FromSeconds(5));
+                Assert.All(
+                    noneRoster.GetProperty("payload").GetProperty("companions").EnumerateArray(),
+                    c => Assert.False(c.GetProperty("sync_enabled").GetBoolean()));
+
+                // 4. Cross-mode workspace.delegate enforces PeerAccessPolicy (AllowAgentDelegation, WorkspaceMode, HopDepth, HopChain) & awaiting_approval!
+                var allowedProjectId = Guid.NewGuid().ToString("D");
+                var deniedProjectId = Guid.NewGuid().ToString("D");
+
+                // 4a. Default AllowAgentDelegation=false -> rejected with policy_denied!
+                await denvServer.SendFrameAsync("workspace.delegate", "del_denied_1", new
+                {
+                    delegation_id = "del_denied_1",
+                    remote_project_id = allowedProjectId,
+                    goal = "Run build check"
+                });
+                var deniedRes = await denvServer.WaitForFrameAsync("workspace.delegate_result", TimeSpan.FromSeconds(5));
+                Assert.False(deniedRes.GetProperty("payload").GetProperty("ok").GetBoolean());
+                Assert.Equal("policy_denied", deniedRes.GetProperty("payload").GetProperty("code").GetString());
+                Assert.Empty(delegationExecutor.Received);
+
+                // 4b. Enable AllowAgentDelegation + WorkspaceMode='selected' ([allowedProjectId])
+                await policySvc.UpdateGrantPolicyAsync(expectedPeerId, new PeerUpdateAccessPolicyRequestDto
+                {
+                    Role = "operator",
+                    WorkspaceMode = "selected",
+                    WorkspaceIds = [allowedProjectId],
+                    AllowAgentDelegation = true
+                });
+
+                // Wrong workspace -> policy_denied
+                await denvServer.SendFrameAsync("workspace.delegate", "del_wrong_ws", new
+                {
+                    delegation_id = "del_wrong_ws",
+                    remote_project_id = deniedProjectId,
+                    goal = "Touch unauthorized workspace"
+                });
+                var wrongWsRes = await denvServer.WaitForFrameAsync("workspace.delegate_result", TimeSpan.FromSeconds(5));
+                Assert.False(wrongWsRes.GetProperty("payload").GetProperty("ok").GetBoolean());
+                Assert.Equal("policy_denied", wrongWsRes.GetProperty("payload").GetProperty("code").GetString());
+
+                // Hop depth > MAX_DELEGATION_HOP_DEPTH (2) -> delegation_hop_limit_exceeded!
+                await denvServer.SendFrameAsync("workspace.delegate", "del_hop_loop", new
+                {
+                    delegation_id = "del_hop_loop",
+                    remote_project_id = allowedProjectId,
+                    goal = "Excessive hop",
+                    hop_depth = 3
+                });
+                var hopRes = await denvServer.WaitForFrameAsync("workspace.delegate_result", TimeSpan.FromSeconds(5));
+                Assert.False(hopRes.GetProperty("payload").GetProperty("ok").GetBoolean());
+                Assert.Equal("delegation_hop_limit_exceeded", hopRes.GetProperty("payload").GetProperty("code").GetString());
+
+                // Authorized project + hop_depth=1 -> routed to executor & returns awaiting_approval!
+                await denvServer.SendFrameAsync("workspace.delegate", "del_ok_1", new
+                {
+                    delegation_id = "del_ok_1",
+                    remote_project_id = allowedProjectId,
+                    goal = "Audit test suite",
+                    hop_depth = 1
+                });
+                var okRes = await denvServer.WaitForFrameAsync("workspace.delegate_result", TimeSpan.FromSeconds(5));
+                var okPayload = okRes.GetProperty("payload");
+                Assert.True(okPayload.GetProperty("ok").GetBoolean());
+                Assert.Equal("del_ok_1", okPayload.GetProperty("delegation_id").GetString());
+                Assert.Equal("awaiting_approval", okPayload.GetProperty("status").GetString());
+                Assert.True(okPayload.GetProperty("awaiting_approval").GetBoolean());
+                Assert.Single(delegationExecutor.Received);
+                Assert.Equal(expectedPeerId, delegationExecutor.Received[0].ControllerId);
+
+                // 5. Unbind removes projected PeerDevice & revokes PeerGrant cleanly!
+                Assert.True(await bridge.UnbindAsync(tenantId, binding.Id));
+                Assert.DoesNotContain(await pairingSvc.ListDevicesAsync(), d => d.DeviceId == expectedPeerId);
+                Assert.DoesNotContain(await policySvc.ListGrantsAsync(), g => g.ControllerDeviceId == expectedPeerId);
+            }
+            finally
+            {
+                await bridge.StopAsync(CancellationToken.None);
+            }
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true); } catch { /* ignore */ }
+        }
     }
 
     private sealed class FixedTenantAccessor(Guid tenantId) : ITenantContextAccessor

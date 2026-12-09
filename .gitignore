@@ -32,7 +32,6 @@ oc-debug.log
 /TinadecCore/Api/data/tasks/
 /apps/desktop/release/
 /apps/desktop/runtime/
-/apps/desktop/resources/denv/
 /apps/desktop/.runtime-cache/
 /tmp-client-port-*/
 tmp/

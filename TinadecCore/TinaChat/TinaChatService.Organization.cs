@@ -423,7 +423,7 @@ public sealed partial class TinaChatService : ISessionOrganization
     {
         if (a.Id == b.Id || a.OrganizationId is null || a.OrganizationId != b.OrganizationId) return false;
         if (DerivedContact(a, b)) return true;
-        return await db.Contacts.AnyAsync(x => x.Status == "active"
+        return await db.Contacts.AsNoTracking().AnyAsync(x => x.Status == "active"
             && ((x.OwnerId == a.Id && x.ContactId == b.Id) || (x.OwnerId == b.Id && x.ContactId == a.Id)), ct);
     }
 

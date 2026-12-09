@@ -1,30 +1,25 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, getCurrentInstance, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowRight,
   ChevronDown,
   ChevronRight,
-  Globe,
-  Link2,
-  Loader2,
   RefreshCw,
   Server,
-  Trash2,
 } from '@lucide/vue'
 import { UiBadge, UiButton, UiSwitch } from '@/components/ui'
 import CompanionAvatar from './CompanionAvatar.vue'
-import { ApiError } from '@/lib/apiError'
 import { useNotifications } from '@/composables/useNotifications'
-import { useDenvWindow } from '@/composables/useDenvWindow'
-import { toErrorState } from '@/composables/useErrorState'
 import {
-  companionDenvBridgeApi,
-  parsePairingInput,
+  useDenvBindings,
   type CompanionDenvSyncItemDto,
   type OfficeDenvBindingDto,
-} from '@/lib/companionDenvBridgeApi'
+} from '@/composables/useDenvBindings'
+import { requestSettingsSection } from '@/lib/pageRequests'
+import { toErrorState } from '@/composables/useErrorState'
 import type { CompanionSummary } from '@/lib/companionApi'
 
 const props = withDefaults(defineProps<{
@@ -37,28 +32,26 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   back: []
+  'manage-network': []
   'bindings-changed': [bindings: OfficeDenvBindingDto[]]
 }>()
 
 const { t } = useI18n()
-const { confirm, notify } = useNotifications()
-const { denvStatus, denvOpening, openDenvWindow } = useDenvWindow()
+const { notify } = useNotifications()
+const instance = getCurrentInstance()
 
-const bindings = ref<OfficeDenvBindingDto[]>([])
-const loading = ref(false)
+const {
+  bindings,
+  storeCorrupt,
+  storeError: storeErrorDetail,
+  loading,
+  refreshBindings,
+  getCompanionSyncStates,
+  setCompanionSync,
+  updateBindingSyncedCount,
+} = useDenvBindings()
 const loadError = ref('')
-const storeCorrupt = ref(false)
-const storeErrorDetail = ref<string | null>(null)
 
-const pairing = ref(false)
-const pairError = ref('')
-const form = reactive({
-  serverUrl: '',
-  code: '',
-  nodeName: '',
-})
-
-const busyBindingIds = ref<Record<string, boolean>>({})
 const expandedBindingId = ref<string | null>(null)
 const syncMapByBinding = ref<Record<string, Record<string, boolean>>>({})
 const syncLoadingBinding = ref<string | null>(null)
@@ -92,113 +85,13 @@ function statusLabel(binding: OfficeDenvBindingDto): { text: string; cls: string
   }
 }
 
-function isStoreCorruptError(error: unknown): boolean {
-  if (!(error instanceof ApiError)) return false
-  return error.code === 'binding_store_corrupt'
-}
-
 async function loadBindings() {
-  loading.value = true
   loadError.value = ''
-  storeCorrupt.value = false
-  storeErrorDetail.value = null
   try {
-    if (typeof companionDenvBridgeApi.listBindingsWithDiagnostics === 'function') {
-      const diag = await companionDenvBridgeApi.listBindingsWithDiagnostics()
-      bindings.value = diag.items
-      storeCorrupt.value = diag.storeCorrupt
-      storeErrorDetail.value = diag.storeError
-    } else {
-      bindings.value = await companionDenvBridgeApi.listBindings()
-      storeCorrupt.value = bindings.value.some((item) => item.status === 'binding_store_corrupt')
-    }
-    emit('bindings-changed', bindings.value)
+    const items = await refreshBindings()
+    emit('bindings-changed', items)
   } catch (error) {
-    if (isStoreCorruptError(error)) {
-      storeCorrupt.value = true
-      storeErrorDetail.value = toErrorState(error, t('companionCenter.denvBridge.storeCorruptAlert')).message
-      bindings.value = []
-      return
-    }
     loadError.value = toErrorState(error, t('settings.companions.loadFailed')).message
-  } finally {
-    loading.value = false
-  }
-}
-
-function onPairingCodeInput(event: Event) {
-  const value = (event.target as HTMLInputElement).value
-  const parsed = parsePairingInput(value)
-  if (parsed) {
-    if (parsed.server_url) form.serverUrl = parsed.server_url
-    if (parsed.code) form.code = parsed.code
-  } else {
-    form.code = value
-  }
-}
-
-async function submitPair() {
-  const serverUrl = form.serverUrl.trim()
-  const code = form.code.trim()
-  if (!serverUrl || !code) {
-    pairError.value = t('companionCenter.denvBridge.pairRequired')
-    return
-  }
-  pairing.value = true
-  pairError.value = ''
-  try {
-    const created = await companionDenvBridgeApi.pair({
-      server_url: serverUrl,
-      code,
-      node_name: form.nodeName.trim() || null,
-    })
-    const rest = bindings.value.filter((item) => item.id !== created.id)
-    bindings.value = [created, ...rest]
-    form.code = ''
-    form.nodeName = ''
-    emit('bindings-changed', bindings.value)
-    notify.success({ title: t('companionCenter.denvBridge.pairSuccess'), message: created.space_name })
-  } catch (error) {
-    pairError.value = toErrorState(error, t('settings.companions.saveFailed')).message
-  } finally {
-    pairing.value = false
-  }
-}
-
-async function reconnect(binding: OfficeDenvBindingDto) {
-  if (busyBindingIds.value[binding.id]) return
-  busyBindingIds.value = { ...busyBindingIds.value, [binding.id]: true }
-  try {
-    const updated = await companionDenvBridgeApi.reconnectBinding(binding.id)
-    bindings.value = bindings.value.map((item) => (item.id === updated.id ? updated : item))
-    emit('bindings-changed', bindings.value)
-  } catch (error) {
-    notify.error(error)
-  } finally {
-    busyBindingIds.value = { ...busyBindingIds.value, [binding.id]: false }
-  }
-}
-
-async function unbind(binding: OfficeDenvBindingDto) {
-  if (busyBindingIds.value[binding.id]) return
-  const ok = await confirm({
-    title: t('companionCenter.denvBridge.unbindConfirmTitle'),
-    message: t('companionCenter.denvBridge.unbindConfirmMessage'),
-    confirmLabel: t('companionCenter.denvBridge.unbind'),
-    cancelLabel: t('common.cancel'),
-    destructive: true,
-  })
-  if (!ok) return
-  busyBindingIds.value = { ...busyBindingIds.value, [binding.id]: true }
-  try {
-    await companionDenvBridgeApi.unbindBinding(binding.id)
-    bindings.value = bindings.value.filter((item) => item.id !== binding.id)
-    if (expandedBindingId.value === binding.id) expandedBindingId.value = null
-    emit('bindings-changed', bindings.value)
-  } catch (error) {
-    notify.error(error)
-  } finally {
-    busyBindingIds.value = { ...busyBindingIds.value, [binding.id]: false }
   }
 }
 
@@ -209,7 +102,7 @@ async function loadSyncOverviewForBinding(bindingId: string) {
     await Promise.all(
       activeCompanions.value.map(async (bot) => {
         try {
-          const items: CompanionDenvSyncItemDto[] = await companionDenvBridgeApi.listCompanionSyncSettings(bot.id)
+          const items: CompanionDenvSyncItemDto[] = await getCompanionSyncStates(bot.id)
           const match = items.find((row) => row.binding_id === bindingId)
           entries[bot.id] = match ? match.sync_enabled : true
         } catch {
@@ -251,15 +144,13 @@ async function toggleCompanionSync(bindingId: string, companionId: string, nextV
     [bindingId]: { ...(syncMapByBinding.value[bindingId] ?? {}), [companionId]: nextValue },
   }
   try {
-    const res = await companionDenvBridgeApi.setCompanionSyncEnabled(companionId, bindingId, nextValue)
+    const res = await setCompanionSync(companionId, bindingId, nextValue)
     syncMapByBinding.value = {
       ...syncMapByBinding.value,
       [bindingId]: { ...(syncMapByBinding.value[bindingId] ?? {}), [companionId]: res.sync_enabled },
     }
     const syncedCount = Object.values(syncMapByBinding.value[bindingId] ?? {}).filter(Boolean).length
-    bindings.value = bindings.value.map((row) =>
-      row.id === bindingId ? { ...row, synced_companion_count: syncedCount } : row,
-    )
+    updateBindingSyncedCount(bindingId, syncedCount)
     emit('bindings-changed', bindings.value)
   } catch (error) {
     syncMapByBinding.value = {
@@ -269,6 +160,17 @@ async function toggleCompanionSync(bindingId: string, companionId: string, nextV
     notify.error(error)
   } finally {
     syncSavingKey.value = { ...syncSavingKey.value, [key]: false }
+  }
+}
+
+function handleManageNetwork() {
+  requestSettingsSection('peers')
+  emit('manage-network')
+  const router = instance?.appContext.config.globalProperties.$router as
+    | { push: (to: string) => Promise<unknown> | void }
+    | undefined
+  if (router && typeof router.push === 'function') {
+    void router.push('/settings')
   }
 }
 
@@ -309,21 +211,12 @@ onMounted(() => {
       <div class="bridge-header-actions">
         <button
           type="button"
-          class="bridge-open-denv-btn"
-          :class="{ 'is-open': denvStatus.open }"
-          :disabled="denvOpening"
-          :title="denvStatus.open ? `${t('companionCenter.denvBridge.openWindow')} · ${t('sidebar.denvOpenDot')}` : t('companionCenter.denvBridge.openWindow')"
-          data-testid="denv-bridge-open-window-btn"
-          @click="openDenvWindow"
+          class="bridge-manage-network-btn"
+          data-testid="denv-bridge-manage-network-btn"
+          @click="handleManageNetwork"
         >
-          <Globe :size="14" aria-hidden="true" />
-          <span>{{ t('companionCenter.denvBridge.openWindow') }}</span>
-          <span
-            v-if="denvStatus.open"
-            class="bridge-open-denv-dot"
-            data-testid="denv-bridge-window-online-dot"
-            aria-hidden="true"
-          />
+          <span>{{ t('companionCenter.denvBridge.manageNetwork') }}</span>
+          <ArrowRight :size="13" aria-hidden="true" />
         </button>
         <UiButton
           variant="ghost"
@@ -341,76 +234,7 @@ onMounted(() => {
 
     <div class="bridge-scroll">
       <div class="bridge-inner">
-        <!-- Pair New Denv Server Card -->
-        <form
-          class="bridge-card"
-          data-testid="denv-bridge-pair-form"
-          @submit.prevent="submitPair"
-        >
-          <div class="bridge-card-head">
-            <Link2 :size="15" aria-hidden="true" />
-            <h3>{{ t('companionCenter.denvBridge.pairTitle') }}</h3>
-          </div>
-
-          <div class="bridge-form-grid">
-            <div class="bridge-field">
-              <label for="denv-pair-url">{{ t('companionCenter.denvBridge.serverUrl') }}</label>
-              <input
-                id="denv-pair-url"
-                v-model="form.serverUrl"
-                type="text"
-                class="bridge-input"
-                :placeholder="t('companionCenter.denvBridge.serverUrlPlaceholder')"
-                data-testid="denv-pair-server-url"
-              />
-            </div>
-
-            <div class="bridge-field">
-              <label for="denv-pair-code">{{ t('companionCenter.denvBridge.pairingCode') }}</label>
-              <input
-                id="denv-pair-code"
-                :value="form.code"
-                type="text"
-                class="bridge-input"
-                :placeholder="t('companionCenter.denvBridge.pairingCodePlaceholder')"
-                data-testid="denv-pair-code"
-                @input="onPairingCodeInput"
-              />
-            </div>
-
-            <div class="bridge-field bridge-field--full">
-              <label for="denv-pair-node-name">{{ t('companionCenter.denvBridge.nodeName') }}</label>
-              <input
-                id="denv-pair-node-name"
-                v-model="form.nodeName"
-                type="text"
-                class="bridge-input"
-                :placeholder="t('companionCenter.denvBridge.nodeNamePlaceholder')"
-                data-testid="denv-pair-node-name"
-              />
-            </div>
-          </div>
-
-          <p v-if="pairError" role="alert" class="bridge-error" data-testid="denv-pair-error">
-            {{ pairError }}
-          </p>
-
-          <div class="bridge-form-actions">
-            <UiButton
-              type="submit"
-              size="sm"
-              class="bridge-inline-btn"
-              :disabled="pairing"
-              data-testid="denv-pair-submit"
-            >
-              <Loader2 v-if="pairing" :size="13" class="animate-spin" aria-hidden="true" />
-              <Link2 v-else :size="13" aria-hidden="true" />
-              <span>{{ pairing ? t('companionCenter.denvBridge.pairing') : t('companionCenter.denvBridge.pairSubmit') }}</span>
-            </UiButton>
-          </div>
-        </form>
-
-        <!-- Bound Denv Servers List -->
+        <!-- Lightweight Connected Denv Channels & Companion Quick Sync -->
         <section class="bridge-card" data-testid="denv-bridge-bindings-section">
           <div class="bridge-card-head">
             <h3>{{ t('companionCenter.denvBridge.boundServersTitle') }}</h3>
@@ -441,6 +265,15 @@ onMounted(() => {
           <div v-else-if="bindings.length === 0 && !storeCorrupt" class="bridge-empty" data-testid="denv-bindings-empty">
             <Server :size="20" aria-hidden="true" />
             <span>{{ t('companionCenter.denvBridge.emptyBindings') }}</span>
+            <button
+              type="button"
+              class="bridge-manage-network-btn"
+              data-testid="denv-bridge-empty-manage-btn"
+              @click="handleManageNetwork"
+            >
+              <span>{{ t('companionCenter.denvBridge.manageNetwork') }}</span>
+              <ArrowRight :size="13" aria-hidden="true" />
+            </button>
           </div>
 
           <div v-else class="bridge-binding-list">
@@ -497,31 +330,6 @@ onMounted(() => {
                     <ChevronRight v-else :size="13" aria-hidden="true" />
                     <span>{{ t('companionCenter.denvBridge.manageSync') }}</span>
                   </button>
-
-                  <UiButton
-                    variant="outline"
-                    size="sm"
-                    class="bridge-inline-btn"
-                    :disabled="busyBindingIds[binding.id]"
-                    :title="t('companionCenter.denvBridge.reconnect')"
-                    :data-testid="`denv-binding-reconnect-${binding.id}`"
-                    @click="reconnect(binding)"
-                  >
-                    <RefreshCw :size="13" aria-hidden="true" />
-                    <span>{{ t('companionCenter.denvBridge.reconnect') }}</span>
-                  </UiButton>
-
-                  <UiButton
-                    variant="ghost"
-                    size="icon"
-                    :disabled="busyBindingIds[binding.id]"
-                    :title="t('companionCenter.denvBridge.unbind')"
-                    :aria-label="t('companionCenter.denvBridge.unbind')"
-                    :data-testid="`denv-binding-unbind-${binding.id}`"
-                    @click="unbind(binding)"
-                  >
-                    <Trash2 :size="14" aria-hidden="true" />
-                  </UiButton>
                 </div>
               </div>
 
@@ -597,7 +405,8 @@ onMounted(() => {
   min-width: 0;
 }
 
-.bridge-back-btn {
+.bridge-back-btn,
+.bridge-manage-network-btn {
   display: inline-flex;
   flex-direction: row;
   flex-wrap: nowrap;
@@ -609,18 +418,27 @@ onMounted(() => {
   border-radius: var(--radius-control, 6px);
   background: transparent;
   color: var(--text-secondary);
+  font: inherit;
   font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
-.bridge-back-btn:hover {
+.bridge-back-btn:hover,
+.bridge-manage-network-btn:hover {
   background: var(--surface-raised);
   color: var(--text-primary);
 }
 
-.bridge-back-btn :deep(svg) {
+.bridge-manage-network-btn {
+  background: var(--surface-raised);
+  color: var(--text-primary);
+}
+
+.bridge-back-btn :deep(svg),
+.bridge-manage-network-btn :deep(svg) {
   flex-shrink: 0;
 }
 
@@ -641,47 +459,6 @@ onMounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-}
-
-.bridge-open-denv-btn {
-  display: inline-flex;
-  flex-direction: row;
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 10px;
-  border: 1px solid var(--border-muted);
-  border-radius: var(--radius-control, 6px);
-  background: var(--surface-raised);
-  color: var(--text-primary);
-  font-size: 12px;
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background-color 120ms ease, border-color 120ms ease;
-}
-
-.bridge-open-denv-btn:hover:not(:disabled) {
-  background: var(--surface-hover);
-  border-color: var(--border-default, var(--border-muted));
-}
-
-.bridge-open-denv-btn:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-
-.bridge-open-denv-btn :deep(svg) {
-  flex-shrink: 0;
-}
-
-.bridge-open-denv-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--accent-success, #22c55e);
-  flex-shrink: 0;
 }
 
 .bridge-scroll {
@@ -722,63 +499,36 @@ onMounted(() => {
   font-weight: 600;
 }
 
-.bridge-form-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+.bridge-diagnostic-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--accent-danger, #ef4444) 35%, transparent);
+  background: color-mix(in srgb, var(--accent-danger, #ef4444) 8%, transparent);
+  color: var(--accent-danger, #ef4444);
 }
 
-.bridge-field {
+.bridge-diagnostic-alert :deep(svg) {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.bridge-diagnostic-copy {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  min-width: 0;
-}
-
-.bridge-field--full {
-  grid-column: 1 / -1;
-}
-
-.bridge-field label {
+  gap: 2px;
   font-size: 12px;
-  font-weight: 500;
+}
+
+.bridge-diagnostic-copy strong {
+  font-weight: 600;
+}
+
+.bridge-diagnostic-copy p {
+  margin: 0;
   color: var(--text-secondary);
-}
-
-.bridge-input {
-  width: 100%;
-  height: 34px;
-  padding: 0 10px;
-  box-sizing: border-box;
-  border-radius: var(--radius-control, 6px);
-  border: 1px solid var(--border-muted);
-  background: var(--surface-input, var(--surface-section));
-  color: var(--text-primary);
-  font-size: 12.5px;
-}
-
-.bridge-input:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent-primary) 55%, transparent);
-  outline-offset: 1px;
-  border-color: var(--accent-primary);
-}
-
-.bridge-form-actions {
-  display: flex;
-  justify-content: flex-end;
-}
-
-.bridge-inline-btn {
-  display: inline-flex;
-  flex-direction: row;
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: 5px;
-  white-space: nowrap;
-}
-
-.bridge-inline-btn :deep(svg) {
-  flex-shrink: 0;
 }
 
 .bridge-error {
@@ -787,43 +537,12 @@ onMounted(() => {
   color: var(--accent-danger, #ef4444);
 }
 
-.bridge-diagnostic-alert {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: var(--radius-card, 10px);
-  border: 1px solid color-mix(in srgb, var(--accent-danger, #ef4444) 36%, var(--border-muted));
-  background: color-mix(in srgb, var(--accent-danger, #ef4444) 8%, var(--surface-section));
-  color: var(--text-primary);
-  font-size: 12px;
-}
-
-.bridge-diagnostic-alert :deep(svg) {
-  color: var(--accent-danger, #ef4444);
-  flex-shrink: 0;
-  margin-top: 1px;
-}
-
-.bridge-diagnostic-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-}
-
-.bridge-diagnostic-copy p {
-  margin: 0;
-  color: var(--text-secondary);
-  line-height: 1.45;
-}
-
 .bridge-empty {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 10px;
   padding: 28px 16px;
   color: var(--text-muted);
   font-size: 12.5px;
@@ -840,25 +559,25 @@ onMounted(() => {
   flex-direction: column;
   gap: 10px;
   padding: 12px 14px;
-  border-radius: var(--radius-card, 10px);
+  border-radius: 10px;
   border: 1px solid var(--border-muted);
   background: var(--surface-section);
 }
 
 .binding-main-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
 }
 
 .binding-info {
-  flex: 1;
-  min-width: 220px;
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-width: 0;
+  flex: 1;
 }
 
 .binding-title-row {
@@ -876,11 +595,9 @@ onMounted(() => {
 
 .binding-status-pill {
   display: inline-flex;
-  flex-direction: row;
-  flex-wrap: nowrap;
   align-items: center;
-  white-space: nowrap;
-  padding: 1px 7px;
+  height: 20px;
+  padding: 0 7px;
   border-radius: 999px;
   font-size: 11px;
   font-weight: 500;
@@ -891,42 +608,41 @@ onMounted(() => {
 
 .binding-status-pill.is-connected {
   color: var(--accent-success, #22c55e);
-  border-color: color-mix(in srgb, var(--accent-success, #22c55e) 35%, var(--border-muted));
+  border-color: color-mix(in srgb, var(--accent-success, #22c55e) 35%, transparent);
 }
 
-.binding-status-pill.is-reconnecting,
-.binding-status-pill.is-paused {
-  color: var(--accent-warning, #eab308);
-  border-color: color-mix(in srgb, var(--accent-warning, #eab308) 35%, var(--border-muted));
+.binding-status-pill.is-reconnecting {
+  color: var(--accent-warning, #f59e0b);
+  border-color: color-mix(in srgb, var(--accent-warning, #f59e0b) 35%, transparent);
 }
 
 .binding-status-pill.is-error {
   color: var(--accent-danger, #ef4444);
-  border-color: color-mix(in srgb, var(--accent-danger, #ef4444) 35%, var(--border-muted));
+  border-color: color-mix(in srgb, var(--accent-danger, #ef4444) 35%, transparent);
 }
 
 .binding-meta {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 11.5px;
-  color: var(--text-muted);
   flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--text-muted);
 }
 
 .binding-url {
-  font-family: var(--font-mono);
-  font-size: 11px;
+  font-family: var(--font-mono, monospace);
+  font-size: 11.5px;
 }
 
 .binding-last-error {
   margin: 2px 0 0;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--accent-danger, #ef4444);
 }
 
 .binding-actions {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
@@ -939,19 +655,20 @@ onMounted(() => {
   align-items: center;
   gap: 4px;
   height: 28px;
-  padding: 0 9px;
+  padding: 0 10px;
   border: 1px solid var(--border-muted);
   border-radius: var(--radius-control, 6px);
-  background: transparent;
-  color: var(--text-secondary);
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  font: inherit;
   font-size: 12px;
+  font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
 }
 
 .binding-expand-btn:hover {
-  background: var(--surface-raised);
-  color: var(--text-primary);
+  background: var(--surface-hover);
 }
 
 .binding-expand-btn :deep(svg) {
@@ -959,17 +676,17 @@ onMounted(() => {
 }
 
 .binding-sync-drawer {
-  padding-top: 10px;
-  border-top: 1px solid var(--border-muted);
   display: flex;
   flex-direction: column;
   gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-muted);
 }
 
 .sync-drawer-head {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
 }
 
 .sync-loading {
@@ -979,41 +696,31 @@ onMounted(() => {
 }
 
 .sync-companion-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
-  gap: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .sync-companion-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 7px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--border-muted);
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 7px;
   background: var(--surface-raised);
 }
 
 .sync-companion-meta {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   min-width: 0;
 }
 
 .sync-companion-name {
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 500;
   color: var(--text-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-@media (max-width: 680px) {
-  .bridge-form-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 </style>

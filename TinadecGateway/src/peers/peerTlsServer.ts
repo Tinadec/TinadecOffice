@@ -28,6 +28,7 @@ import {
   extractTargetSessionId,
   filterPeerCollectionResponse,
   isPeerSitePath,
+  normalizePeerAccessPolicy,
   type PeerAccessPolicy,
   type PeerControllerContext,
   type PeerPolicyEvent,
@@ -1568,7 +1569,7 @@ export class PeerTlsServer {
       };
     }
 
-    const policy = (body.policy ?? {}) as PeerAccessPolicy;
+    const policy = normalizePeerAccessPolicy((body.policy ?? {}) as PeerAccessPolicy);
     return {
       accepted: true,
       grantId: typeof body.grant_id === 'string' ? body.grant_id : undefined,

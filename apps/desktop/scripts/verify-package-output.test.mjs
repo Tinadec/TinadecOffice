@@ -6,16 +6,15 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 
 import {
+	assertNoBundledDenv,
 	resolveVerifyOptions,
 	verifyAsar,
 	verifyInstallableArtifacts,
-	verifyOptionalDenvBundle,
 	verifyPackageOutput,
 } from "./verify-package-output.mjs";
 
 const require = createRequire(import.meta.url);
 const { createPackage, uncacheAll } = require("@electron/asar");
-const { computeBundleDigest, sha256Buffer } = require("../electron/denvWindow.cjs");
 
 function amd64PeStub() {
 	const buf = Buffer.alloc(0x100);
@@ -249,48 +248,16 @@ test(
 	},
 );
 
-test("verifyOptionalDenvBundle passes for community builds, verifies valid bundled Denv, and rejects tampered bundles", () => {
-	const dir = mkdtempSync(join(tmpdir(), "tinadec-verify-denv-opt-"));
+test("assertNoBundledDenv passes for pure open-source builds and fails loudly if resources/denv exists", () => {
+	const dir = mkdtempSync(join(tmpdir(), "tinadec-verify-no-denv-"));
 	try {
-		// Community build without resources/denv.
-		assert.deepEqual(verifyOptionalDenvBundle(dir), {
-			present: false,
-			version: null,
-			verifiedFileCount: 0,
-		});
+		assert.doesNotThrow(() => assertNoBundledDenv(dir));
 
-		// Valid bundled resources/denv.
-		const denvDir = join(dir, "denv");
-		const html = "<!doctype html><html><body>Denv</body></html>";
-		writeNonEmpty(join(denvDir, "web", "index.html"), html);
-		const files = { "web/index.html": sha256Buffer(Buffer.from(html, "utf8")) };
-		writeNonEmpty(
-			join(denvDir, "denv-bundle.manifest.json"),
-			JSON.stringify({
-				schemaVersion: 1,
-				version: "0.1.0-alpha.1",
-				kind: "web-wasm",
-				webDir: "web",
-				daemonBinary: null,
-				platform: "any",
-				arch: "any",
-				builtAt: "2026-12-07T00:00:00.000Z",
-				generatedAt: "2026-12-07T00:00:00.000Z",
-				files,
-				sha256: computeBundleDigest(files),
-			}),
-		);
-		assert.deepEqual(verifyOptionalDenvBundle(dir), {
-			present: true,
-			version: "0.1.0-alpha.1",
-			verifiedFileCount: 1,
-		});
-
-		// Tampered bundled resources/denv fails loudly.
-		writeFileSync(join(denvDir, "web", "index.html"), "<h1>tampered</h1>", "utf8");
+		// Any presence of resources/denv must fail verification.
+		mkdirSync(join(dir, "denv"), { recursive: true });
 		assert.throws(
-			() => verifyOptionalDenvBundle(dir),
-			/Packaged resources\/denv bundle failed verification \(checksum_mismatch\)/,
+			() => assertNoBundledDenv(dir),
+			/must not contain closed-source resources\/denv directory/,
 		);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });

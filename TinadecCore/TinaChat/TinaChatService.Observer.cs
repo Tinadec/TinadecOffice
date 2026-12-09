@@ -38,8 +38,47 @@ public sealed partial class TinaChatService
                 && p.TenantId == scope.TenantId && (p.DisplayName.Contains(term) || p.Handle.Contains(term)))));
         var total = await conversations.CountAsync(ct);
         var rows = await conversations.OrderBy(x => x.Title).ThenBy(x => x.Id).Skip(offset).Take(limit).ToArrayAsync(ct);
-        var result = new List<TinaChatObservedConversationDto>();
-        foreach (var row in rows) result.Add(await ObservedConversationAsync(db, row, access, ct));
+        if (rows.Length == 0) return new([], total, offset, false);
+
+        // Batch-load members + latest messages for all page conversations to eliminate N+1 queries.
+        var convIds = rows.Select(r => r.Id).ToArray();
+        var memberRows = await (from m in db.Members.AsNoTracking()
+                                join p in db.Participants.AsNoTracking() on m.ParticipantId equals p.Id
+                                where convIds.Contains(m.ConversationId) && p.TenantId == scope.TenantId
+                                orderby p.DisplayName, p.Id
+                                select new { m.ConversationId, p.DisplayName, m.Status }).ToArrayAsync(ct);
+        var membersByConv = memberRows.GroupBy(x => x.ConversationId).ToDictionary(g => g.Key, g => g.ToArray());
+
+        var seqByConv = rows.Where(r => r.LastSequence > 0).ToDictionary(r => r.Id, r => r.LastSequence);
+        var latestByConv = new Dictionary<Guid, ChatMessage>();
+        if (seqByConv.Count > 0)
+        {
+            var nonEmptyIds = seqByConv.Keys.ToArray();
+            var sequences = seqByConv.Values.Distinct().ToArray();
+            var candidateMessages = await db.Messages.AsNoTracking()
+                .Where(x => x.TenantId == scope.TenantId && nonEmptyIds.Contains(x.ConversationId) && sequences.Contains(x.Sequence))
+                .ToArrayAsync(ct);
+            foreach (var msg in candidateMessages)
+            {
+                if (seqByConv.TryGetValue(msg.ConversationId, out var expectedSeq) && msg.Sequence == expectedSeq)
+                    latestByConv[msg.ConversationId] = msg;
+            }
+        }
+
+        var workspaceNames = access.Workspaces.ToDictionary(x => x.Id, x => x.Name);
+        var result = new List<TinaChatObservedConversationDto>(rows.Length);
+        foreach (var row in rows)
+        {
+            var people = membersByConv.GetValueOrDefault(row.Id) ?? [];
+            latestByConv.TryGetValue(row.Id, out var latest);
+            var preview = latest is null ? null : latest.Kind == "intent_brief" ? null : await ReadBodyAsync(latest, ct);
+            if (preview?.Length > 160) preview = preview[..160];
+            result.Add(new(row.Id, row.WorkspaceId, workspaceNames[row.WorkspaceId],
+                row.Title, row.Kind, row.Revision, row.LastSequence, people.Count(x => x.Status == "active"),
+                people.Select(x => x.DisplayName).Take(4).ToArray(), preview, latest?.CreatedAt,
+                row.ExternalChannelRef, row.ExternalConversationId,
+                row.ExternalProvider, row.ExternalChannelKey, row.ExternalParentChannelKey));
+        }
         return new(result.ToArray(), total, offset + rows.Length, offset + rows.Length < total);
     }
 
@@ -79,19 +118,28 @@ public sealed partial class TinaChatService
         var hasMore = rows.Length > limit;
         rows = rows.Take(limit).OrderBy(x => x.Sequence).ToArray();
         var ids = rows.Select(x => x.Id).ToArray();
-        var audiences = await db.Audiences.AsNoTracking().Where(x => ids.Contains(x.MessageId)).ToArrayAsync(ct);
+        var audiences = ids.Length == 0
+            ? []
+            : await db.Audiences.AsNoTracking().Where(x => ids.Contains(x.MessageId)).ToArrayAsync(ct);
         var participantIds = rows.Select(x => x.SenderId).Concat(audiences.Select(x => x.ParticipantId)).Distinct().ToArray();
-        var participants = await db.Participants.AsNoTracking().Where(x => x.TenantId == scope.TenantId && participantIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
-        var intents = await db.Intents.AsNoTracking().Where(x => x.TenantId == scope.TenantId && ids.Contains(x.MessageId)).ToDictionaryAsync(x => x.MessageId, ct);
-        var result = new List<TinaChatObservedMessageDto>();
+        var participants = participantIds.Length == 0
+            ? new Dictionary<Guid, ChatParticipant>()
+            : await db.Participants.AsNoTracking().Where(x => x.TenantId == scope.TenantId && participantIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
+        var intents = ids.Length == 0
+            ? new Dictionary<Guid, ChatIntent>()
+            : await db.Intents.AsNoTracking().Where(x => x.TenantId == scope.TenantId && ids.Contains(x.MessageId)).ToDictionaryAsync(x => x.MessageId, ct);
+        var audiencesByMessage = audiences.GroupBy(x => x.MessageId).ToDictionary(g => g.Key, g => g.OrderBy(x => x.Id).ToArray());
+        var result = new List<TinaChatObservedMessageDto>(rows.Length);
         foreach (var row in rows)
         {
             var message = new TinaChatMessageDto(row.Id, row.ConversationId, row.SenderId, row.SenderKind, row.Sequence,
                 row.Kind, await ReadBodyAsync(row, ct), row.Sensitivity, row.AllowDerivedSharing, row.ReplyToMessageId,
-                JsonSerializer.Deserialize<Guid[]>(row.SourceMessageIdsJson, Json) ?? [], row.CreatedAt);
+                JsonSerializer.Deserialize<Guid[]>(row.SourceMessageIdsJson, Json) ?? [], row.CreatedAt,
+                row.ExternalMessageId, row.ExternalProvider, row.ExternalChannelKey);
             intents.TryGetValue(row.Id, out var intent);
-            result.Add(new(message, ToDto(participants[row.SenderId]), audiences.Where(x => x.MessageId == row.Id)
-                .OrderBy(x => x.Id).Select(x => new TinaChatObservedAudienceDto(ToDto(participants[x.ParticipantId]),
+            var msgAudiences = audiencesByMessage.GetValueOrDefault(row.Id) ?? [];
+            result.Add(new(message, ToDto(participants[row.SenderId]), msgAudiences
+                .Select(x => new TinaChatObservedAudienceDto(ToDto(participants[x.ParticipantId]),
                     x.CanReadOriginal, x.CanReceiveDerived, x.Acknowledged)).ToArray(), intent?.Id, intent?.Status));
         }
         return new(result.ToArray(), rows.FirstOrDefault()?.Sequence ?? 0, rows.LastOrDefault()?.Sequence ?? afterSequence ?? 0, hasMore);
@@ -119,6 +167,8 @@ public sealed partial class TinaChatService
         if (preview?.Length > 160) preview = preview[..160];
         return new(row.Id, row.WorkspaceId, access.Workspaces.Single(x => x.Id == row.WorkspaceId).Name,
             row.Title, row.Kind, row.Revision, row.LastSequence, people.Count(x => x.Status == "active"),
-            people.Select(x => x.DisplayName).Take(4).ToArray(), preview, latest?.CreatedAt);
+            people.Select(x => x.DisplayName).Take(4).ToArray(), preview, latest?.CreatedAt,
+            row.ExternalChannelRef, row.ExternalConversationId,
+            row.ExternalProvider, row.ExternalChannelKey, row.ExternalParentChannelKey);
     }
 }

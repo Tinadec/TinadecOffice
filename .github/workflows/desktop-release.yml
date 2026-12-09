@@ -79,8 +79,6 @@ jobs:
       retention_days: 14
       run_smoke: ${{ github.event_name != 'workflow_dispatch' || inputs.run_smoke }}
       validate_stable_tag: ${{ needs.prepare.outputs.is_tag_release == 'true' }}
-    secrets:
-      DENV_BUNDLE_TOKEN: ${{ secrets.DENV_BUNDLE_TOKEN }}
 
   release:
     name: Publish GitHub Release

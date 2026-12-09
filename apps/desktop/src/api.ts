@@ -6428,6 +6428,12 @@ export const api = {
           ? { allow_agent_delegation: policy.allow_agent_delegation }
           : {}),
         ...(policy.allow_provider_proxy !== undefined ? { allow_provider_proxy: policy.allow_provider_proxy } : {}),
+        ...(policy.companion_mode !== undefined ? { companion_mode: policy.companion_mode } : {}),
+        ...(policy.companion_mode === 'selected'
+          ? { companion_ids: policy.companion_ids ?? [] }
+          : policy.companion_mode !== undefined
+            ? { companion_ids: [] }
+            : {}),
       }),
     }).then(unwrapAndNormalizePeerGrant);
   },
@@ -7709,9 +7715,10 @@ export const uiPreferencesEventsUrl = api.uiPreferencesEventsUrl;
 // Multi-Device Peer Management Types & Normalizers (Task #63)
 // ---------------------------------------------------------------------------
 
-export type PeerTransportKind = 'lan' | 'relay';
+export type PeerTransportKind = 'lan' | 'relay' | 'denv';
 export type PeerRole = 'observer' | 'operator' | 'owner';
 export type PeerWorkspaceMode = 'all' | 'selected';
+export type PeerCompanionMode = 'all' | 'selected' | 'none';
 export type PeerConnectionState =
   | 'disconnected'
   | 'connecting'
@@ -7796,6 +7803,13 @@ export interface PeerDeviceDto {
   last_failure_code: string | null;
   access_revision: string | null;
   mounted_workspaces?: PeerRemoteWorkspaceDto[];
+  denv_binding_id?: string | null;
+  denv_node_id?: string | null;
+  denv_space_name?: string | null;
+  denv_status?: string | null;
+  denv_paused?: boolean | null;
+  synced_companion_count?: number | null;
+  total_companion_count?: number | null;
 }
 
 export interface PeerRemoteWorkspaceDto {
@@ -7838,6 +7852,8 @@ export interface PeerAccessPolicyDto {
   sync_all_sessions: boolean;
   allow_agent_delegation: boolean;
   allow_provider_proxy: boolean;
+  companion_mode: PeerCompanionMode;
+  companion_ids: string[];
   revision: string;
   updated_at?: number;
 }
@@ -7850,6 +7866,8 @@ export interface UpdatePeerGrantPolicyInput {
   sync_all_sessions?: boolean;
   allow_agent_delegation?: boolean;
   allow_provider_proxy?: boolean;
+  companion_mode?: PeerCompanionMode;
+  companion_ids?: string[];
 }
 
 export interface PeerGrantDto {
@@ -7974,12 +7992,18 @@ function extractPeerRemoteWorkspaceList(raw: unknown): PeerRemoteWorkspaceDto[] 
     .filter((item) => Boolean(item.remote_project_id));
 }
 
+function normalizePeerTransportKind(raw: unknown): PeerTransportKind {
+  if (raw === 'relay') return 'relay';
+  if (raw === 'denv') return 'denv';
+  return 'lan';
+}
+
 function normalizePeerDeviceDto(raw: Record<string, unknown> | null | undefined): PeerDeviceDto {
   const rawWorkspaces = raw?.mounted_workspaces ?? raw?.workspaces;
   return {
     device_id: typeof raw?.device_id === 'string' ? raw.device_id : '',
     display_name: typeof raw?.display_name === 'string' ? raw.display_name : '',
-    transport: raw?.transport === 'relay' ? 'relay' : 'lan',
+    transport: normalizePeerTransportKind(raw?.transport),
     address: typeof raw?.address === 'string' ? raw.address : '',
     remote_device_id: typeof raw?.remote_device_id === 'string' ? raw.remote_device_id : '',
     certificate_fingerprint: typeof raw?.certificate_fingerprint === 'string' ? raw.certificate_fingerprint : '',
@@ -7995,6 +8019,13 @@ function normalizePeerDeviceDto(raw: Record<string, unknown> | null | undefined)
     last_failure_code: typeof raw?.last_failure_code === 'string' ? raw.last_failure_code : null,
     access_revision: typeof raw?.access_revision === 'string' ? raw.access_revision : null,
     ...(rawWorkspaces !== undefined ? { mounted_workspaces: extractPeerRemoteWorkspaceList(rawWorkspaces) } : {}),
+    ...(typeof raw?.denv_binding_id === 'string' ? { denv_binding_id: raw.denv_binding_id } : {}),
+    ...(typeof raw?.denv_node_id === 'string' ? { denv_node_id: raw.denv_node_id } : {}),
+    ...(typeof raw?.denv_space_name === 'string' ? { denv_space_name: raw.denv_space_name } : {}),
+    ...(typeof raw?.denv_status === 'string' ? { denv_status: raw.denv_status } : {}),
+    ...(typeof raw?.denv_paused === 'boolean' ? { denv_paused: raw.denv_paused } : {}),
+    ...(typeof raw?.synced_companion_count === 'number' ? { synced_companion_count: raw.synced_companion_count } : {}),
+    ...(typeof raw?.total_companion_count === 'number' ? { total_companion_count: raw.total_companion_count } : {}),
   };
 }
 
@@ -8030,8 +8061,20 @@ function normalizePeerAccessPolicyDto(
       if (Array.isArray(parsed)) workspaceIds = parsed.filter((id): id is string => typeof id === 'string');
     } catch { /* ignore malformed json */ }
   }
+  let companionIds: string[] = [];
+  if (Array.isArray(raw?.companion_ids)) {
+    companionIds = raw.companion_ids.filter((id): id is string => typeof id === 'string');
+  } else if (typeof raw?.companion_ids_json === 'string' && raw.companion_ids_json) {
+    try {
+      const parsed = JSON.parse(raw.companion_ids_json);
+      if (Array.isArray(parsed)) companionIds = parsed.filter((id): id is string => typeof id === 'string');
+    } catch { /* ignore malformed json */ }
+  }
   const role: PeerRole = raw?.role === 'observer' || raw?.role === 'owner' ? raw.role : 'operator';
   const workspaceMode: PeerWorkspaceMode = raw?.workspace_mode === 'selected' ? 'selected' : 'all';
+  const companionMode: PeerCompanionMode = raw?.companion_mode === 'selected' || raw?.companion_mode === 'none'
+    ? raw.companion_mode
+    : 'all';
   return {
     controller_device_id: typeof raw?.controller_device_id === 'string' ? raw.controller_device_id : fallbackControllerId,
     role,
@@ -8041,6 +8084,8 @@ function normalizePeerAccessPolicyDto(
     sync_all_sessions: peerBool(raw?.sync_all_sessions, false),
     allow_agent_delegation: peerBool(raw?.allow_agent_delegation, false),
     allow_provider_proxy: peerBool(raw?.allow_provider_proxy, false),
+    companion_mode: companionMode,
+    companion_ids: companionMode === 'selected' ? companionIds : [],
     revision: typeof raw?.revision === 'string' ? raw.revision : '1',
     ...(typeof raw?.updated_at === 'number' ? { updated_at: raw.updated_at } : {}),
   };
@@ -8055,7 +8100,7 @@ function normalizePeerGrantDto(raw: Record<string, unknown> | null | undefined):
     grant_id: typeof raw?.grant_id === 'string' ? raw.grant_id : controllerId,
     controller_device_id: controllerId,
     display_name: typeof raw?.display_name === 'string' ? raw.display_name : '',
-    transport: raw?.transport === 'relay' ? 'relay' : 'lan',
+    transport: normalizePeerTransportKind(raw?.transport),
     certificate_fingerprint: typeof raw?.certificate_fingerprint === 'string' ? raw.certificate_fingerprint : '',
     account_identity: typeof raw?.account_identity === 'string' ? raw.account_identity : null,
     organization_id: typeof raw?.organization_id === 'string' ? raw.organization_id : null,

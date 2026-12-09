@@ -108,12 +108,29 @@ export function isRelayPeerAddress(rawAddress: string): boolean {
   );
 }
 
+export function isDenvPeerAddress(rawAddress: string): boolean {
+  return rawAddress.trim().toLowerCase().startsWith('denv:');
+}
+
 export function inferPeerTransportKind(
   rawAddress: string,
-  explicitTransport?: PeerTransportKind | null,
+  explicitTransport?: string | null,
 ): PeerTransportKind {
-  if (explicitTransport === 'relay' || explicitTransport === 'lan') {
-    return explicitTransport;
+  if (typeof explicitTransport === 'string' && explicitTransport.trim().length > 0) {
+    const normalized = explicitTransport.trim().toLowerCase();
+    if (normalized === 'lan' || normalized === 'relay') {
+      return normalized;
+    }
+    throw new PeerProtocolError(
+      'unsupported_transport',
+      `Unsupported mTLS peer transport '${normalized}'. Only 'lan' and 'relay' are handled by Peer mTLS transport.`,
+    );
+  }
+  if (isDenvPeerAddress(rawAddress)) {
+    throw new PeerProtocolError(
+      'unsupported_transport',
+      "Transport 'denv' is managed by Core DenvBridge and cannot be dialed over Peer mTLS transport.",
+    );
   }
   return isRelayPeerAddress(rawAddress) ? 'relay' : 'lan';
 }

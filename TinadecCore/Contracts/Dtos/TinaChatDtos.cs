@@ -13,7 +13,8 @@ public sealed record TinaChatRegisterParticipantRequest(
     Guid? CompanionId = null,
     bool ReceiveHumanMessages = false,
     bool CanInterpretIntent = false,
-    bool Discoverable = true);
+    bool Discoverable = true,
+    string? ExternalParticipantRef = null);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TinaChatUpdateParticipantRequest(
@@ -24,22 +25,30 @@ public sealed record TinaChatUpdateParticipantRequest(
     bool ReceiveHumanMessages = false,
     bool CanInterpretIntent = false,
     bool Discoverable = true,
-    string Status = "active");
+    string Status = "active",
+    string? ExternalParticipantRef = null);
 
 public sealed record TinaChatParticipantDto(
     Guid Id, Guid WorkspaceId, string Handle, string DisplayName, string Kind,
     string? JobTitle, string? Description, Guid? AgentDefinitionId, Guid? CompanionId,
     bool ReceiveHumanMessages, bool CanInterpretIntent, bool Discoverable,
-    string Status, long Revision);
+    string Status, long Revision,
+    string? ExternalParticipantRef = null);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TinaChatCreateConversationRequest(
     Guid ActorId, string Title, Guid[] ParticipantIds, string Kind = "group",
-    bool AllowCrossWorkspace = false, string? ClientRequestId = null);
+    bool AllowCrossWorkspace = false, string? ClientRequestId = null,
+    string? ExternalChannelRef = null, string? ExternalConversationId = null,
+    string? ExternalProvider = null, string? ExternalChannelKey = null,
+    string? ExternalParentChannelKey = null);
 
 public sealed record TinaChatConversationDto(
     Guid Id, Guid WorkspaceId, string Title, string Kind, bool AllowCrossWorkspace,
-    long Revision, long LastSequence, Guid? AcceptedIntentId, string MembershipStatus);
+    long Revision, long LastSequence, Guid? AcceptedIntentId, string MembershipStatus,
+    string? ExternalChannelRef = null, string? ExternalConversationId = null,
+    string? ExternalProvider = null, string? ExternalChannelKey = null,
+    string? ExternalParentChannelKey = null);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TinaChatMemberRequest(
@@ -55,12 +64,19 @@ public sealed record TinaChatSendMessageRequest(
     Guid? ReplyToMessageId = null,
     Guid[]? SourceMessageIds = null,
     bool AllowDerivedSharing = false,
-    string Sensitivity = "normal");
+    string Sensitivity = "normal",
+    Guid[]? MentionParticipantIds = null,
+    string? ExternalMessageId = null,
+    string? ExternalProvider = null,
+    string? ExternalChannelKey = null);
 
 public sealed record TinaChatMessageDto(
     Guid Id, Guid ConversationId, Guid SenderId, string SenderKind, long Sequence,
     string Kind, string Content, string Sensitivity, bool AllowDerivedSharing,
-    Guid? ReplyToMessageId, Guid[] SourceMessageIds, DateTimeOffset CreatedAt);
+    Guid? ReplyToMessageId, Guid[] SourceMessageIds, DateTimeOffset CreatedAt,
+    string? ExternalMessageId = null,
+    string? ExternalProvider = null,
+    string? ExternalChannelKey = null);
 
 public sealed record TinaChatMessagePage(TinaChatMessageDto[] Items, long NextCursor);
 public sealed record TinaChatInboxItem(TinaChatMessageDto Message, bool Acknowledged);

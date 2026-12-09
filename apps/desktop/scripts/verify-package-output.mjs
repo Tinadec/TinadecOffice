@@ -10,7 +10,6 @@ import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
 const { extractFile, listPackage } = require("@electron/asar");
-const { verifyDenvBundle } = require("../electron/denvWindow.cjs");
 const scriptsDir = dirname(fileURLToPath(import.meta.url));
 const desktopDir = resolve(scriptsDir, "..");
 const productName = "TinadecOffice";
@@ -251,22 +250,17 @@ function verifyRuntime(resources) {
 	return required;
 }
 
-export function verifyOptionalDenvBundle(resources) {
+/**
+ * Pure open-source packaging guard: TinadecOffice installers must NEVER contain a
+ * closed-source `resources/denv` directory.
+ */
+export function assertNoBundledDenv(resources) {
 	const denvDir = join(resources, "denv");
-	if (!existsSync(denvDir)) {
-		return { present: false, version: null, verifiedFileCount: 0 };
-	}
-	const result = verifyDenvBundle(denvDir);
-	if (!result.ok) {
+	if (existsSync(denvDir)) {
 		throw new Error(
-			`Packaged resources/denv bundle failed verification (${result.reason}): ${result.message}`,
+			`Packaged TinadecOffice must not contain closed-source resources/denv directory: ${denvDir}`,
 		);
 	}
-	return {
-		present: true,
-		version: result.version,
-		verifiedFileCount: result.verifiedFileCount,
-	};
 }
 
 export function verifyPackageOutput(releaseDir = join(desktopDir, "release"), options = {}) {
@@ -298,12 +292,12 @@ export function verifyPackageOutput(releaseDir = join(desktopDir, "release"), op
 	const asar = verifyAsar(resources, expectedAsarVersion);
 	const nodePty = verifyUnpackedNodePty(resources);
 	const runtimeFiles = verifyRuntime(resources);
-	const denvBundle = verifyOptionalDenvBundle(resources);
+	assertNoBundledDenv(resources);
 	console.log(
 		`Windows package output passed: ${artifacts.installer}; ${artifacts.portable}; update metadata ${artifacts.updateMetadata ? "present" : "not produced"}.`,
 	);
 	console.log(
-		`Verified app.asar (${asar.entries} entries), node-pty (${nodePty}), ${runtimeFiles.length} runtime files, and Denv bundle (${denvBundle.present ? `v${denvBundle.version}, ${denvBundle.verifiedFileCount} files` : "community build / absent"}).`,
+		`Verified app.asar (${asar.entries} entries), node-pty (${nodePty}), ${runtimeFiles.length} runtime files, and pure open-source resources (no resources/denv).`,
 	);
 	for (const path of runtimeFiles) {
 		console.log(`  ${relative(resources, path)}`);
@@ -321,7 +315,6 @@ export function verifyPackageOutput(releaseDir = join(desktopDir, "release"), op
 		appAsar: asar.appAsar,
 		nodePty,
 		runtimeFiles,
-		denvBundle,
 	};
 }
 

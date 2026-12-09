@@ -20,7 +20,12 @@ public sealed partial class TinaChatService
     public async Task<TinaChatIntentDto> GenerateIntentAsync(Guid conversationId, TinaChatGenerateIntentRequest request, CancellationToken ct = default)
         => await GenerateIntentAsync(await ScopeAsync(ct), conversationId, request, ct);
 
-    private async Task<TinaChatIntentDto> GenerateIntentAsync(TenantContext scope, Guid conversationId, TinaChatGenerateIntentRequest request, CancellationToken ct)
+    private async Task<TinaChatIntentDto> GenerateIntentAsync(
+        TenantContext scope,
+        Guid conversationId,
+        TinaChatGenerateIntentRequest request,
+        CancellationToken ct,
+        (long WakeId, string SourceHash)? wakeCacheKey = null)
     {
         var sources = Ids(request.SourceMessageIds, "source_message_ids");
         var audience = Ids(request.AudienceParticipantIds, "audience_participant_ids");
@@ -30,9 +35,9 @@ public sealed partial class TinaChatService
         // No database transaction stays open while a model is running.
         await using (var db = await factory.CreateDbContextAsync(ct))
         {
-            var (actor, conversation, _) = await AccessAsync(db, scope, conversationId, request.ActorId, ct);
+            var (actor, conversation, _) = await AccessReadOnlyAsync(db, scope, conversationId, request.ActorId, ct);
             RequireInterpreter(actor);
-            var existing = await db.Intents.SingleOrDefaultAsync(x => x.ConversationId == conversationId && x.AuthorId == actor.Id && x.ClientRequestId == key, ct);
+            var existing = await db.Intents.AsNoTracking().SingleOrDefaultAsync(x => x.ConversationId == conversationId && x.AuthorId == actor.Id && x.ClientRequestId == key, ct);
             if (existing is not null)
             {
                 SameHash(existing.RequestHash, hash);
@@ -42,14 +47,30 @@ public sealed partial class TinaChatService
             if (sources.Length == 0) throw Invalid("An intent requires at least one readable source message.");
             var messages = await SourcesAsync(db, conversation, actor, sources, ct);
             await RecipientsAsync(db, scope, conversation, actor, audience, messages, derived: true, ct);
-            var sourceDtos = new List<TinaChatMessageDto>();
-            foreach (var message in messages) sourceDtos.Add(await ToMessageAsync(db, conversation, actor, message, ct));
+            var readCache = await BuildReadCacheAsync(db, conversation, actor, messages, membership: null, ct);
+            var sourceDtos = new List<TinaChatMessageDto>(messages.Length);
+            foreach (var message in messages) sourceDtos.Add(await ToMessageAsync(db, conversation, actor, message, ct, cache: readCache));
             input = new TinaChatInterpretationInput(actor.DisplayName, actor.JobTitle, actor.Description, sourceDtos.ToArray());
         }
-        var interpreted = await interpreter.InterpretAsync(input, ct);
-        ValidateIntent(interpreted);
-        return await SaveIntentAsync(scope, conversationId, new TinaChatProposeIntentRequest(
+
+        TinaChatIntentContent interpreted;
+        if (wakeCacheKey is { } cacheKey && _wakeInterpretationCache.TryGetValue(cacheKey, out var cached))
+        {
+            interpreted = cached;
+        }
+        else
+        {
+            interpreted = await interpreter.InterpretAsync(input, ct);
+            ValidateIntent(interpreted);
+            if (wakeCacheKey is { } storeKey)
+                CacheWakeInterpretation(storeKey.WakeId, storeKey.SourceHash, interpreted);
+        }
+
+        var saved = await SaveIntentAsync(scope, conversationId, new TinaChatProposeIntentRequest(
             request.ActorId, key, request.ExpectedRevision, sources, audience, interpreted), hash, ct);
+        if (wakeCacheKey is { } doneKey)
+            _wakeInterpretationCache.TryRemove(doneKey, out _);
+        return saved;
     }
 
     private Task<TinaChatIntentDto> SaveIntentAsync(Guid conversationId, TinaChatProposeIntentRequest request, string hash, CancellationToken ct) =>
@@ -92,13 +113,21 @@ public sealed partial class TinaChatService
     {
         var scope = await ScopeAsync(ct);
         await using var db = await factory.CreateDbContextAsync(ct);
-        var (actor, conversation, _) = await AccessAsync(db, scope, conversationId, actorId, ct);
-        var rows = await db.Intents.Where(x => x.ConversationId == conversationId && x.TenantId == scope.TenantId).OrderByDescending(x => x.Revision).Take(100).ToArrayAsync(ct);
-        var result = new List<TinaChatIntentDto>();
+        var (actor, conversation, member) = await AccessReadOnlyAsync(db, scope, conversationId, actorId, ct);
+        var rows = await db.Intents.AsNoTracking().Where(x => x.ConversationId == conversationId && x.TenantId == scope.TenantId)
+            .OrderByDescending(x => x.Revision).Take(100).ToArrayAsync(ct);
+        if (rows.Length == 0) return [];
+        var messageIds = rows.Select(r => r.MessageId).Distinct().ToArray();
+        var messages = await db.Messages.AsNoTracking()
+            .Where(x => messageIds.Contains(x.Id) && x.TenantId == scope.TenantId)
+            .ToDictionaryAsync(x => x.Id, ct);
+        var readCache = await BuildReadCacheAsync(db, conversation, actor, messages.Values.ToArray(), member, ct);
+        var result = new List<TinaChatIntentDto>(rows.Length);
         foreach (var row in rows)
         {
-            var message = await db.Messages.SingleAsync(x => x.Id == row.MessageId, ct);
-            if (await CanReadAsync(db, conversation, actor, message, ct)) result.Add(await ToIntentAsync(db, conversation, actor, row, ct));
+            if (!messages.TryGetValue(row.MessageId, out var message)) continue;
+            if (await CanReadAsync(db, conversation, actor, message, ct, cache: readCache))
+                result.Add(await ToIntentAsync(db, conversation, actor, row, ct, preloadedMessage: message, cache: readCache));
         }
         return result.ToArray();
     }
@@ -171,22 +200,23 @@ public sealed partial class TinaChatService
     {
         // Cheap negative lookup keeps ordinary Core sessions on their existing path.
         await using var db = await factory.CreateDbContextAsync(ct);
-        var execution = await db.Executions.SingleOrDefaultAsync(x => x.SessionId == sessionId, ct);
+        var execution = await db.Executions.AsNoTracking().SingleOrDefaultAsync(x => x.SessionId == sessionId, ct);
         if (execution is null) return null;
         var scope = await ScopeAsync(ct);
         if (execution.TenantId != scope.TenantId || execution.WorkspaceId != scope.WorkspaceId) throw Missing();
-        var (actor, conversation, _) = await AccessAsync(db, scope, execution.ConversationId, execution.ParticipantId, ct);
-        var intent = await db.Intents.SingleAsync(x => x.Id == execution.IntentId && x.TenantId == scope.TenantId, ct);
+        var (actor, conversation, _) = await AccessReadOnlyAsync(db, scope, execution.ConversationId, execution.ParticipantId, ct);
+        var intent = await db.Intents.AsNoTracking().SingleAsync(x => x.Id == execution.IntentId && x.TenantId == scope.TenantId, ct);
         var view = await ToIntentAsync(db, conversation, actor, intent, ct);
         RequireExecutable(conversation, intent, view.Content);
         return Reservation(execution, view.Content);
     }
 
-    private async Task<TinaChatIntentDto> ToIntentAsync(TinaChatDbContext db, ChatConversation conversation, ChatParticipant actor, ChatIntent intent, CancellationToken ct)
+    private async Task<TinaChatIntentDto> ToIntentAsync(TinaChatDbContext db, ChatConversation conversation, ChatParticipant actor, ChatIntent intent,
+        CancellationToken ct, ChatMessage? preloadedMessage = null, ReadAuthCache? cache = null)
     {
-        var message = await db.Messages.SingleAsync(x => x.Id == intent.MessageId && x.TenantId == actor.TenantId, ct);
-        if (!await CanReadAsync(db, conversation, actor, message, ct)) throw Missing();
-        var dto = await ToMessageAsync(db, conversation, actor, message, ct);
+        var message = preloadedMessage ?? await db.Messages.AsNoTracking().SingleAsync(x => x.Id == intent.MessageId && x.TenantId == actor.TenantId, ct);
+        if (!await CanReadAsync(db, conversation, actor, message, ct, cache: cache)) throw Missing();
+        var dto = await ToMessageAsync(db, conversation, actor, message, ct, cache: cache);
         var body = JsonSerializer.Deserialize<TinaChatIntentContent>(dto.Content, Json) ?? throw new InvalidDataException("Intent content is unreadable.");
         ValidateIntent(body);
         return new TinaChatIntentDto(intent.Id, intent.ConversationId, intent.AuthorId, intent.Revision,
