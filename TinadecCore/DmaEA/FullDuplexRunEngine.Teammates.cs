@@ -2270,11 +2270,12 @@ internal sealed partial class FullDuplexRunEngine
                         ?? throw new TeammateControlException(404, "NOT_FOUND", $"Teammate '@{cleanHandle}' was not found in run '{runId}'.");
 
                     var activeTask = FindActiveTeammateTask(cp, teammate);
-                    if (string.Equals(teammate.Status, "terminated", StringComparison.OrdinalIgnoreCase)
-                        && activeTask is null
-                        && string.Equals(teammate.Mode, "ephemeral", StringComparison.OrdinalIgnoreCase))
+                    var wasInactive = activeTask is null
+                        && (string.Equals(teammate.Status, "waiting", StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(teammate.Status, "terminated", StringComparison.OrdinalIgnoreCase));
+                    if (wasInactive && !string.Equals(teammate.Mode, "teammate", StringComparison.OrdinalIgnoreCase))
                     {
-                        throw new TeammateControlException(409, "TEAMMATE_TERMINATED", $"Ephemeral teammate '@{teammate.Handle}' has already finished and cannot be steered.");
+                        teammate.Mode = "teammate";
                     }
 
                     var boardEntry = AppendBoardMessage(cp, "human", teammate.Handle, "steer", boundedMessage, wake: true);
@@ -2291,8 +2292,9 @@ internal sealed partial class FullDuplexRunEngine
                         EnqueuePendingSteer(teammate, steerRecord);
                         deliveryMode = "queued_while_paused";
                     }
-                    else if (string.Equals(teammate.Status, "waiting", StringComparison.OrdinalIgnoreCase) && activeTask is null)
+                    else if (wasInactive)
                     {
+                        teammate.Status = "waiting";
                         woken = WakeTeammateFromBoard(
                             cp,
                             dispatcherTaskId: null,
@@ -2408,13 +2410,6 @@ internal sealed partial class FullDuplexRunEngine
                         ?? throw new TeammateControlException(404, "NOT_FOUND", $"Teammate '@{cleanHandle}' was not found in run '{runId}'.");
 
                     var activeTask = FindActiveTeammateTask(cp, teammate);
-                    if (string.Equals(teammate.Status, "terminated", StringComparison.OrdinalIgnoreCase)
-                        && activeTask is null
-                        && string.Equals(teammate.Mode, "ephemeral", StringComparison.OrdinalIgnoreCase))
-                    {
-                        throw new TeammateControlException(409, "TEAMMATE_TERMINATED", $"Ephemeral teammate '@{teammate.Handle}' has already terminated.");
-                    }
-
                     teammate.Paused = true;
                     teammate.PausedReason = string.IsNullOrWhiteSpace(reason) ? null : BoundText(reason, 400);
                     teammate.Status = "paused";
@@ -2505,8 +2500,10 @@ internal sealed partial class FullDuplexRunEngine
                         teammate.CurrentTaskId = activeTask.TaskId;
                         teammate.Status = IsTaskAwaitingExternalDecision(activeTask) ? "awaiting_approval" : "working";
                     }
-                    else if (string.Equals(teammate.Mode, "teammate", StringComparison.OrdinalIgnoreCase))
+                    else if (string.Equals(teammate.Mode, "teammate", StringComparison.OrdinalIgnoreCase)
+                        || teammate.PendingSteers is { Count: > 0 })
                     {
+                        teammate.Mode = "teammate";
                         teammate.Status = "waiting";
                         if (teammate.PendingSteers is { Count: > 0 } queuedSteers)
                         {

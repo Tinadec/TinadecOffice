@@ -3,8 +3,23 @@ import { useUie, type UieStore } from '@tinadec/ui'
 import type { ToolCall } from '@/composables/useAgentActivity'
 import { selectSubAgent } from '@/lib/conversation/selection'
 
-export type HomeDockCardId = 'live-digest' | 'trajectory' | 'agent' | 'git' | 'orchestration' | 'approval' | 'workspace'
-export type DockSyncReason = 'digest' | 'trajectory' | 'dispatch' | 'worktree' | 'approval' | 'worker' | 'code'
+export type HomeDockCardId =
+  | 'live-digest'
+  | 'trajectory'
+  | 'agent'
+  | 'git'
+  | 'orchestration'
+  | 'approval'
+  | 'workspace'
+  | 'codeEditor'
+  | 'terminal'
+  | 'docReader'
+  | 'browser'
+  | 'organization'
+  | 'doctor'
+  | 'events'
+  | 'side-chat'
+export type DockSyncReason = 'digest' | 'trajectory' | 'dispatch' | 'worktree' | 'approval' | 'worker' | 'code' | 'side-chat' | 'command'
 export type TrajectoryDockTab = 'path' | 'context' | 'eval' | 'code'
 export type GitDockTab = 'changes' | 'history' | 'branches' | 'stash'
 export type GitDockSubView = 'diff' | 'file_history' | 'blame'
@@ -128,6 +143,31 @@ export function ensureHomeDockCardOpen(
       descriptorId: card,
       slotId: 'right',
       ...(options?.title ? { title: options.title } : {}),
+    },
+    source: 'user',
+    expectedRevision: uie.snapshot.value.revision,
+  })
+}
+
+export function toggleHomeColumn(
+  slotId: 'left' | 'right',
+  options?: { uie?: UieStore | null },
+): boolean {
+  const uie = options?.uie ?? tryGetUieStore()
+  if (!uie || !uie.bus || typeof uie.bus.dispatch !== 'function' || !uie.snapshot?.value || !uie.scope?.value) {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('tinadec:toggle-home-column', { detail: { slotId } }))
+      return true
+    }
+    return false
+  }
+  const col = uie.snapshot.value.columns?.[slotId]
+  return uie.bus.dispatch({
+    command: {
+      type: 'collapseColumn',
+      scope: uie.scope.value,
+      slotId,
+      collapsed: !col?.collapsed,
     },
     source: 'user',
     expectedRevision: uie.snapshot.value.revision,

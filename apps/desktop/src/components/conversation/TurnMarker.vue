@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AlertCircle, Archive, CircleStop, FolderOpen, Hand, RefreshCw, RotateCcw } from '@lucide/vue'
+import { AlertCircle, Archive, CircleStop, FolderOpen, Hand, MessageSquare, Pause, Play, RefreshCw, RotateCcw } from '@lucide/vue'
 import { computed, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Marker, MarkerContent, MarkerIcon } from '@/components/ui/marker'
@@ -24,6 +24,9 @@ const ICONS: Record<MarkerType, Component> = {
   response_fallback: AlertCircle,
   run_failed: AlertCircle,
   run_cancelled: CircleStop,
+  teammate_steered: MessageSquare,
+  teammate_paused: Pause,
+  teammate_resumed: Play,
 }
 
 const label = computed(() => {
@@ -37,6 +40,25 @@ const label = computed(() => {
       return t('conversation.marker.model_retry', { retry: data.retry ?? '?', limit: data.limit ?? '?' })
     case 'workspace_bound':
       return t('conversation.marker.workspace_bound', { root: data.root ?? '' })
+    case 'teammate_steered': {
+      const handle = data.handle ? `@${data.handle}` : ''
+      const msg = typeof data.message === 'string' && data.message.trim() ? data.message.trim() : ''
+      return te('conversation.marker.teammate_steered')
+        ? t('conversation.marker.teammate_steered', { handle, message: msg })
+        : `直发指令 ${handle}${msg ? `：${msg}` : ''}`
+    }
+    case 'teammate_paused': {
+      const handle = data.handle ? `@${data.handle}` : ''
+      return te('conversation.marker.teammate_paused')
+        ? t('conversation.marker.teammate_paused', { handle })
+        : `已暂停 ${handle}`
+    }
+    case 'teammate_resumed': {
+      const handle = data.handle ? `@${data.handle}` : ''
+      return te('conversation.marker.teammate_resumed')
+        ? t('conversation.marker.teammate_resumed', { handle })
+        : `已恢复 ${handle}`
+    }
     default:
       return t(`conversation.marker.${props.type}`)
   }

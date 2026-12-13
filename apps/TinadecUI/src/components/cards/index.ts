@@ -16,6 +16,7 @@ import EventsCard from './home/EventsCard.vue'
 import DoctorCard from './home/DoctorCard.vue'
 import BrowserCard from './home/BrowserCard.vue'
 import AgentCard from './home/AgentCard.vue'
+import SideChatCard from './home/SideChatCard.vue'
 import TerminalCard from './home/TerminalCard.vue'
 import WorkspaceCard from './home/WorkspaceCard.vue'
 import GlobalBoardCard from './board/GlobalBoardCard.vue'
@@ -47,6 +48,7 @@ export function buildUieRegistry(): CardRegistry {
     { type: 'doctor', component: DoctorCard, minWidth: 260, minHeight: 160, singleton: true, movable: true, closable: true, detachable: true, defaultTitle: '' },
     { type: 'browser', component: BrowserCard, minWidth: 260, minHeight: 160, singleton: false, movable: true, closable: true, detachable: true, defaultTitle: '' },
     { type: 'agent', component: AgentCard, minWidth: 260, minHeight: 160, singleton: true, movable: true, closable: true, detachable: true, defaultTitle: '' },
+    { type: 'side-chat', component: SideChatCard, minWidth: 280, minHeight: 200, singleton: true, movable: true, closable: true, detachable: true, defaultTitle: '' },
     // The panel itself is singleton. It already manages multiple terminal tabs internally;
     // mounting two TerminalCards would attach two xterm views to the same terminal IDs and
     // let one view dispose the other's renderer.

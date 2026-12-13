@@ -496,10 +496,17 @@ const allRows = computed<Row[]>(() => {
       },
     })
   }
-  for (const command of slashCommands().filter(command => isCommandAvailable(command, props.commandHost))) {
-    rows.push({ id: command.id, label: t(command.labelKey), hint: command.hintKey ? t(command.hintKey) : undefined,
-      keywords: `${command.slash} ${(command.keywordKeys ?? []).map(key => t(key)).join(' ')}`, value: `/${command.slash}`, icon: Network,
-      testId: `composer-command-${command.id}`, run: () => emit('action', command) })
+  for (const command of slashCommands().filter(command => command.group !== 'settings' && isCommandAvailable(command, props.commandHost))) {
+    rows.push({
+      id: command.id,
+      label: t(command.labelKey),
+      hint: command.hintKey ? t(command.hintKey) : undefined,
+      keywords: `${command.slash} ${(command.keywordKeys ?? []).map(key => t(key)).join(' ')} ${(command.keywords ?? []).join(' ')}`,
+      value: `/${command.slash}`,
+      icon: Network,
+      testId: `composer-command-${command.id}`,
+      run: () => emit('action', command),
+    })
   }
   const builtInSlashes = new Set(slashCommands().map(command => command.slash?.toLowerCase()).filter(Boolean))
   for (const wsCmd of workspaceCommands.value) {

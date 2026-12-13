@@ -1,42 +1,35 @@
+import type { HomeDockCardId } from './homeDockSync'
+import type { ComposerPage, SpaceToggle } from './composerCommands'
+
 /**
- * The command table both command surfaces read from: the composer's `/slash`
- * menu and the window-wide palette.
+ * The single authoritative Command Registry for every command surface in the app:
+ *   - Window-wide Command Palette (Ctrl/Cmd+K)
+ *   - Composer `/slash` command menu & direct slash execution
  *
- * Before this file the palette would have needed its own copy of every handler,
- * which is how the pencil button ended up wired to a stub: a second surface that
- * displayed an action nobody had implemented once. So a command's `run` lives here
- * and only here, and the two surfaces differ solely in the `CommandHost` they pass -
- * the composer's host knows about its textarea and its mode props, the palette's
- * host knows about the router. Neither one gets to decide what a command does.
- *
- * Nothing in this module touches the controller, the router, or i18n: `labelKey` is
- * a key, and every side effect goes through the host. That is what keeps the table
- * testable without mounting a component, and what keeps `src/lib` free of a second
- * owner for application state.
+ * Every built-in action, session setting/toggle, right-dock feature card, page navigation,
+ * layout control, and workspace `.tinadec/commands/*.md` template flows through this table
+ * so both surfaces keep full feature parity without duplicating definitions or handlers.
  */
 
-export type CommandGroup = 'run' | 'session' | 'view' | 'workspace'
+export type CommandGroup = 'session' | 'run' | 'agent' | 'settings' | 'panel' | 'workspace' | 'view'
 
 /** Order the palette lists groups in. Unlisted groups sort last, in declaration order. */
-export const commandGroupOrder: readonly CommandGroup[] = ['session', 'run', 'workspace', 'view']
+export const commandGroupOrder: readonly CommandGroup[] = [
+  'session',
+  'run',
+  'agent',
+  'settings',
+  'panel',
+  'workspace',
+  'view',
+]
 
-/**
- * Everything a command may ask the surface to do. Each method is called at most once
- * per run; a surface that cannot serve a command reports it through `canStop` /
- * `draft` rather than by ignoring the call.
- */
 export interface CommandHost {
   /** A cancellable run exists right now. */
   canStop(): boolean
   /** Current composer text. The palette has no argument field, so this is its payload. */
   draft(): string
   setDraft(value: string): void
-  /**
-   * Send `text` now with a one-shot dispatch mode. The persisted Enter preference the
-   * send menu owns is deliberately not touched, and the surface keeps its own mode
-   * version and model override, which is why this is a host call rather than a
-   * controller call.
-   */
   send(text: string, dispatch: 'queued' | 'parallel'): void
   stopRun(): void
   newSession(): void
@@ -45,69 +38,198 @@ export interface CommandHost {
   routeName(): string | null
   /** Open/close the current session's desktop partner window; no-op when no session is selected. */
   toggleSessionPartner?(): void
+  /** Ask an isolated `/btw` side question against the current run in the SideChat panel. */
+  askSideQuestion?(question: string): void
+  /** Trigger manual `/compact` context compaction on the active session. */
+  compactSession?(): void
+  /** Export the current conversation transcript as Markdown. */
+  exportSession?(): void
+  /** Open and focus the right-dock SideChat card. */
+  openSideChat?(): void
+  /** Focus the unified Sub-agent workbench, optionally targeting a specific `@handle`. */
+  focusAgent?(handle?: string): void
+  /** Open a composer setting sub-page (`model` / `mode` / `permission` / `context-strategy` / `workflow`). */
+  openComposerPage?(page: ComposerPage): void
+  /** Toggle one boolean SpaceOptions switch (`plan_first` / `spec_enabled` / `multi_agent` / `bulletin_board` / `worktree`). */
+  toggleSpaceOption?(option: SpaceToggle): void
+  /** Open and focus any right-dock UIE feature card on Home. */
+  openDockCard?(card: HomeDockCardId): void
+  /** Toggle light/dark theme. */
+  toggleTheme?(): void
+  /** Toggle left sidebar or right feature dock collapse state. */
+  toggleColumn?(slot: 'left' | 'right'): void
 }
 
 export interface AppCommand {
   id: string
   group: CommandGroup
   labelKey: string
-  /** Optional direct display label for dynamic workspace commands not backed by an i18n key. */
+  /** Optional direct display label for dynamic or fallback entries not backed by an i18n key. */
   label?: string
   hintKey?: string
-  /** Optional direct description/hint for dynamic workspace commands. */
+  /** Optional direct description/hint. */
   hint?: string
   /** Slash form shown in the composer, without the leading slash. */
   slash?: string
   /** The command consumes the rest of the line as its payload. */
   needsArgument?: boolean
+  /** Accepts an optional trailing argument (does not block execution when omitted). */
+  acceptsOptionalArgument?: boolean
   /** Markdown template payload for `.tinadec/commands/*.md` workspace commands. */
   template?: string
   /** Whether the template declares a `$ARGUMENTS` placeholder. */
   hasArgumentsPlaceholder?: boolean
   /** Origin of this command entry. */
   source?: 'builtin' | 'workspace'
-  /**
-   * Extra search terms for the palette, as i18n keys. A palette that only matched
-   * English would be unusable in the other locale, and zh-CN is this app's default.
-   */
+  /** Extra search terms for the palette, as i18n keys. */
   keywordKeys?: string[]
-  /** Optional direct search keywords for dynamic workspace commands. */
+  /** Optional direct search keywords. */
   keywords?: string[]
-  /**
-   * Route the command jumps to, declared as data rather than only inside `run`: the
-   * test that proves no palette entry points at a route the router never registered
-   * reads this field, and a string buried in a closure cannot be enumerated.
-   */
+  /** Route the command jumps to, declared as data so router-integrity tests can enumerate it. */
   route?: string
+  /** Right-dock card opened by this command (if any). */
+  dockCard?: HomeDockCardId
+  /** Linked composer setting subpage (if any). */
+  composerPage?: ComposerPage
+  /** Linked SpaceOptions boolean toggle (if any). */
+  spaceToggle?: SpaceToggle
   isAvailable?(host: CommandHost): boolean
   run(host: CommandHost, argument: string): void
 }
 
-/**
- * Queue and parallel are listed only when there is text to send: in the composer the
- * typed line itself is the argument, so the condition is what the menu already
- * required; in the palette it is the draft, because the palette offers no other way
- * to supply a payload. They are NOT gated on a session existing - `handleSend` creates
- * one when there is none, so gating here would remove a path that works today.
- */
-/**
- * One navigation entry per page. Written as a builder because the rows differ
- * only by name: an inline `run` closure per page would hide the route from
- * `command.route`, which is the field the router-declaration test enumerates.
- */
-function go(id: string, labelKey: string, route: string, keywordKeys?: string[]): AppCommand {
+function openDock(host: CommandHost, card: HomeDockCardId, extraDetail?: Record<string, unknown>): void {
+  if (host.openDockCard && !extraDetail) {
+    host.openDockCard(card)
+    return
+  }
+  if (host.routeName() !== 'home') host.navigate('home')
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('tinadec:focus-home-dock', { detail: { card, ...extraDetail } }))
+  }
+}
+
+function go(
+  id: string,
+  labelKey: string,
+  route: string,
+  keywordKeys?: string[],
+  slash?: string,
+  keywords?: string[],
+): AppCommand {
   return {
     id,
     group: 'view',
     labelKey,
     keywordKeys,
+    keywords,
+    slash,
     route,
     isAvailable: (host) => host.routeName() !== route,
     run: (host) => host.navigate(route),
   }
 }
 
+function panelCommand(
+  id: string,
+  card: HomeDockCardId,
+  labelKey: string,
+  hintKey: string,
+  slash: string,
+  keywords: string[],
+  extraDetail?: Record<string, unknown>,
+): AppCommand {
+  return {
+    id,
+    group: 'panel',
+    labelKey,
+    hintKey,
+    slash,
+    keywords,
+    dockCard: card,
+    run: (host) => {
+      host.setDraft('')
+      openDock(host, card, extraDetail)
+    },
+  }
+}
+
+function settingPageCommand(
+  id: string,
+  page: ComposerPage,
+  labelKey: string,
+  hintKey: string,
+  slash: string,
+  keywordKey: string,
+): AppCommand {
+  return {
+    id,
+    group: 'settings',
+    labelKey,
+    hintKey,
+    slash,
+    composerPage: page,
+    keywordKeys: [keywordKey],
+    run: (host) => {
+      host.setDraft('')
+      if (host.openComposerPage) {
+        host.openComposerPage(page)
+      } else {
+        if (host.routeName() !== 'home') host.navigate('home')
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('tinadec:open-composer-page', { detail: { page } }))
+        }
+      }
+    },
+  }
+}
+
+function settingToggleCommand(
+  id: string,
+  toggle: SpaceToggle,
+  labelKey: string,
+  hintKey: string,
+  slash: string,
+  keywordKey: string,
+): AppCommand {
+  return {
+    id,
+    group: 'settings',
+    labelKey,
+    hintKey,
+    slash,
+    spaceToggle: toggle,
+    keywordKeys: [keywordKey],
+    run: (host) => {
+      host.setDraft('')
+      host.toggleSpaceOption?.(toggle)
+    },
+  }
+}
+
+/**
+ * Canonical panel descriptor list aligned 1:1 with `featureCatalog.ts` (+ `side-chat`).
+ * Every right-dock card automatically becomes a first-class command in both Ctrl+K and `/`.
+ */
+export const dockPanelCommands: readonly AppCommand[] = [
+  panelCommand('panel.sideChat', 'side-chat', 'context.homeSideChat', 'context.homeSideChatDesc', 'side', ['side', 'companion', 'chat', '侧边对话', '副驾驶']),
+  panelCommand('panel.agent', 'agent', 'context.homeAgent', 'context.homeAgentDesc', 'agents-panel', ['subagent', 'teammate', 'worker', '子代理', '智能体']),
+  panelCommand('panel.liveDigest', 'live-digest', 'context.homeLiveDigest', 'context.homeLiveDigestDesc', 'digest', ['live', 'digest', 'summary', '实况', '摘要']),
+  panelCommand('panel.trajectory', 'trajectory', 'context.homeTrajectory', 'context.homeTrajectoryDesc', 'trajectory', ['trace', 'timeline', 'path', '轨迹']),
+  panelCommand('panel.codeEditor', 'codeEditor', 'context.homeCodeEditor', 'context.homeCodeEditorDesc', 'editor', ['code', 'monaco', 'file', '代码编辑器']),
+  panelCommand('panel.terminal', 'terminal', 'context.homeTerminal', 'context.homeTerminalDesc', 'terminal', ['shell', 'console', 'cli', '终端']),
+  panelCommand('panel.docReader', 'docReader', 'context.homeDocReader', 'context.homeDocReaderDesc', 'docs', ['doc', 'reader', 'markdown', '文档查看器']),
+  panelCommand('panel.browser', 'browser', 'context.homePreview', 'context.homePreviewDesc', 'browser', ['preview', 'web', '浏览器', '预览']),
+  panelCommand('view.goCode', 'workspace', 'palette.goCode', 'context.homeWorkspaceDesc', 'files', ['workspace', 'folder', '工作区', '文件']),
+  panelCommand('view.goSnapshots', 'git', 'palette.goSnapshots', 'context.homeGitDesc', 'diff', ['git', 'diff', 'changes', 'snapshot', '变更']),
+  panelCommand('panel.orchestration', 'orchestration', 'context.homeOrchestration', 'context.homeOrchestrationDesc', 'orchestration', ['graph', 'dag', '编排图']),
+  panelCommand('view.goGovernance', 'approval', 'palette.goGovernance', 'context.homeApprovalDesc', 'approvals', ['approval', 'governance', 'rules', '审批'], { approvalTab: 'pending' }),
+  panelCommand('panel.organization', 'organization', 'context.homeOrganization', 'context.homeOrganizationDesc', 'org', ['organization', 'team', '组织']),
+  panelCommand('panel.doctor', 'doctor', 'context.homeDoctor', 'context.homeDoctorDesc', 'doctor', ['health', 'diagnose', '体检', '诊断']),
+  panelCommand('panel.events', 'events', 'context.homeEvents', 'context.homeEventsDesc', 'events', ['log', 'stream', '事件']),
+]
+
 export const appCommands: readonly AppCommand[] = [
+  // ── Session & Context ──────────────────────────────────────────────
   {
     id: 'session.new',
     group: 'session',
@@ -121,6 +243,48 @@ export const appCommands: readonly AppCommand[] = [
     },
   },
   {
+    id: 'session.btw',
+    group: 'session',
+    labelKey: 'composer.cmdBtw',
+    hintKey: 'composer.cmdBtwHint',
+    keywords: ['btw', 'side', 'question', 'ask', '旁路', '顺便问', '侧边提问'],
+    slash: 'btw',
+    needsArgument: true,
+    isAvailable: (host) => Boolean(host.askSideQuestion) || Boolean(host.openSideChat),
+    run: (host, argument) => {
+      const q = argument.trim()
+      host.setDraft('')
+      if (q && host.askSideQuestion) host.askSideQuestion(q)
+      else host.openSideChat?.()
+    },
+  },
+  {
+    id: 'session.compact',
+    group: 'session',
+    labelKey: 'composer.cmdCompact',
+    hintKey: 'composer.cmdCompactHint',
+    keywords: ['compact', 'compress', 'summarize', 'context', '压缩', '上下文'],
+    slash: 'compact',
+    isAvailable: (host) => Boolean(host.compactSession),
+    run: (host) => {
+      host.setDraft('')
+      host.compactSession?.()
+    },
+  },
+  {
+    id: 'session.export',
+    group: 'session',
+    labelKey: 'composer.cmdExport',
+    hintKey: 'composer.cmdExportHint',
+    keywords: ['export', 'markdown', 'copy', 'transcript', '导出', '复制记录'],
+    slash: 'export',
+    isAvailable: (host) => Boolean(host.exportSession),
+    run: (host) => {
+      host.setDraft('')
+      host.exportSession?.()
+    },
+  },
+  {
     id: 'session.togglePartner',
     group: 'session',
     labelKey: 'composer.cmdTogglePartner',
@@ -128,6 +292,8 @@ export const appCommands: readonly AppCommand[] = [
     keywordKeys: ['palette.keywordPartner'],
     run: (host) => host.toggleSessionPartner?.(),
   },
+
+  // ── Run & Dispatch ─────────────────────────────────────────────────
   {
     id: 'run.stop',
     group: 'run',
@@ -163,43 +329,75 @@ export const appCommands: readonly AppCommand[] = [
     isAvailable: (host) => Boolean(host.draft().trim()),
     run: (host, argument) => host.send(argument, 'parallel'),
   },
+
+  // ── Sub-agent & Direct Control ─────────────────────────────────────
+  {
+    id: 'agent.focus',
+    group: 'agent',
+    labelKey: 'composer.cmdAgent',
+    hintKey: 'composer.cmdAgentHint',
+    keywords: ['agent', 'subagent', 'steer', 'teammate', '子代理', '直发', '操控'],
+    slash: 'agent',
+    acceptsOptionalArgument: true,
+    run: (host, argument) => {
+      host.setDraft('')
+      const clean = argument.trim().replace(/^@/, '')
+      if (host.focusAgent) host.focusAgent(clean || undefined)
+      else openDock(host, 'agent', clean ? { workerHandle: clean } : undefined)
+    },
+  },
+
+  // ── Session Settings & Feature Switches (Parity with ComposerCommandPanel) ─
+  settingPageCommand('settings.model', 'model', 'commandPanel.model', 'commandPanel.modelHint', 'model', 'commandPanel.kw.model'),
+  settingPageCommand('settings.mode', 'mode', 'commandPanel.mode', 'commandPanel.modeHint', 'mode', 'commandPanel.kw.mode'),
+  settingPageCommand('settings.permission', 'permission', 'commandPanel.permission', 'permission.nextRunHint', 'permission', 'commandPanel.kw.permission'),
+  settingPageCommand('settings.context', 'context-strategy', 'commandPanel.contextStrategy', 'commandPanel.contextStrategyHint', 'context', 'commandPanel.kw.contextStrategy'),
+  settingToggleCommand('settings.plan', 'plan_first', 'commandPanel.plan', 'commandPanel.planHint', 'plan', 'commandPanel.kw.plan'),
+  settingToggleCommand('settings.spec', 'spec_enabled', 'commandPanel.spec', 'commandPanel.specHint', 'spec', 'commandPanel.kw.spec'),
+  settingToggleCommand('settings.agents', 'multi_agent', 'commandPanel.agents', 'commandPanel.agentsHint', 'agents', 'commandPanel.kw.agents'),
+  settingToggleCommand('settings.bulletin', 'bulletin_board', 'commandPanel.bulletin', 'commandPanel.bulletinHint', 'bulletin', 'commandPanel.kw.bulletin'),
+  settingToggleCommand('settings.worktree', 'worktree', 'commandPanel.worktree', 'commandPanel.worktreeHint', 'worktree', 'commandPanel.kw.worktree'),
+
+  // ── Right-Dock Feature Panels (1:1 with featureCatalog + side-chat) ─
+  ...dockPanelCommands,
+
+  // ── Views & Layout ─────────────────────────────────────────────────
   go('view.goChat', 'palette.goChat', 'home'),
-  go('view.goSpace', 'space.title', 'space'),
-  go('view.goCompanionCenter', 'space.companionCenter', 'companion-center'),
+  go('view.goBoard', 'palette.goBoard', 'board', undefined, 'board', ['board', 'tasks', 'kanban', '看板']),
+  go('view.goSpace', 'space.title', 'space', undefined, 'space', ['space', 'canvas', '空间']),
+  go('view.goCompanionCenter', 'space.companionCenter', 'companion-center', undefined, 'companion', ['companion', '伙伴中心']),
+  go('view.goSettings', 'palette.goSettings', 'settings', ['palette.keywordPreferences'], 'settings', ['settings', 'preferences', '设置']),
   {
-    id: 'view.goCode',
+    id: 'layout.toggleTheme',
     group: 'view',
-    labelKey: 'palette.goCode',
+    labelKey: 'palette.toggleTheme',
+    hintKey: 'palette.toggleThemeHint',
+    keywords: ['theme', 'dark', 'light', 'appearance', '主题', '深色', '浅色'],
+    slash: 'theme',
+    isAvailable: (host) => Boolean(host.toggleTheme),
     run: (host) => {
-      if (host.routeName() !== 'home') host.navigate('home')
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('tinadec:focus-home-dock', { detail: { card: 'workspace' } }))
-      }
+      host.setDraft('')
+      host.toggleTheme?.()
     },
   },
   {
-    id: 'view.goSnapshots',
+    id: 'layout.toggleSidebar',
     group: 'view',
-    labelKey: 'palette.goSnapshots',
-    run: (host) => {
-      if (host.routeName() !== 'home') host.navigate('home')
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('tinadec:focus-home-dock', { detail: { card: 'git' } }))
-      }
-    },
+    labelKey: 'palette.toggleSidebar',
+    hintKey: 'palette.toggleSidebarHint',
+    keywords: ['sidebar', 'left', 'collapse', '侧边栏', '左栏'],
+    isAvailable: (host) => Boolean(host.toggleColumn),
+    run: (host) => host.toggleColumn?.('left'),
   },
   {
-    id: 'view.goGovernance',
+    id: 'layout.toggleRightDock',
     group: 'view',
-    labelKey: 'palette.goGovernance',
-    run: (host) => {
-      if (host.routeName() !== 'home') host.navigate('home')
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('tinadec:focus-home-dock', { detail: { card: 'approval', approvalTab: 'pending' } }))
-      }
-    },
+    labelKey: 'palette.toggleRightDock',
+    hintKey: 'palette.toggleRightDockHint',
+    keywords: ['dock', 'right', 'panel', 'collapse', '右栏', '功能面板'],
+    isAvailable: (host) => Boolean(host.toggleColumn),
+    run: (host) => host.toggleColumn?.('right'),
   },
-  go('view.goSettings', 'palette.goSettings', 'settings', ['palette.keywordPreferences']),
 ]
 
 /** The i18n key a group's label lives under, so a row tag and a test agree on it. */
@@ -270,8 +468,6 @@ export function haystackOf(command: AppCommand, label: string, keywords: string[
 
 /**
  * 0 = the query is a prefix, 1 = a substring, 2 = its characters appear in order.
- * Anything weaker is not a match: a palette that shows unrelated rows is worse than
- * one that shows none, because the user reads the list as "these are my options".
  */
 export function scoreMatch(query: string, haystack: string): number {
   if (!query) return 1

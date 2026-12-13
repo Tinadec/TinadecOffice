@@ -822,6 +822,21 @@ export const contextMemorySchemas = {
     },
     required: ['proposal_id', 'proposal', 'eval_runs', 'evidence_diagnostics'],
   },
+  SessionCompactResponse: {
+    type: 'object',
+    properties: {
+      session_id: { type: 'string', format: 'uuid' },
+      status: { type: 'string' },
+      reason: { type: 'string', nullable: true },
+      patch_id: { type: 'string', format: 'uuid', nullable: true },
+      base_context_revision: { type: 'integer', nullable: true },
+      context_revision: { type: 'integer' },
+      covered_through_sequence: { type: 'integer', nullable: true },
+      covered_messages: { type: 'integer' },
+      summary_preview: { type: 'string', nullable: true },
+    },
+    required: ['session_id', 'status', 'context_revision', 'covered_messages'],
+  },
 };
 
 type RouteSpec = {
@@ -845,6 +860,7 @@ export function registerContextMemoryRoutes(app: AnyElysia, forwardHeaders: (req
     { method: 'DELETE', path: '/api/v1/memories/items/:id', response: 'MemoryItemLedger' },
     { method: 'POST', path: '/api/v1/memories/items/:id/revert', response: 'MemoryItemLedger', bodySchema: 'RevertMemoryItemRequest', bodyRequired: false },
     { method: 'POST', path: '/api/v1/sessions/:sessionId/recall', response: 'ConversationRecallResult', bodySchema: 'ConversationRecallRequest', bodyRequired: true },
+    { method: 'POST', path: '/api/v1/sessions/:sessionId/compact', response: 'SessionCompactResponse' },
     // P1 Context Diagnostics & Overlap Audit
     { method: 'GET', path: '/api/v1/runs/:runId/context-diagnostics', response: 'RunContextDiagnostics' },
     { method: 'POST', path: '/api/v1/context/audit-overlap', response: 'ContextOverlapAudit', bodySchema: 'ContextOverlapAuditRequest', bodyRequired: false },

@@ -745,6 +745,28 @@ public sealed class CompanionWorkGateway(
         {
             sb.AppendLine($"Latest Run ({targetRun.Id}): status={targetRun.Status}" +
                 (!string.IsNullOrWhiteSpace(targetRun.Summary) ? $", summary={targetRun.Summary}" : string.Empty));
+            if (runEngine is ITeammateControlPort teammateControl)
+            {
+                try
+                {
+                    var roster = await teammateControl.ListTeammatesAsync(targetRun.Id, cancellationToken).ConfigureAwait(false);
+                    if (roster.Teammates.Count > 0)
+                    {
+                        sb.AppendLine($"Sub-agents ({roster.Teammates.Count}):");
+                        foreach (var tm in roster.Teammates.Take(12))
+                        {
+                            var tmStatus = tm.Paused ? "paused" : tm.AwaitingApproval ? "awaiting_approval" : tm.Status;
+                            var tmDetail = (!string.IsNullOrWhiteSpace(tm.CurrentTaskTitle) ? tm.CurrentTaskTitle : tm.LatestSummary)?.Replace('\r', ' ').Replace('\n', ' ').Trim();
+                            if (!string.IsNullOrWhiteSpace(tmDetail) && tmDetail.Length > 180) tmDetail = tmDetail[..180] + "…";
+                            sb.AppendLine($"- @{tm.Handle} ({tm.AgentSlug}) [{tmStatus}]{(!string.IsNullOrWhiteSpace(tmDetail) ? $": {tmDetail}" : string.Empty)}");
+                        }
+                    }
+                }
+                catch
+                {
+                    // Non-fatal: continue returning main run summary.
+                }
+            }
         }
         else
         {

@@ -51,8 +51,8 @@ public sealed class SideQuestionService
         FrozenRunConfigurationV1 body;
         try { body = JsonSerializer.Deserialize<FrozenRunConfigurationV1>(frozen.Content, FrozenRunConfigurationV1.JsonOptions)!; }
         catch (JsonException ex) { throw new RunAdmissionException("side_question_unavailable", $"The parent run's frozen configuration is unreadable: {ex.Message}"); }
-        if (body is null || !ModeRuntimePolicyRegistry.Has(body.RuntimePolicy, ModeRuntimePolicyRegistry.SideQuestionFeature))
-            throw new RunAdmissionException("side_question_disabled", "The parent run's runtime policy does not enable 'side_question'.");
+        if (body is null)
+            throw new RunAdmissionException("side_question_unavailable", "The parent run has an empty frozen configuration.");
 
         var clientMessageId = string.IsNullOrWhiteSpace(request.ClientMessageId)
             ? $"side-question:{Guid.NewGuid():N}"
@@ -91,6 +91,7 @@ public sealed class SideQuestionService
             return new SideQuestionResult(runId, turn.Id, message.Id, Existing: true);
 
         await _lifecycle.FreezeRunConfigurationAsync(runId.ToString(), copy.ToLifecycleWrite(), cancellationToken).ConfigureAwait(false);
+        await TryAttachParentSubAgentContextAsync(sessionId, parentRunId, runId, cancellationToken).ConfigureAwait(false);
         await _lifecycle.AppendEventAsync(runId, "task.accepted", new
         {
             run_id = runId,
@@ -108,6 +109,48 @@ public sealed class SideQuestionService
             IdempotencyKey: $"run:{runId}:turn:{turn.Id}:ack"), cancellationToken).ConfigureAwait(false);
         await _engine.EnqueueAsync(runId, cancellationToken).ConfigureAwait(false);
         return new SideQuestionResult(runId, turn.Id, message.Id, Existing: false);
+    }
+
+    private async Task TryAttachParentSubAgentContextAsync(
+        Guid sessionId,
+        Guid parentRunId,
+        Guid sideRunId,
+        CancellationToken cancellationToken)
+    {
+        if (_engine is not ITeammateControlPort teammates) return;
+        try
+        {
+            var list = await teammates.ListTeammatesAsync(parentRunId, cancellationToken).ConfigureAwait(false);
+            if (list.Teammates.Count == 0) return;
+
+            var lines = new List<string>
+            {
+                $"Read-only snapshot of parent run ({parentRunId}) sub-agents at side-question time:"
+            };
+            foreach (var tm in list.Teammates.Take(16))
+            {
+                var status = tm.Paused ? "paused" : tm.AwaitingApproval ? "awaiting_approval" : tm.Status;
+                var detail = !string.IsNullOrWhiteSpace(tm.CurrentTaskTitle)
+                    ? tm.CurrentTaskTitle
+                    : tm.LatestSummary;
+                if (!string.IsNullOrWhiteSpace(detail) && detail.Length > 200)
+                    detail = detail[..200] + "…";
+                lines.Add($"- @{tm.Handle} ({tm.AgentSlug}) [{status}]{(!string.IsNullOrWhiteSpace(detail) ? $": {detail}" : string.Empty)}");
+            }
+
+            var currentRevision = await _conversations.GetContextRevisionAsync(sessionId, cancellationToken).ConfigureAwait(false);
+            await _conversations.ApplyContextPatchAsync(new ContextPatchRequest(
+                sessionId,
+                currentRevision,
+                string.Join("\n", lines),
+                "Parent run sub-agent snapshot for isolated side question",
+                RunId: sideRunId,
+                Kind: "supplement"), cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Best-effort context enrichment: never block an isolated side question.
+        }
     }
 
     /// <summary>

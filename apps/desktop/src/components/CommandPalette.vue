@@ -16,8 +16,8 @@ import { focusDockCard } from '@/lib/homeDockSync'
 import { closePalette, useCommandPalette } from '@/composables/useCommandPalette'
 import { usePanelStyles } from '@/composables/usePanelStyles'
 import { availableCommands, implicitArgument, resolveCommandHint, resolveCommandLabel, type AppCommand, type CommandHost } from '@/lib/appCommands'
+import { createUnifiedCommandHost } from '@/lib/unifiedCommandHost'
 import { setActiveWorkspaceCommandsRoot, useWorkspaceCommands } from '@/composables/useWorkspaceCommands'
-import { toggleSessionPartner as togglePartnerWindow } from '@/lib/sessionPartner'
 import {
   requestConversation, requestModelProvider, requestSettingsSection,
   requestProject, requestAgent, requestMode, requestPrompt, requestTool, requestWorkspaceFile,
@@ -63,20 +63,7 @@ function resultIcon(item: SpotlightItem): Component {
   return FileCode2
 }
 
-const commandHost: CommandHost = {
-  canStop: () => Boolean(homeController.stoppableRunId.value),
-  draft: () => homeController.draft.value,
-  setDraft: (value) => homeController.updateDraft(value),
-  send: (text, dispatch) => {
-    homeController.updateDraft(text)
-    void homeController.sendMessage({ dispatch_mode: dispatch, target_run_id: null })
-  },
-  stopRun: () => { void homeController.stopRun() },
-  newSession: () => { void homeController.createSession(homeController.selectedProjectId.value ?? null) },
-  navigate: (routeName) => { void router.push({ name: routeName }) },
-  routeName: () => String(router.currentRoute.value.name ?? ''),
-  toggleSessionPartner: () => { void togglePartnerWindow(homeController.selectedSessionId.value) },
-}
+const commandHost: CommandHost = createUnifiedCommandHost({ router })
 
 function runCommand(command: AppCommand) {
   const argument = implicitArgument(command, commandHost)

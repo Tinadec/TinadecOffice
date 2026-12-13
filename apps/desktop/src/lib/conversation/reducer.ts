@@ -141,6 +141,9 @@ export type MarkerType =
   | 'run_failed'
   | 'run_cancelled'
   | 'worker_interrupted'
+  | 'teammate_steered'
+  | 'teammate_paused'
+  | 'teammate_resumed'
 
 export interface MarkerEntry {
   kind: 'marker'
@@ -773,6 +776,47 @@ function reduce(record: RunActivity, event: EventEnvelope, payload: Payload): bo
       const message = str(payload, 'summary') ?? str(payload, 'message')
       record.failure = { category, message }
       marker(record, event, 'run_failed', { category, message })
+      return true
+    }
+    case 'team.teammate_steered': {
+      const handle = str(payload, 'handle')
+      const targetTaskId = str(payload, 'task_id') ?? handleOwner(record, handle)
+      marker(
+        record,
+        event,
+        'teammate_steered',
+        {
+          handle: handle ?? null,
+          message: str(payload, 'message'),
+          delivery_mode: str(payload, 'delivery_mode'),
+          urgent: typeof payload.urgent === 'boolean' ? payload.urgent : null,
+        },
+        targetTaskId,
+      )
+      return true
+    }
+    case 'team.teammate_paused': {
+      const handle = str(payload, 'handle')
+      const targetTaskId = str(payload, 'current_task_id') ?? str(payload, 'task_id') ?? handleOwner(record, handle)
+      marker(
+        record,
+        event,
+        'teammate_paused',
+        { handle: handle ?? null, reason: str(payload, 'reason') },
+        targetTaskId,
+      )
+      return true
+    }
+    case 'team.teammate_resumed': {
+      const handle = str(payload, 'handle')
+      const targetTaskId = str(payload, 'current_task_id') ?? str(payload, 'task_id') ?? handleOwner(record, handle)
+      marker(
+        record,
+        event,
+        'teammate_resumed',
+        { handle: handle ?? null, status: str(payload, 'status') },
+        targetTaskId,
+      )
       return true
     }
     default:

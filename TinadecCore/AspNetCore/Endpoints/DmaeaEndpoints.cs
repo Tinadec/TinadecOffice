@@ -457,6 +457,125 @@ public static class DmaeaEndpoints
         .ProducesProblem(StatusCodes.Status404NotFound)
         .ProducesProblem(StatusCodes.Status409Conflict);
 
+        app.MapPost("/api/v1/runs/{runId}/side-questions", async (string runId, HttpRequest httpRequest, SideQuestionService sideQuestions, CancellationToken ct) =>
+        {
+            if (!Guid.TryParse(runId, out var parentRunGuid))
+                return Results.BadRequest(new { code = "INVALID_RUN_ID", message = "Run id must be a valid Guid." });
+
+            SideQuestionHttpRequestDto? body = null;
+            try
+            {
+                if (httpRequest.ContentLength is null or > 0)
+                {
+                    body = await JsonSerializer.DeserializeAsync<SideQuestionHttpRequestDto>(httpRequest.Body, Options, ct).ConfigureAwait(false);
+                }
+            }
+            catch (JsonException)
+            {
+                return Results.BadRequest(new { code = "INVALID_PAYLOAD", message = "Request body must be valid JSON." });
+            }
+
+            if (body is null || string.IsNullOrWhiteSpace(body.Question))
+                return Results.BadRequest(new { code = "invalid_side_question", message = "A side question needs a question." });
+
+            try
+            {
+                var result = await sideQuestions.AskAsync(
+                    new SideQuestionRequest(parentRunGuid, body.Question, body.ClientMessageId),
+                    ct).ConfigureAwait(false);
+                var payload = new SideQuestionHttpResponseDto
+                {
+                    RunId = result.RunId,
+                    ParentRunId = parentRunGuid,
+                    TurnId = result.TurnId,
+                    MessageId = result.MessageId,
+                    Existing = result.Existing,
+                    RunKind = SideQuestionService.RunKind
+                };
+                return result.Existing
+                    ? Results.Json(payload, Options, statusCode: StatusCodes.Status200OK)
+                    : Results.Json(payload, Options, statusCode: StatusCodes.Status202Accepted);
+            }
+            catch (RunAdmissionException ex)
+            {
+                var status = ex.Code switch
+                {
+                    "IDEMPOTENCY_KEY_REUSE" => StatusCodes.Status409Conflict,
+                    "side_question_unavailable" or "side_question_disabled" => StatusCodes.Status409Conflict,
+                    _ => StatusCodes.Status400BadRequest
+                };
+                return Results.Json(new { code = ex.Code, message = ex.Message }, Options, statusCode: status);
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return Results.NotFound(new { code = "NOT_FOUND", message = ex.Message });
+            }
+        })
+        .Produces<SideQuestionHttpResponseDto>(StatusCodes.Status202Accepted)
+        .Produces<SideQuestionHttpResponseDto>(StatusCodes.Status200OK)
+        .ProducesProblem(StatusCodes.Status400BadRequest)
+        .ProducesProblem(StatusCodes.Status404NotFound)
+        .ProducesProblem(StatusCodes.Status409Conflict);
+
+        app.MapGet("/api/v1/runs/{runId}/side-questions", async (string runId, IDbContextFactory<LifecycleDbContext> lifecycleDb, ITenantContextAccessor tenant, IConversationStore conversations, CancellationToken ct) =>
+        {
+            if (!Guid.TryParse(runId, out var parentRunGuid))
+                return Results.BadRequest(new { code = "INVALID_RUN_ID", message = "Run id must be a valid Guid." });
+
+            var scope = tenant.Current;
+            await using var db = await lifecycleDb.CreateDbContextAsync(ct).ConfigureAwait(false);
+            var parent = await db.Runs.AsNoTracking()
+                .SingleOrDefaultAsync(r => r.Id == parentRunGuid && r.TenantId == scope.TenantId && r.WorkspaceId == scope.WorkspaceId, ct)
+                .ConfigureAwait(false);
+            if (parent is null)
+                return Results.NotFound(new { code = "NOT_FOUND", message = "Parent run was not found." });
+
+            var children = await db.Runs.AsNoTracking()
+                .Where(r => r.TenantId == scope.TenantId
+                    && r.WorkspaceId == scope.WorkspaceId
+                    && r.SessionId == parent.SessionId
+                    && r.ParentRunId == parentRunGuid
+                    && r.RunKind == SideQuestionService.RunKind)
+                .OrderBy(r => r.CreatedAt)
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+
+            var messages = await conversations.ListMessagesAsync(parent.SessionId, 200, ct).ConfigureAwait(false);
+            var messageById = messages.ToDictionary(m => m.Id);
+            var assistantByRun = messages
+                .Where(m => m.RunId.HasValue && string.Equals(m.Role, "assistant", StringComparison.OrdinalIgnoreCase))
+                .GroupBy(m => m.RunId!.Value)
+                .ToDictionary(g => g.Key, g => g.OrderBy(m => m.Sequence).Last());
+
+            var items = children.Select(r =>
+            {
+                string? question = null;
+                if (messageById.TryGetValue(r.TriggerMessageId, out var qMsg))
+                    question = qMsg.Content;
+                assistantByRun.TryGetValue(r.Id, out var aMsg);
+                return new SideQuestionItemDto
+                {
+                    RunId = r.Id,
+                    ParentRunId = parentRunGuid,
+                    Status = r.Status.ToString().ToLowerInvariant(),
+                    Question = question ?? string.Empty,
+                    Answer = aMsg?.Content,
+                    CreatedAt = r.CreatedAt,
+                    UpdatedAt = r.UpdatedAt
+                };
+            }).ToList();
+
+            return Results.Json(new SideQuestionListResponseDto
+            {
+                ParentRunId = parentRunGuid,
+                SessionId = parent.SessionId,
+                Items = items
+            }, Options);
+        })
+        .Produces<SideQuestionListResponseDto>(StatusCodes.Status200OK)
+        .ProducesProblem(StatusCodes.Status400BadRequest)
+        .ProducesProblem(StatusCodes.Status404NotFound);
+
         app.MapGet("/api/v1/runs/{runId}/orchestration", async (string runId, StorageLifecycleService lifecycle, IAgentInstanceService instances, ILifecycleManager manager, IDbContextFactory<AgentConfigurationDbContext> agentConfigFactory, CancellationToken ct) =>
         {
             if (!Guid.TryParse(runId, out var runGuid)) return Results.BadRequest(new { code = "INVALID_RUN_ID", message = "Run id must be a valid Guid." });
@@ -1235,5 +1354,39 @@ public static class DmaeaEndpoints
         public long RequestedSeq { get; set; }
         public long UpdatedSeq { get; set; }
         public List<string> EventTypes { get; } = [];
+    }
+
+    public sealed class SideQuestionHttpRequestDto
+    {
+        public string Question { get; set; } = string.Empty;
+        public string? ClientMessageId { get; set; }
+    }
+
+    public sealed class SideQuestionHttpResponseDto
+    {
+        public Guid RunId { get; init; }
+        public Guid ParentRunId { get; init; }
+        public Guid TurnId { get; init; }
+        public Guid MessageId { get; init; }
+        public bool Existing { get; init; }
+        public string RunKind { get; init; } = SideQuestionService.RunKind;
+    }
+
+    public sealed class SideQuestionItemDto
+    {
+        public Guid RunId { get; init; }
+        public Guid ParentRunId { get; init; }
+        public string Status { get; init; } = string.Empty;
+        public string Question { get; init; } = string.Empty;
+        public string? Answer { get; init; }
+        public DateTimeOffset CreatedAt { get; init; }
+        public DateTimeOffset UpdatedAt { get; init; }
+    }
+
+    public sealed class SideQuestionListResponseDto
+    {
+        public Guid ParentRunId { get; init; }
+        public Guid SessionId { get; init; }
+        public IReadOnlyList<SideQuestionItemDto> Items { get; init; } = [];
     }
 }

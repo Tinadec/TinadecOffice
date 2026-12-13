@@ -115,6 +115,49 @@ export const teammateControlSchemas = {
     },
     required: ['accepted', 'run_id', 'handle', 'action', 'status', 'paused', 'updated_at'],
   },
+  SideQuestionRequest: {
+    type: 'object',
+    properties: {
+      question: { type: 'string' },
+      client_message_id: { type: 'string', nullable: true },
+    },
+    required: ['question'],
+    additionalProperties: false,
+  },
+  SideQuestionResponse: {
+    type: 'object',
+    properties: {
+      run_id: { type: 'string', format: 'uuid' },
+      parent_run_id: { type: 'string', format: 'uuid' },
+      turn_id: { type: 'string', format: 'uuid' },
+      message_id: { type: 'string', format: 'uuid' },
+      existing: { type: 'boolean' },
+      run_kind: { type: 'string' },
+    },
+    required: ['run_id', 'parent_run_id', 'turn_id', 'message_id', 'existing', 'run_kind'],
+  },
+  SideQuestionItem: {
+    type: 'object',
+    properties: {
+      run_id: { type: 'string', format: 'uuid' },
+      parent_run_id: { type: 'string', format: 'uuid' },
+      status: { type: 'string' },
+      question: { type: 'string' },
+      answer: { type: 'string', nullable: true },
+      created_at: { type: 'string', format: 'date-time' },
+      updated_at: { type: 'string', format: 'date-time' },
+    },
+    required: ['run_id', 'parent_run_id', 'status', 'question', 'created_at', 'updated_at'],
+  },
+  SideQuestionListResponse: {
+    type: 'object',
+    properties: {
+      parent_run_id: { type: 'string', format: 'uuid' },
+      session_id: { type: 'string', format: 'uuid' },
+      items: { type: 'array', items: ref('SideQuestionItem') },
+    },
+    required: ['parent_run_id', 'session_id', 'items'],
+  },
 };
 
 type RouteSpec = {
@@ -157,6 +200,18 @@ export function registerTeammateControlRoutes(
       method: 'POST',
       path: '/api/v1/runs/:runId/teammates/:handle/resume',
       response: 'TeammateControlReceipt',
+    },
+    {
+      method: 'POST',
+      path: '/api/v1/runs/:runId/side-questions',
+      response: 'SideQuestionResponse',
+      bodySchema: 'SideQuestionRequest',
+      bodyRequired: true,
+    },
+    {
+      method: 'GET',
+      path: '/api/v1/runs/:runId/side-questions',
+      response: 'SideQuestionListResponse',
     },
   ];
 

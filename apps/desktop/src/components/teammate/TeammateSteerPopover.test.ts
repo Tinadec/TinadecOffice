@@ -23,6 +23,7 @@ vi.mock('@/lib/teammateControlApi', async (importOriginal) => {
   }
 })
 
+import { resetConfirmSkippedForTests } from '@/lib/directConfirmState'
 import TeammateSteerPopover from './TeammateSteerPopover.vue'
 import AgentTimeline from '../timeline/AgentTimeline.vue'
 import OrchestrationMiniGraph from '../OrchestrationMiniGraph.vue'
@@ -61,6 +62,7 @@ function mountPopover(props: Record<string, unknown>) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  resetConfirmSkippedForTests()
   apiMocks.listRunTeammates.mockResolvedValue([])
 })
 
@@ -114,8 +116,13 @@ describe('TeammateSteerPopover', () => {
     await textarea.trigger('keydown', { key: 'Enter', shiftKey: true })
     expect(apiMocks.steerRunTeammate).not.toHaveBeenCalled()
 
-    // Enter without Shift sends immediately
+    // Enter without Shift opens lightweight inline confirmation bar first
     await textarea.trigger('keydown', { key: 'Enter', shiftKey: false })
+    await flushPromises()
+    expect(apiMocks.steerRunTeammate).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="inline-confirm-bar"]').exists()).toBe(true)
+
+    await wrapper.get('[data-testid="inline-confirm-submit"]').trigger('click')
     await flushPromises()
 
     expect((textarea.element as HTMLTextAreaElement).value).toBe('')
@@ -176,6 +183,8 @@ describe('TeammateSteerPopover', () => {
     const textarea = wrapper.get('[data-testid="teammate-steer-input"]')
     await textarea.setValue('Check edge case')
     await wrapper.get('[data-testid="teammate-steer-send-btn"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="inline-confirm-submit"]').trigger('click')
     await flushPromises()
 
     expect(wrapper.get('[data-testid="teammate-steer-feedback"]').text()).toContain('Teammate already terminated')

@@ -44,7 +44,6 @@ const props = defineProps<{
 
 const governanceCollapsed = ref(false)
 const executionCollapsed = ref(false)
-const subAgentsCollapsed = ref(false)
 const subAgentCount = ref(0)
 
 const steerTarget = ref<TeammateSteerTarget | null>(null)
@@ -489,8 +488,8 @@ const viewMemberTrajectoryTitle = computed(() =>
           </div>
         </section>
 
-        <!-- 2. Execution Layer -->
-        <section class="roster-section" data-testid="agent-roster-execution">
+        <!-- 2. Unified Sub-agents / Execution Workbench (eliminates duplicate Execution vs Sub-agents lists) -->
+        <section class="roster-section roster-section--workbench" data-testid="agent-roster-execution">
           <button
             type="button"
             class="roster-section__head"
@@ -499,101 +498,87 @@ const viewMemberTrajectoryTitle = computed(() =>
           >
             <ChevronRight v-if="executionCollapsed" :size="12" aria-hidden="true" />
             <ChevronDown v-else :size="12" aria-hidden="true" />
-            <span class="roster-section__title">{{ t('orchestrationPanel.layer.execution') }}</span>
-            <span class="roster-section__count">{{ executionMembers.length }}</span>
+            <Users :size="12" aria-hidden="true" />
+            <span class="roster-section__title">
+              {{ subAgentCount > 0 ? t('conversation.agents.panelTitle') : t('orchestrationPanel.layer.execution') }}
+            </span>
+            <span class="roster-section__count">{{ subAgentCount > 0 ? subAgentCount : executionMembers.length }}</span>
           </button>
 
-          <div v-show="!executionCollapsed" class="roster-list">
-            <div v-if="executionMembers.length === 0" class="roster-waiting">
-              <Loader2 v-if="statusConfig.tone === 'running'" :size="12" class="roster-spin" aria-hidden="true" />
-              <span>{{ statusConfig.tone === 'running' ? t('agent.waitingAssignment') : t('agent.noActivity') }}</span>
+          <div v-show="!executionCollapsed" class="roster-workbench-body">
+            <!-- Always mount SubAgentsPanel when feed+runs exist so it emits roster-size -->
+            <div v-if="feed && runs" v-show="subAgentCount > 0" class="roster-subagents-body" data-testid="agent-panel-sub-agents">
+              <SubAgentsPanel
+                :feed="feed"
+                :runs="runs"
+                :workspace-root="workspaceRoot"
+                @roster-size="subAgentCount = $event"
+              />
             </div>
 
-            <article
-              v-for="member in executionMembers"
-              :key="member.id"
-              class="roster-member"
-              data-testid="agent-roster-member"
-              :data-member-layer="member.layer"
-            >
-              <div class="roster-member__top">
-                <span class="roster-lamp" :class="`is-${member.tone}`" aria-hidden="true" />
-                <strong class="roster-member__name">{{ member.name }}</strong>
-                <span class="roster-member__status" :class="`is-${member.tone}`">{{ member.statusLabel }}</span>
-                <span v-if="member.elapsedText" class="roster-member__elapsed">{{ member.elapsedText }}</span>
-
-                <div class="roster-member__actions">
-                  <button
-                    v-if="member.canSteer"
-                    type="button"
-                    class="roster-steer-btn ui-pressable"
-                    :title="tr('teammateControl.triggerTooltip', 'Steer or pause {name}', { name: member.name })"
-                    data-testid="agent-roster-steer-btn"
-                    @click="openMemberSteer(member, $event)"
-                  >
-                    <MessageSquare :size="11" aria-hidden="true" />
-                    <span>{{ tr('teammateControl.steerAction', 'Direct control') }}</span>
-                  </button>
-                  <button
-                    v-if="effectiveRunId"
-                    type="button"
-                    class="roster-icon-action ui-pressable"
-                    :title="locateOrchestrationTitle"
-                    :aria-label="locateOrchestrationTitle"
-                    data-testid="agent-roster-jump-orchestration"
-                    @click="jumpToOrchestration(member)"
-                  >
-                    <Network :size="12" aria-hidden="true" />
-                  </button>
-                  <button
-                    v-if="effectiveRunId"
-                    type="button"
-                    class="roster-icon-action ui-pressable"
-                    :title="viewMemberTrajectoryTitle"
-                    :aria-label="viewMemberTrajectoryTitle"
-                    data-testid="agent-roster-jump-trajectory"
-                    @click="jumpToTrajectory(member)"
-                  >
-                    <ArrowUpRight :size="12" aria-hidden="true" />
-                  </button>
-                </div>
+            <!-- Fallback roster only when no feed sub-agents exist yet -->
+            <div v-if="subAgentCount === 0" class="roster-list">
+              <div v-if="executionMembers.length === 0" class="roster-waiting">
+                <Loader2 v-if="statusConfig.tone === 'running'" :size="12" class="roster-spin" aria-hidden="true" />
+                <span>{{ statusConfig.tone === 'running' ? t('agent.waitingAssignment') : t('agent.noActivity') }}</span>
               </div>
 
-              <p v-if="member.duty" class="roster-member__duty">{{ member.duty }}</p>
-              <p v-if="member.latestThought && member.latestThought !== member.duty" class="roster-member__thought">
-                {{ member.latestThought }}
-              </p>
-            </article>
-          </div>
-        </section>
+              <article
+                v-for="member in executionMembers"
+                :key="member.id"
+                class="roster-member"
+                data-testid="agent-roster-member"
+                :data-member-layer="member.layer"
+              >
+                <div class="roster-member__top">
+                  <span class="roster-lamp" :class="`is-${member.tone}`" aria-hidden="true" />
+                  <strong class="roster-member__name">{{ member.name }}</strong>
+                  <span class="roster-member__status" :class="`is-${member.tone}`">{{ member.statusLabel }}</span>
+                  <span v-if="member.elapsedText" class="roster-member__elapsed">{{ member.elapsedText }}</span>
 
-        <!-- 3. Sub-agents Section (v-show preserved so SubAgentsPanel emits roster-size) -->
-        <section
-          v-if="feed && runs"
-          v-show="subAgentCount > 0"
-          class="roster-section"
-          data-testid="agent-panel-sub-agents"
-        >
-          <button
-            type="button"
-            class="roster-section__head"
-            :aria-expanded="!subAgentsCollapsed"
-            @click="subAgentsCollapsed = !subAgentsCollapsed"
-          >
-            <ChevronRight v-if="subAgentsCollapsed" :size="12" aria-hidden="true" />
-            <ChevronDown v-else :size="12" aria-hidden="true" />
-            <Users :size="12" aria-hidden="true" />
-            <span class="roster-section__title">{{ t('conversation.agents.panelTitle') }}</span>
-            <span class="roster-section__count">{{ subAgentCount }}</span>
-          </button>
+                  <div class="roster-member__actions">
+                    <button
+                      v-if="member.canSteer"
+                      type="button"
+                      class="roster-steer-btn ui-pressable"
+                      :title="tr('teammateControl.triggerTooltip', 'Steer or pause {name}', { name: member.name })"
+                      data-testid="agent-roster-steer-btn"
+                      @click="openMemberSteer(member, $event)"
+                    >
+                      <MessageSquare :size="11" aria-hidden="true" />
+                      <span>{{ tr('teammateControl.steerAction', 'Direct control') }}</span>
+                    </button>
+                    <button
+                      v-if="effectiveRunId"
+                      type="button"
+                      class="roster-icon-action ui-pressable"
+                      :title="locateOrchestrationTitle"
+                      :aria-label="locateOrchestrationTitle"
+                      data-testid="agent-roster-jump-orchestration"
+                      @click="jumpToOrchestration(member)"
+                    >
+                      <Network :size="12" aria-hidden="true" />
+                    </button>
+                    <button
+                      v-if="effectiveRunId"
+                      type="button"
+                      class="roster-icon-action ui-pressable"
+                      :title="viewMemberTrajectoryTitle"
+                      :aria-label="viewMemberTrajectoryTitle"
+                      data-testid="agent-roster-jump-trajectory"
+                      @click="jumpToTrajectory(member)"
+                    >
+                      <ArrowUpRight :size="12" aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
 
-          <div v-show="!subAgentsCollapsed" class="roster-subagents-body">
-            <SubAgentsPanel
-              :feed="feed"
-              :runs="runs"
-              :workspace-root="workspaceRoot"
-              @roster-size="subAgentCount = $event"
-            />
+                <p v-if="member.duty" class="roster-member__duty">{{ member.duty }}</p>
+                <p v-if="member.latestThought && member.latestThought !== member.duty" class="roster-member__thought">
+                  {{ member.latestThought }}
+                </p>
+              </article>
+            </div>
           </div>
         </section>
       </div>

@@ -10329,6 +10329,51 @@
         ],
         "type": "object"
       },
+      "SessionCompactResponse": {
+        "properties": {
+          "base_context_revision": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "context_revision": {
+            "type": "integer"
+          },
+          "covered_messages": {
+            "type": "integer"
+          },
+          "covered_through_sequence": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "patch_id": {
+            "format": "uuid",
+            "nullable": true,
+            "type": "string"
+          },
+          "reason": {
+            "nullable": true,
+            "type": "string"
+          },
+          "session_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "summary_preview": {
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "status",
+          "context_revision",
+          "covered_messages"
+        ],
+        "type": "object"
+      },
       "SessionInteractionRequest": {
         "additionalProperties": false,
         "properties": {
@@ -11190,6 +11235,120 @@
         },
         "required": [
           "target_storage_id"
+        ],
+        "type": "object"
+      },
+      "SideQuestionItem": {
+        "properties": {
+          "answer": {
+            "nullable": true,
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "parent_run_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "question": {
+            "type": "string"
+          },
+          "run_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "parent_run_id",
+          "status",
+          "question",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "SideQuestionListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SideQuestionItem"
+            },
+            "type": "array"
+          },
+          "parent_run_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "session_id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "parent_run_id",
+          "session_id",
+          "items"
+        ],
+        "type": "object"
+      },
+      "SideQuestionRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "client_message_id": {
+            "nullable": true,
+            "type": "string"
+          },
+          "question": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "question"
+        ],
+        "type": "object"
+      },
+      "SideQuestionResponse": {
+        "properties": {
+          "existing": {
+            "type": "boolean"
+          },
+          "message_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "parent_run_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "run_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "run_kind": {
+            "type": "string"
+          },
+          "turn_id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "parent_run_id",
+          "turn_id",
+          "message_id",
+          "existing",
+          "run_kind"
         ],
         "type": "object"
       },
@@ -24406,6 +24565,76 @@
         ]
       }
     },
+    "/api/v1/runs/{runId}/side-questions": {
+      "get": {
+        "operationId": "getApiV1RunsByRunIdSide-questions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SideQuestionListResponse"
+                }
+              }
+            },
+            "description": "Core-owned teammate control response"
+          }
+        },
+        "summary": "GET /api/v1/runs/:runId/side-questions",
+        "tags": [
+          "Runs"
+        ]
+      },
+      "post": {
+        "operationId": "postApiV1RunsByRunIdSide-questions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SideQuestionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SideQuestionResponse"
+                }
+              }
+            },
+            "description": "Core-owned teammate control response"
+          }
+        },
+        "summary": "POST /api/v1/runs/:runId/side-questions",
+        "tags": [
+          "Runs"
+        ]
+      }
+    },
     "/api/v1/runs/{runId}/stream": {
       "get": {
         "description": "Durable SSE with id=seq and event=kind, Last-Event-ID / ?cursor= & ?after_seq resume. Kinds: ack/queued/assigned/steering/context_conflict/control/ephemeral_agent/delta/done/error. occurred_at is the durable journal timestamp; idle keep-alive is an SSE comment \": heartbeat\" that never advances the cursor",
@@ -24888,6 +25117,37 @@
         "summary": "Upload a session attachment",
         "tags": [
           "Attachments"
+        ]
+      }
+    },
+    "/api/v1/sessions/{sessionId}/compact": {
+      "post": {
+        "operationId": "postApiV1SessionsBySessionIdCompact",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionCompactResponse"
+                }
+              }
+            },
+            "description": "Core-owned Context & Memory response"
+          }
+        },
+        "summary": "POST /api/v1/sessions/:sessionId/compact",
+        "tags": [
+          "ContextMemory"
         ]
       }
     },

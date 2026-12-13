@@ -253,6 +253,18 @@ export interface SessionRecallResultDto {
   note?: string | null
 }
 
+export interface SessionCompactResponseDto {
+  session_id: string
+  status: string
+  reason?: string | null
+  patch_id?: string | null
+  base_context_revision?: number | null
+  context_revision: number
+  covered_through_sequence?: number | null
+  covered_messages: number
+  summary_preview?: string | null
+}
+
 export interface MarkdownMemoryAnchor {
   id: string
   version: number | null
@@ -1082,5 +1094,20 @@ export const contextMemoryApi = {
       },
     )
     return normalizeSessionRecallResult(data)
+  },
+
+  async compactSessionContext(
+    sessionId: string,
+    options?: { storageId?: string; signal?: AbortSignal },
+  ): Promise<SessionCompactResponseDto> {
+    const { data } = await requestJson<SessionCompactResponseDto>(
+      `/api/v1/sessions/${encodeURIComponent(sessionId)}/compact`,
+      {
+        method: 'POST',
+        storageId: options?.storageId,
+        signal: options?.signal,
+      },
+    )
+    return data
   },
 }

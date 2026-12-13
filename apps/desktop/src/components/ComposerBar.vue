@@ -24,7 +24,7 @@ import { homeController } from '@/controllers/HomeController'
 import { selectionKey, selectedStorage } from '@/lib/storageScope'
 import { getDispatchPref, type DispatchPref } from '@/lib/dispatchPref'
 import { isCommandAvailable, parseSlashCommand, type AppCommand, type CommandHost } from '@/lib/appCommands'
-import { toggleSessionPartner as togglePartnerWindow } from '@/lib/sessionPartner'
+import { createUnifiedCommandHost } from '@/lib/unifiedCommandHost'
 import { composerSlashQuery, composerSettings, permissionChoices, type ComposerPage } from '@/lib/composerCommands'
 import { contextAdvancedEqual, copySpaceOptions, defaultSpaceOptions, spaceOptionsEqual } from '@/lib/composerSettings'
 import { completeMentionToken, filterMentionEntries, parseMentionToken, type MentionToken } from '@/lib/fileMentions'
@@ -232,14 +232,12 @@ const steerTarget = ref('')
  * chain. What a command *does* is no longer decided here, because the palette has to
  * run the same commands from a place that owns none of these.
  */
-const commandHost: CommandHost = {
+const commandHost: CommandHost = createUnifiedCommandHost({
+  router,
   canStop: () => Boolean(props.canStop),
   draft: () => props.modelValue,
   setDraft: (value) => updateDraft(value),
   send: (text, dispatch) => {
-    // One-shot dispatch override: the persisted Enter preference the send menu owns
-    // is left alone. The draft is written through the controller rather than by
-    // awaiting two layers of emit, because sendMessage reads it right after.
     updateDraft(text)
     resetTextareaHeight()
     void homeController.sendMessage({
@@ -250,20 +248,18 @@ const commandHost: CommandHost = {
       ...(props.spaceOptions ? { space_options: copySpaceOptions(props.spaceOptions) } : {}),
     })
   },
-  // Stop keeps going out over the emit chain instead of calling homeController.stopRun()
-  // here, because that chain is the live path from ChatCard and shortening only one of
-  // its two callers is how the two would drift.
   stopRun: () => emit('stop'),
   newSession: () => {
     resetTextareaHeight()
     void homeController.createSession(props.selectedProjectId ?? null)
   },
-  navigate: (routeName) => {
-    void router.push({ name: routeName })
+  openComposerPage: (page) => openCommandPanel(page),
+  toggleSpaceOption: (option) => {
+    const nextSpace = copySpaceOptions(props.spaceOptions ?? homeController.composerSettings.value.space_options ?? defaultSpaceOptions())
+    nextSpace[option] = !nextSpace[option]
+    emit('update:spaceOptions', nextSpace)
   },
-  routeName: () => String(router.currentRoute.value.name ?? ''),
-  toggleSessionPartner: () => { void togglePartnerWindow(homeController.selectedSessionId.value) },
-}
+})
 
 const commandsDismissed = ref(false)
 const slashQuery = computed(() => commandsDismissed.value ? null : composerSlashQuery(props.modelValue))
@@ -944,10 +940,17 @@ watch(canAccessBackend, (ready, wasReady) => {
   }
 })
 
+function onOpenComposerPageEvent(event: Event) {
+  const detail = (event as CustomEvent<{ page?: ComposerPage }>).detail
+  if (!detail?.page) return
+  openCommandPanel(detail.page)
+}
+
 onMounted(() => {
   void defaultModel.load()
   void agentModels.load()
   document.addEventListener('click', handleClickOutside)
+  window.addEventListener('tinadec:open-composer-page', onOpenComposerPageEvent)
   // A draft can arrive pre-filled (edit-and-resend, a restored session), and the
   // modelValue watcher does not fire for a value that was never changed.
   void refreshMentions()
@@ -956,6 +959,7 @@ onMounted(() => {
 onUnmounted(() => {
   disposed = true
   document.removeEventListener('click', handleClickOutside)
+  window.removeEventListener('tinadec:open-composer-page', onOpenComposerPageEvent)
   dismissByKey(COMPOSER_SEND_KEY)
   dismissByKey(COMPOSER_SETTINGS_KEY)
   dismissByKey(COMPOSER_ATTACHMENT_KEY)

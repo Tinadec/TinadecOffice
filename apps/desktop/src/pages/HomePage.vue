@@ -16,6 +16,7 @@ import {
   ensureHomeDockCardOpen,
   focusDockCard,
   highlightedDockCard,
+  toggleHomeColumn,
   type ApprovalDockTab,
   type HomeDockCardId,
 } from '@/lib/homeDockSync'
@@ -163,11 +164,19 @@ function onLiveDigestFillSteerEvent(event: Event): void {
   })
 }
 
+function onToggleHomeColumnEvent(event: Event): void {
+  const detail = (event as CustomEvent<{ slotId?: 'left' | 'right' }>).detail
+  if (detail?.slotId === 'left' || detail?.slotId === 'right') {
+    toggleHomeColumn(detail.slotId, { uie })
+  }
+}
+
 onMounted(() => {
   uie.showPage(targetUiePageId.value)
   homeController.start()
   controllerStarted.value = true
   window.addEventListener('tinadec:focus-home-dock', onFocusHomeDockEvent)
+  window.addEventListener('tinadec:toggle-home-column', onToggleHomeColumnEvent)
   window.addEventListener('tinadec:live-digest-fill-steer', onLiveDigestFillSteerEvent)
   if (activeDockFocus.value && targetUiePageId.value === 'home') {
     ensureHomeDockCardOpen(activeDockFocus.value.card, { uie, title: dockCardTitle(activeDockFocus.value.card) })
@@ -256,6 +265,7 @@ function clearHostHighlight(): void {
 onUnmounted(() => {
   clearHostHighlight()
   window.removeEventListener('tinadec:focus-home-dock', onFocusHomeDockEvent)
+  window.removeEventListener('tinadec:toggle-home-column', onToggleHomeColumnEvent)
   window.removeEventListener('tinadec:live-digest-fill-steer', onLiveDigestFillSteerEvent)
 })
 
