@@ -424,6 +424,7 @@ jobs:
           name: ${{ inputs.artifact_prefix }}-${{ matrix.label }}
           path: |
             apps/desktop/release/*-linux-x64.deb
+            apps/desktop/release/latest-linux.yml
             apps/desktop/release/office-channel/*.tar.gz
             apps/desktop/release/office-channel/catalog-linux-x64.json
           if-no-files-found: error
@@ -436,6 +437,7 @@ jobs:
           name: ${{ inputs.artifact_prefix }}-${{ matrix.label }}
           path: |
             apps/desktop/release/*-osx-arm64.dmg
+            apps/desktop/release/latest-mac.yml
             apps/desktop/release/office-channel/*.tar.gz
             apps/desktop/release/office-channel/catalog-osx-arm64.json
           if-no-files-found: error

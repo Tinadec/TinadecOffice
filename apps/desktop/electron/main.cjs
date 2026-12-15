@@ -61,6 +61,9 @@ const hostControl = createHostControl({ startupToken: process.env.TINADEC_HOST_C
 // The development orchestrator can share a launch credential; keep it out of later renderer/terminal children.
 delete process.env.TINADEC_HOST_CONTROL_TOKEN;
 const { initializeTrustedHostRequests, registerTrustedHostWindow, isTrustedHostSender, isTrustedHostDocumentSender } = require('./trustedHostRequests.cjs');
+const { createAppUpdater } = require('./appUpdater.cjs');
+// Created once the app is ready; null before that, so every updater IPC answers null until then.
+let appUpdater = null;
 initializeTrustedHostRequests({
   token: hostControl.serviceToken,
   devServerUrl: process.env.VITE_DEV_SERVER_URL,
@@ -734,6 +737,26 @@ function isOfficeDenvTargetSender(event) {
   return isAgentBrowserMirrorSender(event);
 }
 
+ipcMain.handle('tinadec:updater-state', (event) => {
+  if (!isTrustedHostSender(event) || !appUpdater) return null;
+  return appUpdater.state();
+});
+
+ipcMain.handle('tinadec:updater-check', (event) => {
+  if (!isTrustedHostSender(event) || !appUpdater) return null;
+  return appUpdater.check();
+});
+
+ipcMain.handle('tinadec:updater-download', (event) => {
+  if (!isTrustedHostSender(event) || !appUpdater) return null;
+  return appUpdater.download();
+});
+
+ipcMain.handle('tinadec:updater-install', (event) => {
+  if (!isTrustedHostSender(event) || !appUpdater) return null;
+  return appUpdater.install();
+});
+
 ipcMain.handle('tinadec:open-denv-target', async (event, payload) => {
   if (!isOfficeDenvTargetSender(event)) {
     return {
@@ -1212,6 +1235,14 @@ app.whenReady().then(async () => {
       }
     }
   }
+
+  // electron-updater reads resources/app-update.yml, which only exists in a packaged build; the
+  // unpackaged dev app keeps the updater disabled instead of probing for a feed.
+  appUpdater = createAppUpdater({
+    autoUpdater: app.isPackaged ? require('electron-updater').autoUpdater : null,
+    isPackaged: app.isPackaged,
+    log: console.info,
+  });
 
   await createWindow();
 

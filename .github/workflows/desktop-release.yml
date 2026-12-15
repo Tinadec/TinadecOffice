@@ -67,8 +67,27 @@ jobs:
             echo "Prepared manual dry-run build for v${version} (${GITHUB_REF})."
           fi
 
+  gate-app:
+    name: App Layer
+    uses: ./.github/workflows/ci-app.yml
+    with:
+      upload_dist_artifact: false
+
+  gate-gateway:
+    name: Gateway & Contracts
+    uses: ./.github/workflows/ci-gateway.yml
+
+  gate-core:
+    name: Core & Tools (.NET 11)
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/ci-core.yml
+    with:
+      full_suite: true
+
   build:
-    needs: prepare
+    needs: [prepare, gate-app, gate-gateway, gate-core]
     uses: ./.github/workflows/_desktop-build.yml
     with:
       package_version: ${{ needs.prepare.outputs.package_version }}

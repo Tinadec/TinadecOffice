@@ -14,6 +14,7 @@ import { homeController } from './controllers/HomeController'
 import { auth } from './lib/auth'
 import { installRendererErrorFallback } from './lib/rendererErrorFallback'
 import { installPerfFreezeProbe } from './lib/perfFreezeProbe'
+import { startOfficeUpdateChecks } from './lib/officeUpdater'
 import './styles.css'
 import { installCodeFont } from '@/lib/codeFont'
 installCodeFont()
@@ -116,4 +117,6 @@ try {
   // A throw at mount means nothing rendered — this is fatal, show the fallback.
   report(err, { source: 'app.mount' }, true)
 }
+
+startOfficeUpdateChecks()
 

@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'TinadecGateway/**'
+      - 'tests/e2e/**'
       - 'apps/desktop/src/generated/**'
       - 'apps/desktop/package.json'
       - 'package.json'
@@ -53,3 +54,16 @@ jobs:
 
       - name: Check Desktop client contract drift
         run: bun run --cwd apps/desktop check:drift
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 11.0.100
+
+      - name: Build Core API for the client-port E2E
+        run: dotnet build TinadecCore/Api/TinadecCore.Api.csproj
+
+      # Advisory: this journey did not converge on a developer machine and waited on one request.
+      # Bound it so a stalled run cannot hold the job, and keep its result visible without blocking.
+      # Remove continue-on-error and the timeout wrapper once this journey passes reliably.
+      - name: Run client-port user journey E2E
+        continue-on-error: true
+        run: timeout 900 bun tests/e2e/client-port/runner.mjs

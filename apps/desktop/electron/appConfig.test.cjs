@@ -272,6 +272,8 @@ test('saving a capsule style rewrites one quoted string and keeps the rest of th
     },
     './serviceDiscovery.cjs': {},
     './serviceManager.cjs': { canonicalLocalGatewayUrl: (url) => url === DEFAULT_GATEWAY_URL ? url : null },
+    // Pure state machine with no Electron dependency, so the fixture loads the real module.
+    './appUpdater.cjs': require('./appUpdater.cjs'),
     './hostControl.cjs': { createHostControl: () => ({ serviceToken: 'unused-fixture-credential' }) },
     './hostIdentity.cjs': {},
     './hostConnection.cjs': {},

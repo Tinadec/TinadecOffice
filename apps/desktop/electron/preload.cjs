@@ -6,6 +6,12 @@ const electronWebUtils = webUtils ?? null;
 
 contextBridge.exposeInMainWorld('tinadec', {
   gatewayUrl: () => process.env.TINADEC_RESOLVED_GATEWAY_URL ?? process.env.TINADEC_GATEWAY_URL ?? 'http://127.0.0.1:48730',
+  updater: {
+    state: () => ipcRenderer.invoke('tinadec:updater-state'),
+    check: () => ipcRenderer.invoke('tinadec:updater-check'),
+    download: () => ipcRenderer.invoke('tinadec:updater-download'),
+    install: () => ipcRenderer.invoke('tinadec:updater-install'),
+  },
   getAppConfig: () => ipcRenderer.invoke('tinadec:app-config'),
   getHostStatus: () => ipcRenderer.invoke('tinadec:host-status'),
   retryHostConnection: () => ipcRenderer.invoke('tinadec:host-retry'),

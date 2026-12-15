@@ -289,9 +289,27 @@ declare global {
     current: boolean;
   }
 
+  type UpdaterState = {
+    state: 'disabled' | 'idle' | 'checking' | 'available' | 'downloading' | 'downloaded' | 'error';
+    version: string;
+    percent: number;
+    error: string;
+    releaseName: string;
+    releaseNotes: string | Array<{ note: string }> | null;
+    releaseDate: string;
+    skippedReason: string;
+  };
+
   interface Window {
     tinadec: {
       gatewayUrl: () => string;
+      /** Absent when the page runs without the Electron preload (bare-vite preview, MCP pane). */
+      updater?: {
+        state: () => Promise<UpdaterState | null>;
+        check: () => Promise<UpdaterState | null>;
+        download: () => Promise<UpdaterState | null>;
+        install: () => Promise<boolean | null>;
+      };
       getHostStatus: () => Promise<import('./lib/hostConnection').HostConnectionStatus>;
       retryHostConnection: () => Promise<import('./lib/hostConnection').HostConnectionStatus>;
       onHostStatusChanged: (callback: (status: import('./lib/hostConnection').HostConnectionStatus) => void) => () => void;
