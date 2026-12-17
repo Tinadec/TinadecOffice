@@ -97,6 +97,81 @@ type RightCardTab = 'stage' | 'dispatched' | 'schedules' | 'channels'
 
 const infoDrawerOpen = ref(false)
 const rightTab = ref<RightCardTab>('stage')
+
+// Smooth draggable card-width resizing (persisted cleanly per user, double-click resets)
+const NAV_WIDTH_KEY = 'tinadec.companionDesk.navWidth.v1'
+const RIGHT_WIDTH_KEY = 'tinadec.companionDesk.rightWidth.v1'
+const DEFAULT_NAV_WIDTH = 244
+const DEFAULT_RIGHT_WIDTH = 312
+
+function readStoredWidth(key: string, fallback: number, min: number, max: number): number {
+  if (typeof window === 'undefined' || !window.localStorage) return fallback
+  try {
+    const parsed = Number.parseInt(window.localStorage.getItem(key) ?? '', 10)
+    if (Number.isFinite(parsed)) return Math.max(min, Math.min(max, parsed))
+  } catch { /* ignore */ }
+  return fallback
+}
+
+function writeStoredWidth(key: string, value: number): void {
+  if (typeof window === 'undefined' || !window.localStorage) return
+  try {
+    window.localStorage.setItem(key, String(Math.round(value)))
+  } catch { /* ignore */ }
+}
+
+const navCardWidth = ref(readStoredWidth(NAV_WIDTH_KEY, DEFAULT_NAV_WIDTH, 180, 420))
+const rightCardWidth = ref(readStoredWidth(RIGHT_WIDTH_KEY, DEFAULT_RIGHT_WIDTH, 240, 480))
+const activeResizePane = ref<'nav' | 'right' | null>(null)
+let cardResizeSession: { pane: 'nav' | 'right'; startX: number; startWidth: number } | null = null
+
+function startCardResize(pane: 'nav' | 'right', event: PointerEvent): void {
+  if (event.button !== 0) return
+  event.preventDefault()
+  activeResizePane.value = pane
+  cardResizeSession = {
+    pane,
+    startX: event.clientX,
+    startWidth: pane === 'nav' ? navCardWidth.value : rightCardWidth.value,
+  }
+  window.addEventListener('pointermove', onCardResizeMove)
+  window.addEventListener('pointerup', onCardResizeEnd)
+  window.addEventListener('pointercancel', onCardResizeEnd)
+}
+
+function onCardResizeMove(event: PointerEvent): void {
+  if (!cardResizeSession) return
+  const dx = event.clientX - cardResizeSession.startX
+  if (cardResizeSession.pane === 'nav') {
+    navCardWidth.value = Math.max(180, Math.min(420, Math.round(cardResizeSession.startWidth + dx)))
+  } else {
+    rightCardWidth.value = Math.max(240, Math.min(480, Math.round(cardResizeSession.startWidth - dx)))
+  }
+}
+
+function onCardResizeEnd(): void {
+  if (!cardResizeSession) return
+  if (cardResizeSession.pane === 'nav') {
+    writeStoredWidth(NAV_WIDTH_KEY, navCardWidth.value)
+  } else {
+    writeStoredWidth(RIGHT_WIDTH_KEY, rightCardWidth.value)
+  }
+  cardResizeSession = null
+  activeResizePane.value = null
+  window.removeEventListener('pointermove', onCardResizeMove)
+  window.removeEventListener('pointerup', onCardResizeEnd)
+  window.removeEventListener('pointercancel', onCardResizeEnd)
+}
+
+function resetCardWidth(pane: 'nav' | 'right'): void {
+  if (pane === 'nav') {
+    navCardWidth.value = DEFAULT_NAV_WIDTH
+    writeStoredWidth(NAV_WIDTH_KEY, DEFAULT_NAV_WIDTH)
+  } else {
+    rightCardWidth.value = DEFAULT_RIGHT_WIDTH
+    writeStoredWidth(RIGHT_WIDTH_KEY, DEFAULT_RIGHT_WIDTH)
+  }
+}
 const live2dAvatars = ref<CompanionAvatarAsset[]>([])
 const connections = ref<CompanionConnectionOverview[]>([])
 const projects = ref<ProjectDto[]>([])
@@ -558,6 +633,9 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   unsubscribeRelay?.()
+  window.removeEventListener('pointermove', onCardResizeMove)
+  window.removeEventListener('pointerup', onCardResizeEnd)
+  window.removeEventListener('pointercancel', onCardResizeEnd)
 })
 </script>
 
@@ -570,8 +648,9 @@ onBeforeUnmount(() => {
     v-bind="panelDataAttrs"
     data-testid="companion-minimal-workspace"
   >
-    <!-- Frameless custom window topbar: dedicated 38px row keeps window controls clear of floating cards -->
+    <!-- Frameless custom window topbar: inset drag zone keeps outer 5px top edge natively resizable on Windows -->
     <div class="companion-desk-topbar">
+      <div class="companion-desk-drag-zone" aria-hidden="true" />
       <div class="companion-desk-topbar-brand">
         <BrandLogo :size="13" class="desk-brand-logo" />
         <span>{{ t('companionDesk.title') }}</span>
@@ -579,12 +658,12 @@ onBeforeUnmount(() => {
       <AppHeader :show-search="false" class="companion-desk-header" />
     </div>
 
-    <!-- Floating Material Card Deck (8px gutters, 12px card radius — 100% native Tinadec visual grammar) -->
-    <div class="companion-card-deck">
+    <!-- Floating Material Card Deck (8px gutters with smooth drag-resize splitters) -->
+    <div class="companion-card-deck" :class="{ 'is-resizing': activeResizePane !== null }">
       <!-- CARD 1: Left Navigation Card (QBot structured clarity × Tinadec quiet rows) -->
       <aside
         class="desk-card desk-nav-card"
-        :style="panelStyle"
+        :style="[panelStyle, { width: `${navCardWidth}px` }]"
         v-bind="panelDataAttrs"
         data-testid="companion-minimal-list"
       >
@@ -719,6 +798,17 @@ onBeforeUnmount(() => {
           </button>
         </div>
       </aside>
+
+      <!-- Drag-resize splitter between Left Navigation Card and Center Stage Card -->
+      <div
+        class="desk-card-splitter"
+        :class="{ 'is-active': activeResizePane === 'nav' }"
+        role="separator"
+        aria-orientation="vertical"
+        data-testid="companion-nav-splitter"
+        @pointerdown="startCardResize('nav', $event)"
+        @dblclick="resetCardWidth('nav')"
+      />
 
       <!-- CARD 2: Center Main Stage Card (Grok Bot serene conversation + inline Work Session dispatch) -->
       <main
@@ -971,11 +1061,23 @@ onBeforeUnmount(() => {
         </footer>
       </main>
 
+      <!-- Drag-resize splitter between Center Stage Card and Expanded Right Card -->
+      <div
+        v-if="infoDrawerOpen"
+        class="desk-card-splitter"
+        :class="{ 'is-active': activeResizePane === 'right' }"
+        role="separator"
+        aria-orientation="vertical"
+        data-testid="companion-right-splitter"
+        @pointerdown="startCardResize('right', $event)"
+        @dblclick="resetCardWidth('right')"
+      />
+
       <!-- CARD 3: Right Expandable Live Stage & Activity Card (collapses cleanly into Tinadec thin icon rail) -->
       <aside
         v-if="infoDrawerOpen"
         class="desk-card desk-right-card"
-        :style="panelStyle"
+        :style="[panelStyle, { width: `${rightCardWidth}px` }]"
         v-bind="panelDataAttrs"
         data-testid="companion-info-drawer"
       >
@@ -1193,7 +1295,7 @@ onBeforeUnmount(() => {
   font-family: var(--font-sans, inherit);
 }
 
-/* Clean 38px top clearance so floating cards never collide with frameless window controls */
+/* Clean 38px top clearance with inset drag zone so Windows top-edge resize works smoothly */
 .companion-desk-topbar {
   position: relative;
   height: 38px;
@@ -1202,10 +1304,21 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   padding: 0 12px;
+}
+
+.companion-desk-drag-zone {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  right: 120px;
+  bottom: 0;
   -webkit-app-region: drag;
+  pointer-events: none;
 }
 
 .companion-desk-topbar-brand {
+  position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -1215,6 +1328,7 @@ onBeforeUnmount(() => {
   font-weight: 550;
   letter-spacing: -0.01em;
   user-select: none;
+  pointer-events: none;
 }
 
 .companion-desk-shell.is-macos .companion-desk-topbar-brand {
@@ -1226,9 +1340,43 @@ onBeforeUnmount(() => {
   flex: 1;
   min-height: 0;
   display: flex;
-  gap: 8px;
+  gap: 0;
   padding: 0 8px 8px;
   overflow: hidden;
+}
+
+.companion-card-deck.is-resizing {
+  user-select: none;
+  cursor: col-resize;
+}
+
+.desk-card-splitter {
+  position: relative;
+  width: 8px;
+  flex-shrink: 0;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.desk-card-splitter::after {
+  content: '';
+  position: absolute;
+  top: 12px;
+  bottom: 12px;
+  left: 3px;
+  width: 2px;
+  border-radius: 999px;
+  background: transparent;
+  transition: background-color 140ms ease;
+}
+
+.desk-card-splitter:hover::after,
+.desk-card-splitter.is-active::after {
+  background: color-mix(in srgb, var(--text-primary) 26%, transparent);
+}
+
+.desk-right-rail {
+  margin-left: 8px;
 }
 
 .desk-card {

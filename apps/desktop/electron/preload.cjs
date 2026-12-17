@@ -96,6 +96,7 @@ contextBridge.exposeInMainWorld('tinadec', {
     setMode: (mode) => ipcRenderer.invoke('tinadec:companion-mode', mode),
     dragMove: (screenX, screenY) => ipcRenderer.invoke('tinadec:companion-drag-move', screenX, screenY),
     dragEnd: (screenX, screenY) => ipcRenderer.invoke('tinadec:companion-drag-end', screenX, screenY),
+    resize: (width, height) => ipcRenderer.invoke('tinadec:companion-resize', width, height),
     openMainSurface: (payload) => ipcRenderer.invoke('tinadec:companion-open-main', payload),
     openOverview: (payload) => ipcRenderer.invoke('tinadec:companion-control-window-open', payload ?? {}),
     onStateChanged: (callback) => {

@@ -70,6 +70,7 @@ interface CompanionMainSurfacePayload {
 type CompanionHostBridge = Partial<CompanionApi> & {
   dragMove?: (screenX: number, screenY: number) => Promise<unknown>
   dragEnd?: (screenX: number, screenY: number) => Promise<unknown>
+  resize?: (width: number | null, height: number | null) => Promise<unknown>
   openMainSurface?: (payload: CompanionMainSurfacePayload) => Promise<unknown>
   openOverview?: (payload?: { companionId?: string; tab?: string }) => Promise<unknown>
 }
@@ -133,7 +134,46 @@ interface PointerDragSession {
 
 let capsuleDrag: PointerDragSession | null = null
 let panelDrag: PointerDragSession | null = null
+let panelResize: { pointerId: number; startX: number; startY: number; startW: number; startH: number } | null = null
 let suppressClickUntil = 0
+
+function beginPanelResize(event: PointerEvent): void {
+  if (event.button !== 0 || mode.value !== 'panel') return
+  event.stopPropagation()
+  event.preventDefault()
+  panelResize = {
+    pointerId: event.pointerId,
+    startX: event.screenX,
+    startY: event.screenY,
+    startW: window.outerWidth || 348,
+    startH: window.outerHeight || 540,
+  }
+  capturePointerSafe(event.currentTarget, event.pointerId)
+}
+
+function movePanelResize(event: PointerEvent): void {
+  if (!panelResize || event.pointerId !== panelResize.pointerId) return
+  event.stopPropagation()
+  const dx = event.screenX - panelResize.startX
+  const dy = event.screenY - panelResize.startY
+  // When docked right, dragging the left-bottom handle left (-dx) widens the panel;
+  // when docked left, dragging the right-bottom handle right (+dx) widens the panel.
+  const deltaW = side.value === 'right' ? -dx : dx
+  const nextW = Math.max(300, Math.min(680, Math.round(panelResize.startW + deltaW)))
+  const nextH = Math.max(380, Math.min(880, Math.round(panelResize.startH + dy * 2)))
+  void companionHost()?.resize?.(nextW, nextH)
+}
+
+function endPanelResize(event: PointerEvent): void {
+  if (!panelResize || event.pointerId !== panelResize.pointerId) return
+  event.stopPropagation()
+  releasePointerSafe(event.currentTarget, event.pointerId)
+  panelResize = null
+}
+
+function resetPanelSize(): void {
+  void companionHost()?.resize?.(null, null)
+}
 let disposeState: (() => void) | undefined
 
 function isCompanionState(value: unknown): value is CompanionState {
@@ -1105,7 +1145,7 @@ watch(canAccessBackend, (ready, wasReady) => {
 
 onMounted(async () => {
   window.addEventListener('keydown', onKeydown)
-  document.addEventListener('pointerdown', onDocumentPointerDown)
+  document.addEventListener('pointerdown', onDocumentPointerDown, true)
   document.addEventListener('visibilitychange', onVisibilityChange)
   disposeState = companionHost()?.onStateChanged?.(applyState)
   unsubscribeRelay = subscribeCompanionEventRelay(onCompanionNotice)
@@ -1124,7 +1164,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)
-  document.removeEventListener('pointerdown', onDocumentPointerDown)
+  document.removeEventListener('pointerdown', onDocumentPointerDown, true)
   document.removeEventListener('visibilitychange', onVisibilityChange)
   dismissByKey(COMPANION_LOAD_KEY)
   dismissByKey(COMPANION_CHAT_LOAD_KEY)
@@ -1550,6 +1590,20 @@ onBeforeUnmount(() => {
           <Send v-else :size="14" aria-hidden="true" />
         </button>
       </form>
+
+      <!-- Subtle inner-corner drag grip to resize the floating companion island (double-click resets) -->
+      <div
+        class="companion-resize-grip"
+        :class="`is-${side}`"
+        role="separator"
+        aria-orientation="horizontal"
+        data-testid="companion-panel-resize-grip"
+        @pointerdown="beginPanelResize"
+        @pointermove="movePanelResize"
+        @pointerup="endPanelResize"
+        @pointercancel="endPanelResize"
+        @dblclick.stop="resetPanelSize"
+      />
     </section>
   </div>
 </template>
@@ -1603,6 +1657,33 @@ onBeforeUnmount(() => {
 
 .companion--dragging .companion-capsule {
   cursor: grabbing;
+}
+
+.companion-resize-grip {
+  position: absolute;
+  bottom: 2px;
+  width: 16px;
+  height: 16px;
+  z-index: 35;
+  touch-action: none;
+  opacity: 0.35;
+  transition: opacity 140ms ease;
+}
+
+.companion-resize-grip:hover {
+  opacity: 0.85;
+}
+
+.companion-resize-grip.is-right {
+  left: 2px;
+  cursor: nesw-resize;
+  background: linear-gradient(45deg, transparent 38%, var(--text-muted) 38%, var(--text-muted) 46%, transparent 46%, transparent 62%, var(--text-muted) 62%, var(--text-muted) 70%, transparent 70%);
+}
+
+.companion-resize-grip.is-left {
+  right: 2px;
+  cursor: nwse-resize;
+  background: linear-gradient(135deg, transparent 38%, var(--text-muted) 38%, var(--text-muted) 46%, transparent 46%, transparent 62%, var(--text-muted) 62%, var(--text-muted) 70%, transparent 70%);
 }
 
 .companion-capsule-pill {
@@ -1854,10 +1935,11 @@ onBeforeUnmount(() => {
   position: absolute;
   left: 0;
   top: calc(100% + 6px);
-  z-index: 20;
-  width: 236px;
-  max-height: 360px;
+  z-index: 40;
+  width: min(244px, calc(100vw - 24px));
+  max-height: min(360px, calc(100vh - 76px));
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 6px;
   display: flex;
   flex-direction: column;

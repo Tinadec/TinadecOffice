@@ -404,8 +404,10 @@ describe('Welcome Launchpad, Sidebar Companion Live Bar & Minimal 2-Pane Compani
 
     // Info drawer is hidden by default and opens on click
     expect(wrapper.find('[data-testid="companion-info-drawer"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="companion-nav-splitter"]').exists()).toBe(true)
     await wrapper.get('[data-testid="companion-info-drawer-toggle"]').trigger('click')
     expect(wrapper.find('[data-testid="companion-info-drawer"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="companion-right-splitter"]').exists()).toBe(true)
 
     // Inline proposal appears in the conversation stream and routes approval back
     expect(wrapper.find('[data-testid="companion-inline-proposal"]').exists()).toBe(true)

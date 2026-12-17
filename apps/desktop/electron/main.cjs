@@ -619,6 +619,10 @@ ipcMain.handle('tinadec:companion-drag-end', (event, screenX, screenY) => {
   requireCompanionSender(event);
   return companionWindow.dragEnd?.(screenX, screenY);
 });
+ipcMain.handle('tinadec:companion-resize', (event, width, height) => {
+  requireCompanionSender(event);
+  return companionWindow.resizePanel?.(width, height);
+});
 ipcMain.handle('tinadec:companion-open-main', async (event, payload) => {
   requireCompanionSender(event);
   const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : await showMainWindow();

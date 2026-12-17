@@ -190,7 +190,7 @@ function handleToggleIntent() {
   welcomeIntent.toggleMode()
 }
 
-function onDocumentPointerDown(event: MouseEvent) {
+function onDocumentPointerDown(event: PointerEvent) {
   if (!menuOpen.value) return
   const target = event.target as Node | null
   if (!target) return
@@ -205,9 +205,14 @@ function onDocumentKeydown(event: KeyboardEvent) {
   }
 }
 
+function onWindowResize() {
+  if (menuOpen.value) positionPopover()
+}
+
 onMounted(() => {
-  document.addEventListener('mousedown', onDocumentPointerDown)
+  document.addEventListener('pointerdown', onDocumentPointerDown, true)
   document.addEventListener('keydown', onDocumentKeydown)
+  window.addEventListener('resize', onWindowResize)
   void sessionPartner.refreshCatalog()
   if (canAccessBackend.value && welcomeIntent.companions.value.length === 0) {
     void refreshCompanionCenter().catch(() => {})
@@ -215,8 +220,9 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  document.removeEventListener('mousedown', onDocumentPointerDown)
+  document.removeEventListener('pointerdown', onDocumentPointerDown, true)
   document.removeEventListener('keydown', onDocumentKeydown)
+  window.removeEventListener('resize', onWindowResize)
 })
 </script>
 
@@ -604,10 +610,11 @@ onUnmounted(() => {
 
 <style>
 .welcome-target-popover {
-  z-index: 90;
+  z-index: 120;
   width: 276px;
-  max-height: 410px;
+  max-height: min(410px, calc(100vh - 40px));
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 6px;
   border-radius: 11px;
   border: 1px solid var(--border-default, var(--border-muted));

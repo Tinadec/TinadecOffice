@@ -31,6 +31,8 @@ let centerY = null;
 let displayId = null;
 /** Pure 2-state footprint: `'capsule'` | `'panel'`. Legacy `'immersive'` coerces to `'panel'`. */
 let mode = 'capsule';
+/** Optional user-resized dimensions for the floating `'panel'` footprint (null = default 348x540). */
+let customPanelSize = null;
 /** Retained safely for `main.cjs` / `appConfig` IPC compatibility. */
 let capsuleStyle = geometry.DEFAULT_CAPSULE_STYLE;
 let capsuleReveal = geometry.DEFAULT_CAPSULE_REVEAL;
@@ -68,8 +70,11 @@ function buildCompanionControlWindowOptions(bounds, platform = process.platform)
     backgroundColor: '#09090b',
     title: 'Tinadec Companions',
     // Frameless custom Tinadec chrome matching buildMainWindowOptions (zero native Windows titlebar).
+    // Keep thickFrame: true on Windows/Linux so native 8-edge window resizing & Aero Snap work cleanly.
     titleBarStyle: 'hidden',
-    ...(isDarwin ? { trafficLightPosition: { x: 18, y: 18 } } : { autoHideMenuBar: true }),
+    ...(isDarwin
+      ? { trafficLightPosition: { x: 18, y: 18 } }
+      : { thickFrame: true, autoHideMenuBar: true }),
     resizable: true,
     maximizable: true,
     minimizable: true,
@@ -135,7 +140,27 @@ function currentBounds() {
   if (mode === 'capsule') {
     return geometry.collapsedBounds(area, side, anchor);
   }
+  if (customPanelSize) {
+    const maxW = Math.min(680, Math.max(300, area.width - 16));
+    const maxH = Math.min(880, Math.max(380, area.height - 16));
+    const width = Math.round(Math.min(maxW, Math.max(300, customPanelSize.width)));
+    const height = Math.round(Math.min(maxH, Math.max(380, customPanelSize.height)));
+    return geometry.boundsFor({ side, workArea: area, centerY: anchor, width, height, visibleFraction: 1 });
+  }
   return geometry.panelBounds(area, side, anchor);
+}
+
+function resizePanel(width, height) {
+  if (!win || win.isDestroyed() || mode !== 'panel') return snapshot();
+  if (width === null || height === null) {
+    customPanelSize = null;
+    applyBounds();
+    return snapshot();
+  }
+  if (!Number.isFinite(width) || !Number.isFinite(height)) return snapshot();
+  customPanelSize = { width: Math.round(width), height: Math.round(height) };
+  applyBounds();
+  return snapshot();
 }
 
 // `expanded` is kept as a derived field alongside `mode` for renderer and test compatibility.
@@ -475,6 +500,7 @@ module.exports = {
   isCompanionWindowSender,
   moveTo,
   openCompanionControlWindow,
+  resizePanel,
   saveAnchor,
   scheduleCollapseCheck,
   setCapsuleReveal,
