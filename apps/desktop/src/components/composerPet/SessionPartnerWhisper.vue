@@ -7,9 +7,15 @@
  * via `IntelligentUiStream.vue` and forwards `ui-action` + `expand-spatial`.
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ArrowUp, ArrowUpRight, Sparkles, X } from '@lucide/vue'
+import { ArrowUp, ArrowUpRight, Check, Palette, Sparkles, X } from '@lucide/vue'
 import CompanionAvatar from '@/components/companion/CompanionAvatar.vue'
 import IntelligentUiStream from '@/components/intelligentUi/IntelligentUiStream.vue'
+import {
+  useSessionPartnerBinding,
+  type SessionPartnerBinding,
+  type SessionPartnerFormat,
+  type SessionPartnerOption,
+} from '@/composables/useSessionPartnerBinding'
 import type { ExpandSpatialEvent, UiActionEvent } from '@/lib/intelligentUi'
 import { planAvatar, type AvatarKind } from '@/pets/avatarKind'
 import PixelPetSprite from './PixelPetSprite.vue'
@@ -43,6 +49,15 @@ const props = withDefaults(defineProps<{
   anchorPercent?: number | null
   /** Optional explicit bottom clearance above ComposerBar top border in px. */
   bottomOffsetPx?: number | null
+  /** Localized labels for mid-session avatar switch & autonomous promotion. */
+  switchAvatarLabel?: string
+  promoteLabel?: string
+  promoteConfirmTitle?: string
+  promoteIncludeMemoryLabel?: string
+  promoteConfirmActionLabel?: string
+  formatPetLabel?: string
+  formatLive2dLabel?: string
+  formatAvatarLabel?: string
 }>(), {
   name: 'Session Partner',
   subtitle: "Quick whisper · won't interrupt run",
@@ -62,6 +77,14 @@ const props = withDefaults(defineProps<{
   anchorSide: 'auto',
   anchorPercent: null,
   bottomOffsetPx: null,
+  switchAvatarLabel: 'Switch session avatar',
+  promoteLabel: 'Promote to Autonomous',
+  promoteConfirmTitle: 'Promote this session partner into an Autonomous Companion',
+  promoteIncludeMemoryLabel: 'Carry session memory summary',
+  promoteConfirmActionLabel: 'Promote',
+  formatPetLabel: 'Pixel Pet',
+  formatLive2dLabel: 'Live2D',
+  formatAvatarLabel: 'Avatar',
 })
 
 const emit = defineEmits<{
@@ -70,7 +93,55 @@ const emit = defineEmits<{
   'expand-spatial': [event: ExpandSpatialEvent]
   'close': []
   'open-companion-window': []
+  'switch-partner': [binding: SessionPartnerBinding]
+  'promote-partner': [payload: { name: string; includeMemory: boolean }]
 }>()
+
+const sessionPartnerCatalog = useSessionPartnerBinding()
+const activeToolDrawer = ref<'none' | 'avatar' | 'promote'>('none')
+const pickerTab = ref<SessionPartnerFormat>('pet')
+const promoteName = ref(props.name)
+const promoteIncludeMemory = ref(true)
+
+watch(
+  () => [props.name, props.avatarKind] as const,
+  ([nextName, nextKind]) => {
+    promoteName.value = nextName
+    pickerTab.value = resolveComposerPresenceFormat(nextKind)
+  },
+)
+
+function toggleToolDrawer(mode: 'avatar' | 'promote'): void {
+  if (activeToolDrawer.value === mode) {
+    activeToolDrawer.value = 'none'
+    return
+  }
+  if (mode === 'avatar') {
+    pickerTab.value = resolveComposerPresenceFormat(props.avatarKind)
+    void sessionPartnerCatalog.refreshCatalog()
+  } else {
+    promoteName.value = props.name
+  }
+  activeToolDrawer.value = mode
+}
+
+function handlePickSessionOption(option: SessionPartnerOption): void {
+  emit('switch-partner', {
+    avatarKind: option.avatarKind,
+    slug: option.slug,
+    name: option.name,
+    avatarSrc: option.avatarSrc ?? null,
+  })
+}
+
+function handleConfirmPromote(): void {
+  const cleanName = promoteName.value.trim() || props.name
+  emit('promote-partner', {
+    name: cleanName,
+    includeMemory: promoteIncludeMemory.value,
+  })
+  activeToolDrawer.value = 'none'
+}
 
 const draft = ref('')
 const bubbleRef = ref<HTMLElement | null>(null)
@@ -341,6 +412,30 @@ onBeforeUnmount(() => {
 
         <div class="whisper-header-actions">
           <button
+            type="button"
+            class="whisper-icon-btn"
+            :class="{ 'is-active': activeToolDrawer === 'avatar' }"
+            :title="switchAvatarLabel"
+            :aria-label="switchAvatarLabel"
+            data-testid="whisper-switch-avatar-btn"
+            @click="toggleToolDrawer('avatar')"
+          >
+            <Palette :size="13" />
+          </button>
+
+          <button
+            type="button"
+            class="whisper-icon-btn"
+            :class="{ 'is-active': activeToolDrawer === 'promote' }"
+            :title="promoteLabel"
+            :aria-label="promoteLabel"
+            data-testid="whisper-promote-btn"
+            @click="toggleToolDrawer('promote')"
+          >
+            <Sparkles :size="13" />
+          </button>
+
+          <button
             v-if="showPopout"
             type="button"
             class="whisper-icon-btn"
@@ -365,6 +460,89 @@ onBeforeUnmount(() => {
           </button>
         </div>
       </header>
+
+      <!-- Inline Mid-Session Avatar Switcher Strip -->
+      <div
+        v-if="activeToolDrawer === 'avatar'"
+        class="whisper-inline-drawer"
+        data-testid="whisper-avatar-drawer"
+      >
+        <div class="whisper-format-tabs" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            class="whisper-format-tab"
+            :class="{ 'is-active': pickerTab === 'pet' }"
+            data-testid="whisper-tab-pet"
+            @click="pickerTab = 'pet'"
+          >{{ formatPetLabel }}</button>
+          <button
+            type="button"
+            role="tab"
+            class="whisper-format-tab"
+            :class="{ 'is-active': pickerTab === 'live2d' }"
+            data-testid="whisper-tab-live2d"
+            @click="pickerTab = 'live2d'"
+          >{{ formatLive2dLabel }}</button>
+          <button
+            type="button"
+            role="tab"
+            class="whisper-format-tab"
+            :class="{ 'is-active': pickerTab === 'avatar' }"
+            data-testid="whisper-tab-avatar"
+            @click="pickerTab = 'avatar'"
+          >{{ formatAvatarLabel }}</button>
+        </div>
+        <div class="whisper-avatar-grid">
+          <button
+            v-for="option in sessionPartnerCatalog.optionsForFormat(pickerTab)"
+            :key="option.id"
+            type="button"
+            class="whisper-avatar-chip"
+            :class="{ 'is-selected': presenceFormat === option.avatarKind && (petSlug === option.slug || avatarSrc === option.avatarSrc) }"
+            :data-testid="`whisper-pick-${option.avatarKind}-${option.slug}`"
+            @click="handlePickSessionOption(option)"
+          >
+            <PixelPetSprite v-if="option.avatarKind === 'pet'" :pet-slug="option.slug" :sprite-url="option.avatarSrc ?? null" :size="16" />
+            <CompanionAvatar v-else-if="option.avatarKind === 'avatar'" :avatar="option.slug" :name="option.name" :size="16" rounded="circle" />
+            <Sparkles v-else :size="12" />
+            <span>{{ option.name }}</span>
+            <Check
+              v-if="presenceFormat === option.avatarKind && (petSlug === option.slug)"
+              :size="11"
+            />
+          </button>
+        </div>
+      </div>
+
+      <!-- Lightweight Inline Promote-to-Autonomous Confirm Strip -->
+      <div
+        v-else-if="activeToolDrawer === 'promote'"
+        class="whisper-inline-drawer whisper-promote-drawer"
+        data-testid="whisper-promote-drawer"
+      >
+        <p class="whisper-promote-title">{{ promoteConfirmTitle }}</p>
+        <div class="whisper-promote-row">
+          <input
+            v-model="promoteName"
+            type="text"
+            class="whisper-promote-input"
+            data-testid="whisper-promote-name-input"
+          />
+          <button
+            type="button"
+            class="whisper-promote-confirm"
+            data-testid="whisper-promote-confirm-btn"
+            @click="handleConfirmPromote"
+          >
+            {{ promoteConfirmActionLabel }}
+          </button>
+        </div>
+        <label class="whisper-promote-check">
+          <input v-model="promoteIncludeMemory" type="checkbox" />
+          <span>{{ promoteIncludeMemoryLabel }}</span>
+        </label>
+      </div>
 
       <!-- Compact Scrollable Message Stream -->
       <div
@@ -640,9 +818,124 @@ onBeforeUnmount(() => {
 }
 
 .whisper-icon-btn:hover,
-.whisper-close-btn:hover {
+.whisper-close-btn:hover,
+.whisper-icon-btn.is-active {
   background: var(--surface-hover);
   color: var(--text-primary);
+}
+
+/* Inline mid-session Avatar Switcher & Promote drawers */
+.whisper-inline-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px 12px 9px;
+  border-bottom: 1px solid var(--border-muted);
+  background: color-mix(in srgb, var(--surface-section) 65%, transparent);
+}
+
+.whisper-format-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--surface-muted, var(--surface-section));
+  border: 1px solid var(--border-muted);
+}
+
+.whisper-format-tab {
+  height: 22px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.whisper-format-tab.is-active {
+  background: var(--surface-raised);
+  color: var(--text-primary);
+}
+
+.whisper-avatar-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.whisper-avatar-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border-muted);
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: background-color 110ms ease, border-color 110ms ease;
+}
+
+.whisper-avatar-chip:hover {
+  background: var(--surface-hover);
+}
+
+.whisper-avatar-chip.is-selected {
+  border-color: color-mix(in srgb, var(--text-primary) 45%, var(--border-default));
+  background: var(--surface-selected);
+  font-weight: 500;
+}
+
+.whisper-promote-title {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.whisper-promote-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.whisper-promote-input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border-default);
+  background: var(--surface-input, var(--bg-input));
+  color: var(--text-primary);
+  font-size: 12px;
+  outline: none;
+}
+
+.whisper-promote-confirm {
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--bg-primary-button);
+  color: var(--text-on-primary);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.whisper-promote-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  cursor: pointer;
 }
 
 /* Scrollable Stream */

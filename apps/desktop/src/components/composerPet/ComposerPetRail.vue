@@ -925,11 +925,11 @@ defineExpose({
 .trail-dot--1 { opacity: 0.35; }
 .trail-dot--2 { opacity: 0.65; }
 
-/* ── Format 2: Live2D Mini Peek-Portrait (Top-Right Corner) ───────── */
+/* ── Format 2: Frameless Live2D Mini Peek-Portrait (Top-Right Corner) ───────── */
 .composer-live2d-peek {
   position: absolute;
-  right: 8px;
-  bottom: -1px;
+  right: 44px;
+  bottom: -2px;
   display: inline-flex;
   align-items: flex-end;
   pointer-events: auto;
@@ -938,50 +938,51 @@ defineExpose({
 .live2d-peek-frame {
   position: relative;
   display: inline-flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: center;
-  width: 48px;
-  height: 54px;
+  width: 52px;
+  height: 46px;
   padding: 0;
-  border-radius: 12px 12px 4px 4px;
-  border: 1px solid var(--border-default);
-  border-bottom-color: transparent;
-  background: color-mix(in srgb, var(--bg-overlay, var(--surface-section)) 92%, transparent);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  overflow: hidden;
+  border-radius: 14px 14px 2px 2px;
+  border: 0;
+  background: transparent;
+  overflow: visible;
   cursor: pointer;
-  box-shadow: var(--shadow-card-subtle);
-  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), border-color 160ms ease;
+  box-shadow: none;
+  animation: live2d-breathe 3.6s ease-in-out infinite;
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .live2d-peek-frame:hover {
   transform: translateY(-2px);
 }
 
-.composer-live2d-peek.is-working .live2d-peek-frame {
-  border-color: rgba(56, 189, 248, 0.45);
-  border-bottom-color: transparent;
-}
-
-.composer-live2d-peek.is-approval .live2d-peek-frame {
-  border-color: rgba(245, 158, 11, 0.55);
-  border-bottom-color: transparent;
-}
-
 .live2d-peek-canvas {
   display: block;
-  width: 48px;
-  height: 54px;
+  width: 56px;
+  height: 58px;
+  pointer-events: none;
 }
 
 .live2d-peek-fallback {
-  display: flex;
+  display: inline-flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 3px;
+  justify-content: flex-end;
+  gap: 2px;
+  width: 48px;
+  height: 46px;
+  padding: 4px 4px 3px;
+  border-radius: 16px 16px 4px 4px;
+  background: color-mix(in srgb, var(--surface-raised, var(--surface-section)) 72%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   color: var(--text-secondary);
+}
+
+@keyframes live2d-breathe {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-1.5px); }
 }
 
 .live2d-peek-icon {

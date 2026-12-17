@@ -13,6 +13,7 @@ const { BrowserWindow, screen } = require('electron');
 const path = require('node:path');
 const { appBundleUrl } = require('./appBundle.cjs');
 const { attachExternalLinkGuards } = require('./externalLinks.cjs');
+const { attachWindowFullScreenEvents } = require('./panelWindow.cjs');
 const geometry = require('./companionGeometry.cjs');
 const layoutStore = require('./companionLayoutStore.cjs');
 
@@ -59,12 +60,16 @@ function companionControlWindowUrl(options = {}) {
 }
 
 function buildCompanionControlWindowOptions(bounds, platform = process.platform) {
+  const isDarwin = platform === 'darwin';
   const options = {
     ...bounds,
     minWidth: geometry.CONTROL_WINDOW.minWidth,
     minHeight: geometry.CONTROL_WINDOW.minHeight,
-    title: 'Tinadec Companion Control Window',
-    frame: true,
+    backgroundColor: '#09090b',
+    title: 'Tinadec Companions',
+    // Frameless custom Tinadec chrome matching buildMainWindowOptions (zero native Windows titlebar).
+    titleBarStyle: 'hidden',
+    ...(isDarwin ? { trafficLightPosition: { x: 18, y: 18 } } : { autoHideMenuBar: true }),
     resizable: true,
     maximizable: true,
     minimizable: true,
@@ -72,7 +77,6 @@ function buildCompanionControlWindowOptions(bounds, platform = process.platform)
     skipTaskbar: false,
     alwaysOnTop: false,
     show: false,
-    autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -80,7 +84,7 @@ function buildCompanionControlWindowOptions(bounds, platform = process.platform)
       sandbox: true,
     },
   };
-  if (platform !== 'darwin') {
+  if (!isDarwin) {
     options.icon = path.join(__dirname, '..', isDev ? 'public' : 'dist', 'tinadec.ico');
   }
   return options;
@@ -402,6 +406,7 @@ async function openCompanionControlWindow(options = {}) {
   const created = new BrowserWindow(buildCompanionControlWindowOptions(bounds, process.platform));
   controlWin = created;
   attachExternalLinkGuards(created.webContents);
+  attachWindowFullScreenEvents(created);
   created.on('closed', () => {
     if (controlWin === created) controlWin = null;
   });

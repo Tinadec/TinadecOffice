@@ -20,6 +20,7 @@ import {
   type ComposerWhisperMessage,
 } from './composerPet'
 import type { AvatarKind } from '@/pets/avatarKind'
+import type { SessionPartnerBinding } from '@/composables/useSessionPartnerBinding'
 import type { CompanionSummary } from '@/lib/companionApi'
 import type { ExpandSpatialEvent, UiActionEvent } from '@/lib/intelligentUi'
 import ImageLightbox, { type LightboxImageItem } from './chat/ImageLightbox.vue'
@@ -130,6 +131,8 @@ const emit = defineEmits<{
   'whisper-send': [text: string]
   'whisper-ui-action': [event: UiActionEvent]
   'whisper-expand-spatial': [event: ExpandSpatialEvent]
+  'switch-partner': [binding: SessionPartnerBinding]
+  'promote-partner': [payload: { name: string; includeMemory: boolean }]
   'create-project': []
   'select-project': [id: string | null]
   'stop': []
@@ -1164,11 +1167,21 @@ function confirmSteer(id: string, interrupt = false) {
         :popout-label="t('welcomeLaunchpad.openCompanionWindow')"
         :leaping-to-canvas="Boolean(leapingToCanvas)"
         :anchor-percent="petRailRef?.patrolPercent ?? null"
+        :switch-avatar-label="t('whisper.switchAvatar')"
+        :promote-label="t('whisper.promoteToAutonomous')"
+        :promote-confirm-title="t('whisper.promoteConfirmTitle')"
+        :promote-include-memory-label="t('whisper.promoteIncludeMemory')"
+        :promote-confirm-action-label="t('whisper.promoteConfirmAction')"
+        :format-pet-label="t('welcomeLaunchpad.formatPet')"
+        :format-live2d-label="t('welcomeLaunchpad.formatLive2d')"
+        :format-avatar-label="t('welcomeLaunchpad.formatAvatar')"
         @send="emit('whisper-send', $event)"
         @ui-action="emit('whisper-ui-action', $event)"
         @expand-spatial="emit('whisper-expand-spatial', $event)"
         @close="emit('close-whisper')"
         @open-companion-window="emit('open-companion-window')"
+        @switch-partner="emit('switch-partner', $event)"
+        @promote-partner="emit('promote-partner', $event)"
       />
 
     <div

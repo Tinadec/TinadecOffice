@@ -10,10 +10,15 @@ import { useChatResponsiveMode } from '@/composables/useElementSize'
 import { usePeerDevices } from '@/composables/usePeerDevices'
 import { useWorkspaceCanvas } from '@/composables/useWorkspaceCanvas'
 import { useWelcomeIntent } from '@/composables/useWelcomeIntent'
+import {
+  useSessionPartnerBinding,
+  type SessionPartnerBinding,
+} from '@/composables/useSessionPartnerBinding'
 import { openCompanionPopoutWindow } from '@/composables/useCompanionDrawer'
 import { useNotifications } from '@/composables/useNotifications'
 import { useHostAccess } from '@/lib/hostAccess'
 import { companionApi } from '@/lib/companionApi'
+import { companions as companionStoreList, refreshCompanionCenter } from '@/lib/companionStore'
 import { dispatchInlineSpatialExpand, formatUiActionMessage } from '@/lib/intelligentUiActionBridge'
 import { selectionIdentity } from '@/lib/storageScope'
 import { usePeerSubmissionReconcile } from '@/lib/peerSubmissionReconcile'
@@ -88,6 +93,92 @@ const { canAccessBackend } = useHostAccess()
 const { notify } = useNotifications()
 const canvas = useWorkspaceCanvas()
 const welcomeIntent = useWelcomeIntent()
+const sessionPartner = useSessionPartnerBinding()
+
+const activeSessionPartner = computed<SessionPartnerBinding>(() =>
+  sessionPartner.getBindingForSession(props.currentSession?.id ?? null),
+)
+
+watch(
+  () => props.currentSession?.id ?? null,
+  (nextSessionId) => {
+    if (nextSessionId) {
+      sessionPartner.ensureSessionBound(nextSessionId)
+    }
+  },
+  { immediate: true },
+)
+
+function handleSwitchSessionPartner(next: SessionPartnerBinding): void {
+  sessionPartner.setBindingForSession(props.currentSession?.id ?? null, next)
+}
+
+async function handlePromoteSessionPartner(payload: { name: string; includeMemory: boolean }): Promise<void> {
+  const current = activeSessionPartner.value
+  const cleanName = payload.name.trim() || current.name
+  const summaryParts: string[] = []
+  if (payload.includeMemory) {
+    if (props.currentProject?.name) summaryParts.push(`Project: ${props.currentProject.name}`)
+    if (props.currentSession?.title) summaryParts.push(`Session: ${props.currentSession.title}`)
+    const latestAssistant = [...props.messages].reverse().find((m) => m.role === 'assistant' && m.content?.trim())
+    if (latestAssistant?.content) {
+      summaryParts.push(latestAssistant.content.trim().slice(0, 220))
+    }
+  }
+  const personaPrompt = summaryParts.length > 0
+    ? `Promoted from work session partner.\n${summaryParts.join('\n')}`
+    : `Promoted from work session partner (${current.avatarKind}:${current.slug}).`
+
+  let createdId: string | null = null
+  if (canAccessBackend.value) {
+    try {
+      const created = await companionApi.createCompanion({
+        name: cleanName,
+        tagline: props.currentProject?.name
+          ? `${props.currentProject.name} · Autonomous`
+          : t('whisper.promoteToAutonomous'),
+        avatar: current.slug,
+        persona_document: personaPrompt,
+        role: 'autonomous',
+        autonomy: { enabled: true },
+      })
+      createdId = created.id
+      await refreshCompanionCenter().catch(() => {})
+    } catch {
+      createdId = null
+    }
+  }
+
+  if (!createdId) {
+    createdId = `bot-promoted-${Date.now()}`
+    companionStoreList.value = [
+      ...companionStoreList.value,
+      {
+        id: createdId,
+        name: cleanName,
+        tagline: props.currentProject?.name || t('whisper.promoteToAutonomous'),
+        avatar: current.slug,
+        role: 'autonomous',
+        status: 'active',
+        autonomy_enabled: true,
+        autonomy_paused: false,
+        current_activity: 'idle',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      } as never,
+    ]
+  }
+
+  notify.success(t('whisper.promotedNotice', { name: cleanName }), {
+    title: cleanName,
+    action: {
+      label: t('whisper.openAutonomousWindow'),
+      run: () => {
+        void openCompanionPopoutWindow({ companionId: createdId })
+      },
+    },
+  })
+}
 
 // meeting_model_override 原样透传。此前这里把它读成 `payload.meeting_model`（字符串）
 // 再以 `meeting_model` 键 emit，`as never` 压掉了类型错误，HomeController 读
@@ -382,6 +473,7 @@ watch(hero, async () => {
         key="welcome"
         :projects="projects"
         :selected-project-id="selectedProjectId"
+        :session-id="currentSession?.id ?? null"
         @select-project="emit('select-project', $event)"
         @create-project="emit('create-project')"
       />
@@ -445,7 +537,10 @@ watch(hero, async () => {
         :welcome-intent="hero ? welcomeIntent.mode.value : 'project'"
         :active-companion="welcomeIntent.activeCompanion.value"
         :pet-enabled="!compactPip"
-        :pet-name="t('whisper.partnerName')"
+        :pet-name="activeSessionPartner.name || t('whisper.partnerName')"
+        :pet-avatar-kind="activeSessionPartner.avatarKind"
+        :pet-avatar-src="activeSessionPartner.avatarSrc ?? null"
+        :pet-slug="activeSessionPartner.slug"
         :pet-activity-state="petActivityState"
         :pet-status-hint="petStatusHint"
         :leaping-to-canvas="leapingToCanvas"
@@ -466,6 +561,8 @@ watch(hero, async () => {
         @whisper-send="handleWhisperSend"
         @whisper-ui-action="handleWhisperUiAction"
         @whisper-expand-spatial="handleWhisperExpandSpatial"
+        @switch-partner="handleSwitchSessionPartner"
+        @promote-partner="handlePromoteSessionPartner"
         @submit="onComposerSubmit"
         @stop="emit('stop')"
         @create-project="emit('create-project')"

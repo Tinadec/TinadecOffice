@@ -15,6 +15,10 @@ import {
   useWelcomeIntent,
 } from '@/composables/useWelcomeIntent'
 import {
+  getBindingForSession,
+  resetSessionPartnerBindingsForTests,
+} from '@/composables/useSessionPartnerBinding'
+import {
   resetWorkspaceCanvasState,
   useWorkspaceCanvas,
 } from '@/composables/useWorkspaceCanvas'
@@ -84,6 +88,7 @@ function track<T extends VueWrapper>(wrapper: T): T {
 beforeEach(() => {
   localStorage.clear()
   resetWelcomeIntent()
+  resetSessionPartnerBindingsForTests()
   resetWorkspaceCanvasState()
   resetCompanionStore()
   delete (window as unknown as { tinadec?: unknown }).tinadec
@@ -116,6 +121,7 @@ afterEach(() => {
   }
   mountedWrappers = []
   resetWelcomeIntent()
+  resetSessionPartnerBindingsForTests()
   resetWorkspaceCanvasState()
   resetCompanionStore()
   delete (window as unknown as { tinadec?: unknown }).tinadec
@@ -201,7 +207,7 @@ describe('Unified Workspace Stage, Segmented [ Stream | Canvas ] & /space Redire
 })
 
 describe('Welcome Launchpad, Sidebar Companion Live Bar & Minimal 2-Pane Companion Window', () => {
-  it('switches WelcomeScreen between Project and Companion intent via pill popover and toggle button', async () => {
+  it('provides single-column Project + Session Partner dual-picker in Project mode, and switches to Autonomous Companion mode via right toggle', async () => {
     companions.value = [makeBot({ id: 'bot-nova', name: 'Nova', tagline: 'Design & architecture' })]
     const welcomeIntent = useWelcomeIntent()
     const popoutSpy = vi.fn(async () => ({ open: true, mode: 'overview' }))
@@ -216,6 +222,7 @@ describe('Welcome Launchpad, Sidebar Companion Live Bar & Minimal 2-Pane Compani
       props: {
         projects: homeController.projects.value,
         selectedProjectId: 'proj-alpha',
+        sessionId: 'sess-101',
       },
       global: {
         plugins: [makeI18n('en')],
@@ -227,25 +234,41 @@ describe('Welcome Launchpad, Sidebar Companion Live Bar & Minimal 2-Pane Compani
     expect(welcomeIntent.mode.value).toBe('project')
     expect(wrapper.get('[data-testid="welcome-target-pill"]').text()).toContain('Alpha Repo')
 
-    // Open target popover and pick Companion
+    // Open dual-picker popover in Project mode -> has BOTH Project picker and Session Partner Avatar picker
     await wrapper.get('[data-testid="welcome-target-pill"]').trigger('click')
     await flushPromises()
-    expect(wrapper.find('[data-testid="welcome-target-popover"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="welcome-section-projects"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="welcome-section-partner-avatar"]').exists()).toBe(true)
 
-    await wrapper.get('[data-testid="welcome-pick-companion-bot-nova"]').trigger('click')
+    // Switch bound Session Partner Avatar from pixel pet -> Live2D and verify per-session persistence
+    await wrapper.get('[data-testid="welcome-partner-tab-live2d"]').trigger('click')
+    await wrapper.get('[data-testid="welcome-pick-partner-live2d-haru"]').trigger('click')
+    expect(getBindingForSession('sess-101')).toMatchObject({
+      avatarKind: 'live2d',
+      slug: 'haru',
+      name: 'Haru',
+    })
+
+    // Right-side toggle exclusively switches Work Session <-> Autonomous Companion mode
+    await wrapper.get('[data-testid="welcome-intent-toggle"]').trigger('click')
     await flushPromises()
     expect(welcomeIntent.mode.value).toBe('companion')
-    expect(selectedCompanionId.value).toBe('bot-nova')
     expect(wrapper.get('[data-testid="welcome-target-pill"]').text()).toContain('Nova')
 
-    // Toggle button flips smoothly back to project
-    await wrapper.get('[data-testid="welcome-intent-toggle"]').trigger('click')
-    expect(welcomeIntent.mode.value).toBe('project')
+    // In Companion mode, popover lists Autonomous Companions and popout window entry
+    await wrapper.get('[data-testid="welcome-target-pill"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="welcome-section-companions"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="welcome-pick-companion-bot-nova"]').trigger('click')
+    expect(selectedCompanionId.value).toBe('bot-nova')
 
-    // Popout Companion Window from popover
     await wrapper.get('[data-testid="welcome-target-pill"]').trigger('click')
     await wrapper.get('[data-testid="welcome-open-companion-window"]').trigger('click')
     expect(popoutSpy).toHaveBeenCalledTimes(1)
+
+    // Toggle flips cleanly back to project mode
+    await wrapper.get('[data-testid="welcome-intent-toggle"]').trigger('click')
+    expect(welcomeIntent.mode.value).toBe('project')
   })
 
   it('shows calm Companions live bar above AppSidebar footer with zero mystery view-switcher button', async () => {
@@ -359,7 +382,13 @@ describe('Welcome Launchpad, Sidebar Companion Live Bar & Minimal 2-Pane Compani
 
     const wrapper = track(mount(CompanionMinimalWorkspace, {
       props: { initialCompanionId: 'bot-alpha' },
-      global: { plugins: [makeI18n('en')] },
+      global: {
+        plugins: [makeI18n('en')],
+        stubs: {
+          AppHeader: true,
+          BrandLogo: true,
+        },
+      },
     }))
     await flushPromises()
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, useId } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, useId, watch } from 'vue'
 import {
   ArrowUpRight,
   Check,
@@ -13,7 +13,13 @@ import {
 import { useI18n } from 'vue-i18n'
 import type { ProjectDto } from '@/api'
 import CompanionAvatar from '@/components/companion/CompanionAvatar.vue'
+import PixelPetSprite from '@/components/composerPet/PixelPetSprite.vue'
 import { useWelcomeIntent } from '@/composables/useWelcomeIntent'
+import {
+  useSessionPartnerBinding,
+  type SessionPartnerFormat,
+  type SessionPartnerOption,
+} from '@/composables/useSessionPartnerBinding'
 import { openCompanionPopoutWindow } from '@/composables/useCompanionDrawer'
 import { liveProposals, refreshCompanionCenter } from '@/lib/companionStore'
 import { useHostAccess } from '@/lib/hostAccess'
@@ -23,9 +29,11 @@ import { computeDropdownPlacement, type DropdownPlacement } from '@/lib/dropdown
 const props = withDefaults(defineProps<{
   projects?: ProjectDto[]
   selectedProjectId?: string | null
+  sessionId?: string | null
 }>(), {
   projects: () => [],
   selectedProjectId: null,
+  sessionId: null,
 })
 
 const emit = defineEmits<{
@@ -36,12 +44,26 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const { canAccessBackend } = useHostAccess()
 const welcomeIntent = useWelcomeIntent()
+const sessionPartner = useSessionPartnerBinding()
 
 const menuOpen = ref(false)
 const pillTriggerRef = ref<HTMLButtonElement | null>(null)
 const popoverRef = ref<HTMLDivElement | null>(null)
 const popoverId = `welcome-intent-menu-${useId()}`
 const popoverStyle = ref<DropdownPlacement>({ position: 'fixed', left: '0px', top: '0px' })
+
+const currentPartnerBinding = computed(() =>
+  sessionPartner.getBindingForSession(props.sessionId),
+)
+
+const activePartnerTab = ref<SessionPartnerFormat>(currentPartnerBinding.value.avatarKind)
+
+watch(
+  () => currentPartnerBinding.value.avatarKind,
+  (nextKind) => {
+    activePartnerTab.value = nextKind
+  },
+)
 
 const activeProjects = computed(() =>
   props.projects.filter((project) => project.lifecycle_status !== 'archived' && project.lifecycle_status !== 'trashed'),
@@ -78,6 +100,15 @@ const toggleTooltip = computed(() =>
     : t('welcomeLaunchpad.switchToCompanion'),
 )
 
+const visiblePartnerOptions = computed(() =>
+  sessionPartner.optionsForFormat(activePartnerTab.value),
+)
+
+function isPartnerOptionSelected(option: SessionPartnerOption): boolean {
+  const cur = currentPartnerBinding.value
+  return cur.avatarKind === option.avatarKind && cur.slug === option.slug
+}
+
 function hasPendingProposalFor(companionId: string): boolean {
   return liveProposals.value.some(
     (item) => item.companionId === companionId && item.status === 'proposed',
@@ -93,6 +124,8 @@ function companionDotClass(companionId: string, activity?: string | null): strin
 async function toggleMenu() {
   menuOpen.value = !menuOpen.value
   if (menuOpen.value) {
+    activePartnerTab.value = currentPartnerBinding.value.avatarKind
+    void sessionPartner.refreshCatalog()
     await nextTick()
     positionPopover()
   }
@@ -110,8 +143,8 @@ function positionPopover() {
   if (!trigger) return
   const rect = trigger.getBoundingClientRect()
   popoverStyle.value = computeDropdownPlacement(rect, window.innerWidth, window.innerHeight, {
-    minWidth: 272,
-    estimatedHeight: 310,
+    minWidth: 276,
+    estimatedHeight: 380,
   })
 }
 
@@ -125,6 +158,15 @@ function chooseCreateProject() {
   welcomeIntent.setMode('project')
   closeMenu()
   emit('create-project')
+}
+
+function chooseSessionPartner(option: SessionPartnerOption) {
+  sessionPartner.setBindingForSession(props.sessionId, {
+    avatarKind: option.avatarKind,
+    slug: option.slug,
+    name: option.name,
+    avatarSrc: option.avatarSrc ?? null,
+  })
 }
 
 function chooseCompanion(companionId: string | null) {
@@ -166,6 +208,7 @@ function onDocumentKeydown(event: KeyboardEvent) {
 onMounted(() => {
   document.addEventListener('mousedown', onDocumentPointerDown)
   document.addEventListener('keydown', onDocumentKeydown)
+  void sessionPartner.refreshCatalog()
   if (canAccessBackend.value && welcomeIntent.companions.value.length === 0) {
     void refreshCompanionCenter().catch(() => {})
   }
@@ -179,8 +222,9 @@ onUnmounted(() => {
 
 <template>
   <!-- Quiet native Welcome hero above the persistent ComposerBar.
-       Preserves Tinadec's original left-aligned 18px title + far-right ghost toggle geometry,
-       making only the target word quietly interactive inline. -->
+       Left: 18px inline target (Project + Session Partner dual-picker in project mode,
+       or Autonomous Companion picker in companion mode).
+       Right: original 28x28 borderless toggle exclusively switching Work Session <-> Autonomous Companion. -->
   <div class="welcome-screen welcome-launchpad" data-testid="welcome-launchpad">
     <div class="welcome-content">
       <div class="welcome-title-row">
@@ -243,142 +287,217 @@ onUnmounted(() => {
         :aria-label="t('welcomeLaunchpad.pickerTitle')"
         data-testid="welcome-target-popover"
       >
-        <div class="wtp-section">
-          <div class="wtp-section-label">{{ t('welcomeLaunchpad.sectionProjects') }}</div>
-          <button
-            type="button"
-            class="wtp-row"
-            :class="{ 'is-active': welcomeIntent.isProjectMode.value && !selectedProject }"
-            data-testid="welcome-pick-free"
-            @click="chooseProject(null)"
-          >
-            <Sparkles :size="14" class="wtp-row-icon" aria-hidden="true" />
-            <span class="wtp-row-text">{{ t('workspaceAxis.freeWorkspace') }}</span>
-            <Check
-              v-if="welcomeIntent.isProjectMode.value && !selectedProject"
-              :size="13"
-              class="wtp-row-check"
-              aria-hidden="true"
-            />
-          </button>
-
-          <button
-            v-for="project in activeProjects"
-            :key="selectionKey(project)"
-            type="button"
-            class="wtp-row"
-            :class="{
-              'is-active':
-                welcomeIntent.isProjectMode.value
-                && selectedProject?.id === project.id
-                && (!project.storage_id || project.storage_id === selectedStorage),
-            }"
-            :data-testid="`welcome-pick-project-${project.id}`"
-            @click="chooseProject(selectionKey(project))"
-          >
-            <FolderOpen :size="14" class="wtp-row-icon" aria-hidden="true" />
-            <span class="wtp-row-text">{{ project.name }}</span>
-            <Check
-              v-if="
-                welcomeIntent.isProjectMode.value
-                && selectedProject?.id === project.id
-                && (!project.storage_id || project.storage_id === selectedStorage)
-              "
-              :size="13"
-              class="wtp-row-check"
-              aria-hidden="true"
-            />
-          </button>
-
-          <button
-            type="button"
-            class="wtp-row wtp-row--subtle"
-            data-testid="welcome-pick-new-project"
-            @click="chooseCreateProject"
-          >
-            <FolderPlus :size="14" class="wtp-row-icon" aria-hidden="true" />
-            <span class="wtp-row-text">{{ t('chat.openNewProject') }}</span>
-          </button>
-        </div>
-
-        <div class="wtp-divider" />
-
-        <div class="wtp-section">
-          <div class="wtp-section-label">{{ t('welcomeLaunchpad.sectionCompanions') }}</div>
-
-          <template v-if="welcomeIntent.companions.value.length > 0">
+        <!-- PROJECT MODE: Single-column two-section picker (1. Project, 2. Session Partner Avatar) -->
+        <template v-if="welcomeIntent.isProjectMode.value">
+          <div class="wtp-section" data-testid="welcome-section-projects">
+            <div class="wtp-section-label">{{ t('welcomeLaunchpad.sectionProjects') }}</div>
             <button
-              v-for="bot in welcomeIntent.companions.value"
-              :key="bot.id"
+              type="button"
+              class="wtp-row"
+              :class="{ 'is-active': !selectedProject }"
+              data-testid="welcome-pick-free"
+              @click="chooseProject(null)"
+            >
+              <Sparkles :size="14" class="wtp-row-icon" aria-hidden="true" />
+              <span class="wtp-row-text">{{ t('workspaceAxis.freeWorkspace') }}</span>
+              <Check
+                v-if="!selectedProject"
+                :size="13"
+                class="wtp-row-check"
+                aria-hidden="true"
+              />
+            </button>
+
+            <button
+              v-for="project in activeProjects"
+              :key="selectionKey(project)"
               type="button"
               class="wtp-row"
               :class="{
                 'is-active':
-                  welcomeIntent.isCompanionMode.value
-                  && welcomeIntent.activeCompanion.value?.id === bot.id,
+                  selectedProject?.id === project.id
+                  && (!project.storage_id || project.storage_id === selectedStorage),
               }"
-              :data-testid="`welcome-pick-companion-${bot.id}`"
-              @click="chooseCompanion(bot.id)"
+              :data-testid="`welcome-pick-project-${project.id}`"
+              @click="chooseProject(selectionKey(project))"
             >
-              <CompanionAvatar :companion="bot" :size="18" class="wtp-bot-avatar" />
-              <span class="wtp-row-copy">
-                <span class="wtp-row-text">{{ bot.name }}</span>
-                <span v-if="bot.tagline" class="wtp-row-sub">{{ bot.tagline }}</span>
-              </span>
-              <span
-                class="wtp-dot"
-                :class="companionDotClass(bot.id, bot.current_activity)"
-                aria-hidden="true"
-              />
+              <FolderOpen :size="14" class="wtp-row-icon" aria-hidden="true" />
+              <span class="wtp-row-text">{{ project.name }}</span>
               <Check
                 v-if="
-                  welcomeIntent.isCompanionMode.value
-                  && welcomeIntent.activeCompanion.value?.id === bot.id
+                  selectedProject?.id === project.id
+                  && (!project.storage_id || project.storage_id === selectedStorage)
                 "
                 :size="13"
                 class="wtp-row-check"
                 aria-hidden="true"
               />
             </button>
-          </template>
-          <button
-            v-else
-            type="button"
-            class="wtp-row"
-            :class="{ 'is-active': welcomeIntent.isCompanionMode.value }"
-            data-testid="welcome-pick-companion-default"
-            @click="chooseCompanion(null)"
-          >
-            <Sparkles :size="14" class="wtp-row-icon" aria-hidden="true" />
-            <span class="wtp-row-text">{{ t('welcomeLaunchpad.companionFallback') }}</span>
-            <Check
-              v-if="welcomeIntent.isCompanionMode.value"
-              :size="13"
-              class="wtp-row-check"
-              aria-hidden="true"
-            />
-          </button>
 
-          <button
-            type="button"
-            class="wtp-row wtp-row--popout"
-            data-testid="welcome-open-companion-window"
-            @click="openCompanionWindow"
-          >
-            <span class="wtp-row-text">{{ t('welcomeLaunchpad.openCompanionWindow') }}</span>
-            <ArrowUpRight :size="13" class="wtp-row-arrow" aria-hidden="true" />
-          </button>
-        </div>
+            <button
+              type="button"
+              class="wtp-row wtp-row--subtle"
+              data-testid="welcome-pick-new-project"
+              @click="chooseCreateProject"
+            >
+              <FolderPlus :size="14" class="wtp-row-icon" aria-hidden="true" />
+              <span class="wtp-row-text">{{ t('chat.openNewProject') }}</span>
+            </button>
+          </div>
+
+          <div class="wtp-divider" />
+
+          <div class="wtp-section" data-testid="welcome-section-partner-avatar">
+            <div class="wtp-section-head">
+              <span class="wtp-section-label">{{ t('welcomeLaunchpad.sectionSessionPartner') }}</span>
+              <span class="wtp-section-current">{{ currentPartnerBinding.name }}</span>
+            </div>
+
+            <div class="wtp-format-tabs" role="tablist">
+              <button
+                type="button"
+                role="tab"
+                class="wtp-format-tab"
+                :class="{ 'is-active': activePartnerTab === 'pet' }"
+                :aria-selected="activePartnerTab === 'pet'"
+                data-testid="welcome-partner-tab-pet"
+                @click="activePartnerTab = 'pet'"
+              >
+                {{ t('welcomeLaunchpad.formatPet') }}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                class="wtp-format-tab"
+                :class="{ 'is-active': activePartnerTab === 'live2d' }"
+                :aria-selected="activePartnerTab === 'live2d'"
+                data-testid="welcome-partner-tab-live2d"
+                @click="activePartnerTab = 'live2d'"
+              >
+                {{ t('welcomeLaunchpad.formatLive2d') }}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                class="wtp-format-tab"
+                :class="{ 'is-active': activePartnerTab === 'avatar' }"
+                :aria-selected="activePartnerTab === 'avatar'"
+                data-testid="welcome-partner-tab-avatar"
+                @click="activePartnerTab = 'avatar'"
+              >
+                {{ t('welcomeLaunchpad.formatAvatar') }}
+              </button>
+            </div>
+
+            <div class="wtp-partner-list">
+              <button
+                v-for="option in visiblePartnerOptions"
+                :key="option.id"
+                type="button"
+                class="wtp-row"
+                :class="{ 'is-active': isPartnerOptionSelected(option) }"
+                :data-testid="`welcome-pick-partner-${option.avatarKind}-${option.slug}`"
+                @click="chooseSessionPartner(option)"
+              >
+                <span class="wtp-partner-thumb" aria-hidden="true">
+                  <PixelPetSprite
+                    v-if="option.avatarKind === 'pet'"
+                    :pet-slug="option.slug"
+                    :sprite-url="option.avatarSrc ?? null"
+                    :size="18"
+                  />
+                  <CompanionAvatar
+                    v-else-if="option.avatarKind === 'avatar'"
+                    :avatar="option.slug"
+                    :name="option.name"
+                    :size="18"
+                    rounded="circle"
+                  />
+                  <Sparkles v-else :size="13" class="wtp-live2d-icon" />
+                </span>
+                <span class="wtp-row-text">{{ option.name }}</span>
+                <span v-if="option.subtitle" class="wtp-partner-tag">{{ option.subtitle }}</span>
+                <Check
+                  v-if="isPartnerOptionSelected(option)"
+                  :size="13"
+                  class="wtp-row-check"
+                  aria-hidden="true"
+                />
+              </button>
+            </div>
+          </div>
+        </template>
+
+        <!-- AUTONOMOUS COMPANION MODE: Pick which Autonomous Companion to chat with or open independent window -->
+        <template v-else>
+          <div class="wtp-section" data-testid="welcome-section-companions">
+            <div class="wtp-section-label">{{ t('welcomeLaunchpad.sectionCompanions') }}</div>
+
+            <template v-if="welcomeIntent.companions.value.length > 0">
+              <button
+                v-for="bot in welcomeIntent.companions.value"
+                :key="bot.id"
+                type="button"
+                class="wtp-row"
+                :class="{
+                  'is-active': welcomeIntent.activeCompanion.value?.id === bot.id,
+                }"
+                :data-testid="`welcome-pick-companion-${bot.id}`"
+                @click="chooseCompanion(bot.id)"
+              >
+                <CompanionAvatar :companion="bot" :size="18" class="wtp-bot-avatar" />
+                <span class="wtp-row-copy">
+                  <span class="wtp-row-text">{{ bot.name }}</span>
+                  <span v-if="bot.tagline" class="wtp-row-sub">{{ bot.tagline }}</span>
+                </span>
+                <span
+                  class="wtp-dot"
+                  :class="companionDotClass(bot.id, bot.current_activity)"
+                  aria-hidden="true"
+                />
+                <Check
+                  v-if="welcomeIntent.activeCompanion.value?.id === bot.id"
+                  :size="13"
+                  class="wtp-row-check"
+                  aria-hidden="true"
+                />
+              </button>
+            </template>
+            <button
+              v-else
+              type="button"
+              class="wtp-row is-active"
+              data-testid="welcome-pick-companion-default"
+              @click="chooseCompanion(null)"
+            >
+              <Sparkles :size="14" class="wtp-row-icon" aria-hidden="true" />
+              <span class="wtp-row-text">{{ t('welcomeLaunchpad.companionFallback') }}</span>
+              <Check :size="13" class="wtp-row-check" aria-hidden="true" />
+            </button>
+
+            <div class="wtp-divider" />
+
+            <button
+              type="button"
+              class="wtp-row wtp-row--popout"
+              data-testid="welcome-open-companion-window"
+              @click="openCompanionWindow"
+            >
+              <span class="wtp-row-text">{{ t('welcomeLaunchpad.openCompanionWindow') }}</span>
+              <ArrowUpRight :size="13" class="wtp-row-arrow" aria-hidden="true" />
+            </button>
+          </div>
+        </template>
       </div>
     </Teleport>
   </div>
 </template>
 
 <style scoped>
-/* Subtle clearance for ComposerPetRail (30px tall) without detaching title from ComposerBar */
+/* Balanced clearance for ComposerPetRail (pixel pet / Live2D / circular avatar badge) */
 .welcome-launchpad {
   overflow: visible;
-  padding-bottom: 14px;
+  padding-bottom: 24px;
 }
 
 .welcome-launchpad-title {
@@ -486,11 +605,11 @@ onUnmounted(() => {
 <style>
 .welcome-target-popover {
   z-index: 90;
-  width: 264px;
-  max-height: 348px;
+  width: 276px;
+  max-height: 410px;
   overflow-y: auto;
-  padding: 5px;
-  border-radius: 10px;
+  padding: 6px;
+  border-radius: 11px;
   border: 1px solid var(--border-default, var(--border-muted));
   background: var(--surface-raised);
   color: var(--text-primary);
@@ -502,21 +621,97 @@ onUnmounted(() => {
 .wtp-section {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
+}
+
+.wtp-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .wtp-section-label {
-  padding: 5px 8px 3px;
+  padding: 4px 8px 3px;
   font-size: 10.5px;
   font-weight: 500;
   letter-spacing: 0.02em;
   color: var(--text-muted);
 }
 
+.wtp-section-current {
+  padding: 4px 8px 3px;
+  font-size: 10.5px;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .wtp-divider {
   height: 1px;
-  margin: 5px 6px;
+  margin: 6px 6px;
   background: var(--border-subtle, var(--border-muted));
+}
+
+.wtp-format-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+  padding: 2px;
+  margin: 2px 4px 4px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--surface-muted, var(--surface-section)) 76%, transparent);
+  border: 1px solid var(--border-subtle, var(--border-muted));
+}
+
+.wtp-format-tab {
+  height: 24px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 110ms ease, color 110ms ease;
+}
+
+.wtp-format-tab:hover:not(.is-active) {
+  color: var(--text-primary);
+}
+
+.wtp-format-tab.is-active {
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.wtp-partner-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.wtp-partner-thumb {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+
+.wtp-live2d-icon {
+  color: var(--text-secondary);
+}
+
+.wtp-partner-tag {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  flex-shrink: 0;
 }
 
 .wtp-row {
