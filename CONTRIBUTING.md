@@ -19,6 +19,7 @@ that introduces a new contribution is blocked until its authors sign the CLA.**
   - [Prerequisites](#prerequisites)
   - [Workspace setup](#workspace-setup)
   - [Build & test](#build--test)
+  - [Dev container](#dev-container)
 - [Project conventions](#project-conventions)
 - [Legal](#legal)
 
@@ -99,37 +100,63 @@ The former Discussion and pull-request comment signing flows are retired;
 
 ### Prerequisites
 
-- Node.js ≥ 24 and npm (pnpm is not required)
-- Bun ≥ 1.3.x (for `TinadecGateway`)
-- .NET SDK 10.x
-- ripgrep is staged automatically by `scripts/setup-ripgrep.mjs`
+- **Node.js 24.x** — the CI baseline; Electron's runtime and the `node --test` scripts
+- **Bun 1.3.14+** — the only JS package manager and script runner for every workspace, `TinadecGateway` included
+- **.NET SDK 11.0.100+** — pinned by `global.json`; Core and Tools target `net11.0`
+- **Git**
+- **Linux only:** `bubblewrap` for the sandbox backend (`bun run setup:bwrap`, which needs
+  `build-essential pkg-config meson ninja-build libcap-dev`); running the Electron
+  desktop window also needs the Electron runtime libraries (`xvfb`, `libnss3`,
+  `libgtk-3-0t64`, `libatk1.0-0t64`, `libatk-bridge2.0-0t64`, `libcups2t64`, `libdrm2`,
+  `libgbm1`, `libasound2t64`, `libxkbcommon0`, `libxcomposite1`, `libxdamage1`,
+  `libxfixes3`, `libxrandr2` on Ubuntu 24.04)
+- ripgrep is staged automatically by `scripts/setup-ripgrep.mjs` (during `bun run dev`
+  or via `bun run setup:rg`)
 
 ### Workspace setup
 
 ```bash
-npm ci                # installs workspaces and runs postinstall
-npm run ai:workspace:setup   # optional: link native plan/wiki/skill dirs
+bun install --frozen-lockfile   # every workspace (apps/* and TinadecGateway)
+bun run ai:workspace:setup      # optional: link native plan/wiki/skill dirs
 ```
+
+`package-lock.json` is gone; `bun.lock` is the only lockfile and `npm` is not used.
 
 ### Build & test
 
 ```bash
-npm run build         # builds workspaces, gateway and the .NET solution
-npm test              # runs workspace tests, gateway tests and .NET tests
-npm run check:drift   # regenerates the desktop OpenAPI client and fails on diff
+bun run build                             # workspaces, gateway bundle and the .NET solution
+bun run test                              # scripts, workspaces (Gateway included) and the .NET tests
+bun run --cwd apps/desktop check:drift    # regenerates the desktop OpenAPI client; fails on diff
 ```
 
+Use `bun run test`, not `bun test`: the latter starts Bun's built-in test runner and
+never executes the `test` script. `check:drift` lives in the desktop workspace — there
+is no root `check:drift` script.
+
+### Dev container
+
+[`.devcontainer/`](.devcontainer/) provisions Ubuntu 24.04 with Node.js 24, Bun 1.3.14,
+.NET SDK 11.0.100, the bubblewrap build dependencies and the Electron runtime
+libraries. The container has no display, so run `bun run dev:core`,
+`bun run dev:gateway` and `bun run dev:web` (http://127.0.0.1:5174) inside it; the
+Electron desktop window (`bun run dev:desktop`) normally runs on the host or under X
+forwarding.
+
 A pull request that changes `TinadecCore/`, `TinadecTools/`,
-`TinadecGateway/src/` or the generated client should pass the relevant CI
-workflows (POSIX core, contract drift) on the `main` branch and the separate
-CLA Assistant check.
+`TinadecGateway/src/` or the generated client should pass the relevant CI workflows on
+the `main` branch — `CI — Core & Tools (.NET 11)`, `CI — App Layer`,
+`CI — Gateway & Contracts` and `CI — Unified Gates (Core & Office UI)`. Contract drift
+is a step inside Gateway & Contracts / Unified Gates rather than a separate workflow.
+The separate CLA Assistant check must pass as well.
 
 ## Project conventions
 
 - Follow the per-project `AGENTS.md` guidance in each area (`apps/desktop`,
   `apps/TinadecUI`, `TinadecCore`, `TinadecGateway`, …).
 - Keep API contracts stable: regenerate the OpenAPI snapshots and
-  `schema.d.ts` when you change routes or DTOs (`npm run check:drift`).
+  `schema.d.ts` when you change routes or DTOs
+  (`bun run --cwd apps/desktop check:drift`).
 - Do not introduce new dependencies without discussing them in the PR.
 
 ## Legal

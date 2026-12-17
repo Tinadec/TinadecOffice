@@ -92,7 +92,7 @@ DmaEA（双层模块化智能体架构）把**治理团队的智能体**和**干
 |------|------|------|
 | [Bun](https://bun.sh) | ≥ 1.2 | 唯一的 JS 包管理器与脚本调度器；`npm install` 装不到 Gateway workspace |
 | .NET SDK | 11.0.100+ | 由 `global.json` 固定；Core 与 Tools 目标框架为 `net11.0` |
-| Node.js | 20.19+ / 22.12+ | Electron 运行时与 `node --test` 脚本 |
+| Node.js | 20.19+ / 22.12+（CI 使用 24） | Electron 运行时与 `node --test` 脚本 |
 | Git | 任意 | 获取源码与受治理的 git 工具 |
 | bubblewrap | 仅 Linux | 沙箱后端，由 `bun run setup:bwrap` 安装 |
 
@@ -122,8 +122,11 @@ bun run dev:core         # 仅 Core（48731）
 bun run dev:gateway      # 仅 Gateway（48730）
 bun run dev:desktop      # 仅 Desktop（5173）
 bun run build            # 工作区 + Gateway 打包 + .NET 解决方案
-bun test                 # 脚本 → 工作区 → Gateway → 解决方案
+bun run test             # 脚本 → 工作区（含 Gateway）→ .NET 解决方案
 ```
+
+请使用 `bun run test` 而不是 `bun test`：后者会启动 Bun 内置测试运行器，不会执行
+`test` 脚本。
 
 `bun run build` 自带还原。只跑 Core 时用 `scripts/dotnet.mjs`，它在两种 shell 下都能用，并会自动清掉破坏 MSBuild 版本解析的 `Version` / `Ice-Version`：
 

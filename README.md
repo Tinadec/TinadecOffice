@@ -92,7 +92,7 @@ One Bun workspace covers `apps/*` and `TinadecGateway`: a single `bun install` i
 |------|------|------|
 | [Bun](https://bun.sh) | ≥ 1.2 | The only JS package manager and script runner; `npm install` misses the Gateway workspace |
 | .NET SDK | 11.0.100+ | Pinned by `global.json`; Core and Tools target `net11.0` |
-| Node.js | 20.19+ / 22.12+ | Electron's runtime and the `node --test` scripts |
+| Node.js | 20.19+ / 22.12+ (CI uses 24) | Electron's runtime and the `node --test` scripts |
 | Git | any | Source checkout and the governed git tools |
 | bubblewrap | Linux only | Sandbox backend, installed by `bun run setup:bwrap` |
 
@@ -122,8 +122,11 @@ bun run dev:core         # Core only (48731)
 bun run dev:gateway      # Gateway only (48730)
 bun run dev:desktop      # Desktop only (5173)
 bun run build            # workspaces + Gateway bundle + .NET solution
-bun test                 # scripts → workspaces → Gateway → solution
+bun run test             # scripts → workspaces (Gateway included) → .NET solution
 ```
+
+Use `bun run test` rather than `bun test`: the latter starts Bun's built-in test runner
+and does not execute the `test` script.
 
 `bun run build` restores on its own. For a Core-only loop, `scripts/dotnet.mjs` wraps `dotnet` in both shells — it clears the `Version` / `Ice-Version` variables that break MSBuild version parsing:
 

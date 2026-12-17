@@ -19,6 +19,7 @@
   - [环境要求](#环境要求)
   - [工作区初始化](#工作区初始化)
   - [构建与测试](#构建与测试)
+  - [Dev container](#dev-container)
 - [项目约定](#项目约定)
 - [法律](#法律)
 
@@ -87,36 +88,59 @@ TinadecOffice 是一个**多许可证仓库**。各许可证的精确范围见
 
 ### 环境要求
 
-- Node.js ≥ 24 与 npm（无需 pnpm）
-- Bun ≥ 1.3.x（用于 `TinadecGateway`）
-- .NET SDK 10.x
-- ripgrep 由 `scripts/setup-ripgrep.mjs` 自动暂存
+- **Node.js 24.x** —— CI 基线；Electron 运行时与 `node --test` 脚本
+- **Bun 1.3.14+** —— 全仓唯一的 JS 包管理器与脚本运行器，包含 `TinadecGateway`
+- **.NET SDK 11.0.100+** —— 由 `global.json` 固定；Core 与 Tools 目标框架为 `net11.0`
+- **Git**
+- **仅 Linux：** 沙箱后端需要 `bubblewrap`（`bun run setup:bwrap`，依赖
+  `build-essential pkg-config meson ninja-build libcap-dev`）；运行 Electron
+  桌面窗口还需要 Electron 运行库（Ubuntu 24.04 下为 `xvfb`、`libnss3`、
+  `libgtk-3-0t64`、`libatk1.0-0t64`、`libatk-bridge2.0-0t64`、`libcups2t64`、
+  `libdrm2`、`libgbm1`、`libasound2t64`、`libxkbcommon0`、`libxcomposite1`、
+  `libxdamage1`、`libxfixes3`、`libxrandr2`）
+- ripgrep 由 `scripts/setup-ripgrep.mjs` 自动暂存（`bun run dev` 期间或
+  `bun run setup:rg`）
 
 ### 工作区初始化
 
 ```bash
-npm ci                # 安装工作区并运行 postinstall
-npm run ai:workspace:setup   # 可选：链接本地 plan/wiki/skill 目录
+bun install --frozen-lockfile   # 全部 workspace（apps/* 与 TinadecGateway）
+bun run ai:workspace:setup      # 可选：链接本地 plan/wiki/skill 目录
 ```
+
+`package-lock.json` 已删除；`bun.lock` 是唯一锁文件，不再使用 `npm`。
 
 ### 构建与测试
 
 ```bash
-npm run build         # 构建工作区、gateway 与 .NET 解决方案
-npm test              # 运行工作区、gateway 与 .NET 测试
-npm run check:drift   # 重新生成桌面 OpenAPI 客户端，有差异即失败
+bun run build                             # 构建工作区、Gateway 打包与 .NET 解决方案
+bun run test                              # 运行脚本、工作区（含 Gateway）与 .NET 测试
+bun run --cwd apps/desktop check:drift    # 重新生成桌面 OpenAPI 客户端，有差异即失败
 ```
 
+请使用 `bun run test` 而不是 `bun test`：后者会启动 Bun 内置测试运行器，不会执行
+`test` 脚本。`check:drift` 位于 desktop workspace，根目录没有 `check:drift` 脚本。
+
+### Dev container
+
+[`.devcontainer/`](.devcontainer/) 会准备带 Node.js 24、Bun 1.3.14、.NET SDK 11.0.100、
+bubblewrap 构建依赖与 Electron 运行库的 Ubuntu 24.04 环境。容器内没有显示器，请运行
+`bun run dev:core`、`bun run dev:gateway` 与 `bun run dev:web`
+（http://127.0.0.1:5174）；Electron 桌面窗口（`bun run dev:desktop`）通常在宿主
+运行，或通过 X 转发显示。
+
 改动 `TinadecCore/`、`TinadecTools/`、`TinadecGateway/src/` 或生成的客户端的
-Pull Request，应通过 `main` 分支上相应的 CI 工作流（POSIX core、契约漂移）
-及独立的 CLA Assistant 检查。
+Pull Request，应通过 `main` 分支上相应的 CI 工作流——`CI — Core & Tools (.NET 11)`、
+`CI — App Layer`、`CI — Gateway & Contracts` 与 `CI — Unified Gates (Core & Office UI)`。
+契约漂移是 Gateway & Contracts / Unified Gates 内的一个步骤，并非独立工作流。
+独立的 CLA Assistant 检查同样必须通过。
 
 ## 项目约定
 
 - 遵循各区域的 `AGENTS.md` 指引（`apps/desktop`、`apps/TinadecUI`、
   `TinadecCore`、`TinadecGateway` 等）。
 - 保持 API 契约稳定：改动路由或 DTO 时重新生成 OpenAPI 快照与
-  `schema.d.ts`（`npm run check:drift`）。
+  `schema.d.ts`（`bun run --cwd apps/desktop check:drift`）。
 - 未经 PR 讨论，不引入新依赖。
 
 ## 法律

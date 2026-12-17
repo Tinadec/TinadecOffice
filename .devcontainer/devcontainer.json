@@ -1,0 +1,32 @@
+{
+  "name": "TinadecOffice",
+  "build": {
+    "dockerfile": "Dockerfile",
+    "context": "."
+  },
+  "features": {
+    "ghcr.io/devcontainers/features/node:2.1.2": {
+      "version": "24"
+    }
+  },
+  "remoteUser": "vscode",
+  "postCreateCommand": "bash .devcontainer/post-create.sh",
+  "forwardPorts": [5173, 5174, 48730, 48731],
+  "portsAttributes": {
+    "5173": { "label": "Desktop Vite", "onAutoForward": "notify" },
+    "5174": { "label": "Web Vite", "onAutoForward": "notify" },
+    "48730": { "label": "Gateway", "onAutoForward": "silent" },
+    "48731": { "label": "Core", "onAutoForward": "silent" }
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "Vue.volar",
+        "ms-dotnettools.csdevkit"
+      ],
+      "settings": {
+        "dotnet.defaultSolution": "TinadecOffice.slnx"
+      }
+    }
+  }
+}

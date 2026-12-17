@@ -51,7 +51,7 @@ tmp/
 .kimi/
 .opencode/
 .opencode-data/
-.ponytail/
+.ponytail
 .qoder/
 .trae/
 .workbuddy/
@@ -61,8 +61,9 @@ tmp/
 # The generic config.json rule must not hide this shared project configuration.
 !/.tinadec_dev/tooling/ponytail/config.json
 
-# Pinned ripgrep staged by scripts/setup-ripgrep.mjs (npm run setup:rg)
+# Pinned native artifacts staged by scripts/setup-*.mjs (setup:rg / setup:bwrap)
 native/rg/
+native/bwrap/
 
 # Local logs (runtime output, security keys)
 logs/
