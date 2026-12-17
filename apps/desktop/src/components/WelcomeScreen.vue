@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, useId } from 'vue'
 import {
-  ArrowLeftRight,
   ArrowUpRight,
   Check,
   ChevronDown,
   FolderOpen,
   FolderPlus,
+  MessageCircle,
   Sparkles,
+  SquareTerminal,
 } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import type { ProjectDto } from '@/api'
@@ -177,11 +178,12 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <!-- Interactive Launchpad hero above the persistent ComposerBar.
-       Generous bottom spacing reserves the ridge stage for ComposerPetRail. -->
+  <!-- Quiet native Welcome hero above the persistent ComposerBar.
+       Preserves Tinadec's original left-aligned 18px title + far-right ghost toggle geometry,
+       making only the target word quietly interactive inline. -->
   <div class="welcome-screen welcome-launchpad" data-testid="welcome-launchpad">
-    <div class="welcome-content welcome-launchpad-content">
-      <div class="welcome-launchpad-row">
+    <div class="welcome-content">
+      <div class="welcome-title-row">
         <h1 class="welcome-title welcome-launchpad-title">
           <span v-if="titleParts[0]" class="welcome-title-phrase">{{ titleParts[0] }}</span>
           <button
@@ -198,28 +200,15 @@ onUnmounted(() => {
             data-testid="welcome-target-pill"
             @click="toggleMenu"
           >
-            <span class="welcome-target-pill-icon" aria-hidden="true">
-              <CompanionAvatar
-                v-if="welcomeIntent.isCompanionMode.value && welcomeIntent.activeCompanion.value"
-                :companion="welcomeIntent.activeCompanion.value"
-                :size="20"
-              />
-              <Sparkles
-                v-else-if="welcomeIntent.isCompanionMode.value"
-                :size="15"
-              />
-              <FolderOpen
-                v-else-if="selectedProject"
-                :size="15"
-              />
-              <Sparkles
-                v-else
-                :size="15"
-              />
-            </span>
+            <CompanionAvatar
+              v-if="welcomeIntent.isCompanionMode.value && welcomeIntent.activeCompanion.value"
+              :companion="welcomeIntent.activeCompanion.value"
+              :size="16"
+              class="welcome-target-avatar"
+            />
             <span class="welcome-target-pill-label">{{ pillLabel }}</span>
             <ChevronDown
-              :size="15"
+              :size="13"
               class="welcome-target-pill-chevron"
               :class="{ 'is-open': menuOpen }"
               aria-hidden="true"
@@ -230,14 +219,15 @@ onUnmounted(() => {
 
         <button
           type="button"
-          class="welcome-intent-toggle"
+          class="welcome-title-action welcome-intent-toggle"
           :class="{ 'is-companion': welcomeIntent.isCompanionMode.value }"
           :title="toggleTooltip"
           :aria-label="toggleTooltip"
           data-testid="welcome-intent-toggle"
           @click="handleToggleIntent"
         >
-          <ArrowLeftRight :size="14" aria-hidden="true" />
+          <SquareTerminal v-if="welcomeIntent.isCompanionMode.value" :size="15" aria-hidden="true" />
+          <MessageCircle v-else :size="15" aria-hidden="true" />
         </button>
       </div>
     </div>
@@ -385,91 +375,67 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+/* Subtle clearance for ComposerPetRail (30px tall) without detaching title from ComposerBar */
 .welcome-launchpad {
   overflow: visible;
-  padding-bottom: 34px;
-}
-
-.welcome-launchpad-content {
-  align-items: center;
-  justify-content: center;
-}
-
-.welcome-launchpad-row {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  max-width: 100%;
-  flex-wrap: wrap;
+  padding-bottom: 14px;
 }
 
 .welcome-launchpad-title {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
   flex-wrap: wrap;
-  gap: 9px;
+  gap: 0.28em;
+  min-width: 0;
   margin: 0;
-  font-size: clamp(22px, 2.4vw, 28px);
-  font-weight: 600;
-  line-height: 1.25;
-  letter-spacing: -0.025em;
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1.35;
+  letter-spacing: -0.015em;
   color: var(--text-primary);
-  text-align: center;
 }
 
+.welcome-title-phrase {
+  color: var(--text-primary);
+}
+
+/* Native inline selectable word: borderless and flat at rest, whisper-soft hover highlight */
 .welcome-target-pill {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  max-width: min(320px, 68vw);
-  height: 40px;
-  padding: 0 13px 0 11px;
-  border-radius: 12px;
-  border: 1px solid var(--border-default);
-  background: var(--surface-raised, var(--surface-input));
+  gap: 4px;
+  max-width: min(320px, 60vw);
+  padding: 1px 5px 2px;
+  margin: 0 -4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
   color: var(--text-primary);
   font-family: inherit;
   font-size: inherit;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-  line-height: 1;
+  font-weight: 500;
+  letter-spacing: inherit;
+  line-height: 1.3;
+  vertical-align: baseline;
   cursor: pointer;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05), 0 4px 12px rgba(0, 0, 0, 0.04);
   transition:
-    border-color 140ms ease,
-    background-color 140ms ease,
-    box-shadow 140ms ease,
-    transform 120ms cubic-bezier(0.16, 1, 0.3, 1);
+    background-color 120ms ease,
+    color 120ms ease;
 }
 
-.welcome-target-pill:hover {
-  border-color: color-mix(in srgb, var(--accent-primary) 42%, var(--border-default));
-  background: var(--surface-hover, var(--surface-raised));
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
-}
-
-.welcome-target-pill:active {
-  transform: scale(0.985);
-}
-
+.welcome-target-pill:hover,
 .welcome-target-pill.is-open {
-  border-color: color-mix(in srgb, var(--accent-primary) 58%, var(--border-default));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-primary) 14%, transparent);
+  background: var(--bg-hover, var(--surface-hover));
 }
 
-.welcome-target-pill.is-companion {
-  border-color: color-mix(in srgb, var(--accent-primary) 34%, var(--border-default));
-  background: color-mix(in srgb, var(--accent-primary) 7%, var(--surface-raised, var(--surface-input)));
+.welcome-target-pill:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent-primary) 50%, transparent);
+  outline-offset: 2px;
 }
 
-.welcome-target-pill-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+.welcome-target-avatar {
   flex-shrink: 0;
-  color: var(--accent-primary);
+  margin-right: 1px;
 }
 
 .welcome-target-pill-label {
@@ -477,67 +443,58 @@ onUnmounted(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  border-bottom: 1px dashed color-mix(in srgb, var(--text-primary) 28%, transparent);
+  padding-bottom: 1px;
+  transition: border-color 120ms ease;
+}
+
+.welcome-target-pill:hover .welcome-target-pill-label,
+.welcome-target-pill.is-open .welcome-target-pill-label {
+  border-bottom-color: color-mix(in srgb, var(--text-primary) 55%, transparent);
 }
 
 .welcome-target-pill-chevron {
   flex-shrink: 0;
   color: var(--text-muted);
-  transition: transform 160ms ease, color 140ms ease;
+  opacity: 0.72;
+  transform: translateY(0.5px);
+  transition: transform 150ms ease, color 120ms ease, opacity 120ms ease;
+}
+
+.welcome-target-pill:hover .welcome-target-pill-chevron,
+.welcome-target-pill.is-open .welcome-target-pill-chevron {
+  opacity: 1;
+  color: var(--text-secondary);
 }
 
 .welcome-target-pill-chevron.is-open {
-  transform: rotate(180deg);
-  color: var(--text-primary);
+  transform: translateY(0.5px) rotate(180deg);
 }
 
+/* Original Tinadec right-edge ghost icon button: borderless 28x28 */
 .welcome-intent-toggle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 999px;
-  border: 1px solid var(--border-muted, var(--border-default));
-  background: transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
+  border: 0;
+  padding: 0;
   flex-shrink: 0;
-  transition:
-    background-color 140ms ease,
-    border-color 140ms ease,
-    color 140ms ease,
-    transform 140ms cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.welcome-intent-toggle:hover {
-  background: var(--surface-hover);
-  border-color: var(--border-default);
-  color: var(--text-primary);
-}
-
-.welcome-intent-toggle:active {
-  transform: scale(0.93);
 }
 
 .welcome-intent-toggle.is-companion {
-  color: var(--accent-primary);
-  border-color: color-mix(in srgb, var(--accent-primary) 34%, var(--border-default));
-  background: color-mix(in srgb, var(--accent-primary) 8%, transparent);
+  color: var(--text-primary);
 }
 </style>
 
 <style>
 .welcome-target-popover {
   z-index: 90;
-  width: 280px;
-  max-height: 360px;
+  width: 264px;
+  max-height: 348px;
   overflow-y: auto;
-  padding: 6px;
-  border-radius: 14px;
-  border: 1px solid var(--border-default);
+  padding: 5px;
+  border-radius: 10px;
+  border: 1px solid var(--border-default, var(--border-muted));
   background: var(--surface-raised);
   color: var(--text-primary);
-  box-shadow: var(--shadow-panel, 0 14px 36px rgba(0, 0, 0, 0.16));
+  box-shadow: var(--shadow-panel, 0 12px 30px rgba(0, 0, 0, 0.14));
   backdrop-filter: var(--material-filter-raised, blur(16px));
   -webkit-backdrop-filter: var(--material-filter-raised, blur(16px));
 }
@@ -545,21 +502,20 @@ onUnmounted(() => {
 .wtp-section {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
 }
 
 .wtp-section-label {
-  padding: 5px 9px 4px;
+  padding: 5px 8px 3px;
   font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-weight: 500;
+  letter-spacing: 0.02em;
   color: var(--text-muted);
 }
 
 .wtp-divider {
   height: 1px;
-  margin: 6px 6px;
+  margin: 5px 6px;
   background: var(--border-subtle, var(--border-muted));
 }
 
@@ -568,14 +524,14 @@ onUnmounted(() => {
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 7px 9px;
+  padding: 6px 8px;
   border: 0;
-  border-radius: 9px;
+  border-radius: 7px;
   background: transparent;
   color: var(--text-primary);
   font-family: inherit;
   font-size: 12.5px;
-  font-weight: 500;
+  font-weight: 450;
   text-align: left;
   cursor: pointer;
   transition: background-color 110ms ease, color 110ms ease;
@@ -587,6 +543,7 @@ onUnmounted(() => {
 
 .wtp-row.is-active {
   background: var(--surface-selected);
+  font-weight: 500;
 }
 
 .wtp-row--subtle {
@@ -639,7 +596,7 @@ onUnmounted(() => {
 
 .wtp-row-check {
   flex-shrink: 0;
-  color: var(--accent-primary);
+  color: var(--text-primary);
 }
 
 .wtp-row-arrow {

@@ -255,8 +255,10 @@ watch(
 )
 
 // ── Gentle Ridge Patrol Motion (Pet format only) ─────────────────────
-const patrolPercent = ref(18)
-const facing = ref<ComposerPetFacing>('right')
+// Start gently right-of-center facing left so the Welcome screen keeps a balanced
+// asymmetrical rhythm against the left-aligned 18px title.
+const patrolPercent = ref(72)
+const facing = ref<ComposerPetFacing>('left')
 const isWalking = ref(false)
 const patrolDurationMs = ref(2400)
 const isHovered = ref(false)
@@ -485,7 +487,7 @@ defineExpose({
           :activity-state="activityState"
           :walking="isWalking"
           :facing="facing"
-          :size="34"
+          :size="30"
         />
         <span
           v-if="activityState === 'approval'"

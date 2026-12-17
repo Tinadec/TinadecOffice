@@ -777,7 +777,8 @@ onBeforeUnmount(() => {
 }
 
 .whisper-input:focus {
-  border-color: var(--border-input-focus, var(--accent-primary));
+  border-color: color-mix(in srgb, var(--text-primary) 34%, var(--border-default));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--text-primary) 7%, transparent);
 }
 
 .whisper-send-btn {

@@ -126,10 +126,10 @@ function selectCanvas(): void {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding: 3px;
-  border-radius: 9px;
+  padding: 2px;
+  border-radius: 8px;
   border: 1px solid var(--border-subtle, var(--border-muted));
-  background: color-mix(in srgb, var(--surface-muted, var(--surface-section)) 72%, transparent);
+  background: color-mix(in srgb, var(--surface-muted, var(--surface-section)) 68%, transparent);
   flex-shrink: 0;
   -webkit-app-region: no-drag;
 }
@@ -139,9 +139,9 @@ function selectCanvas(): void {
   align-items: center;
   gap: 5px;
   height: 24px;
-  padding: 0 10px;
+  padding: 0 9px;
   border: 1px solid transparent;
-  border-radius: 6.5px;
+  border-radius: 6px;
   background: transparent;
   color: var(--text-secondary);
   font-family: inherit;

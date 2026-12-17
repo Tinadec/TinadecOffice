@@ -1243,7 +1243,7 @@ watch([displayName, () => props.collapsed], async () => {
               :key="bot.id"
               class="sidebar-companion-avatar-slot"
             >
-              <CompanionAvatar :companion="bot" :size="20" />
+              <CompanionAvatar :companion="bot" :size="18" />
             </span>
           </template>
           <span v-else class="sidebar-companion-fallback-avatar">
@@ -1409,9 +1409,11 @@ watch([displayName, () => props.collapsed], async () => {
    surface tokens but must apply the raised filter themselves. */
 .sidebar-workspace-options, .sidebar-migration-dialog { backdrop-filter: var(--material-filter-raised, none); -webkit-backdrop-filter: var(--material-filter-raised, none); }
 
-/* Calm, unmistakable Autonomous Companions live bar directly above the sidebar footer */
+/* Native, borderless Autonomous Companions row directly above the sidebar footer */
 .sidebar-companion-bar-wrap {
   padding: 6px 8px 2px;
+  margin-top: 2px;
+  border-top: 1px solid var(--border-subtle, var(--border-muted));
   flex-shrink: 0;
 }
 .sidebar-collapsed .sidebar-companion-bar-wrap {
@@ -1425,11 +1427,11 @@ watch([displayName, () => props.collapsed], async () => {
   align-items: center;
   gap: 8px;
   width: 100%;
-  height: 36px;
-  padding: 0 9px;
-  border-radius: 10px;
-  border: 1px solid var(--border-subtle, var(--border-muted));
-  background: color-mix(in srgb, var(--surface-raised, var(--surface-section)) 72%, transparent);
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
   color: var(--text-primary);
   font-family: inherit;
   font-size: 12.5px;
@@ -1438,22 +1440,21 @@ watch([displayName, () => props.collapsed], async () => {
   cursor: pointer;
   transition:
     background-color var(--duration-tap, 120ms) var(--ease-snappy, cubic-bezier(0.2, 0, 0, 1)),
-    border-color var(--duration-tap, 120ms) var(--ease-snappy, cubic-bezier(0.2, 0, 0, 1)),
+    color var(--duration-tap, 120ms) var(--ease-snappy, cubic-bezier(0.2, 0, 0, 1)),
     transform var(--duration-tap, 120ms) var(--ease-spring-soft, cubic-bezier(0.16, 1, 0.3, 1));
 }
 .sidebar-companion-bar:hover {
   background: var(--surface-hover);
-  border-color: var(--border-default, var(--border-muted));
 }
 .sidebar-companion-bar:active {
   transform: scale(0.98);
 }
 .sidebar-companion-bar.is-collapsed {
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 32px;
   padding: 0;
   justify-content: center;
-  border-radius: 9px;
+  border-radius: 7px;
 }
 .sidebar-companion-avatars {
   display: inline-flex;
@@ -1463,10 +1464,10 @@ watch([displayName, () => props.collapsed], async () => {
 .sidebar-companion-avatar-slot {
   display: inline-flex;
   border-radius: 999px;
-  box-shadow: 0 0 0 1.5px var(--bg-sidebar, var(--surface-base, #ffffff));
+  box-shadow: 0 0 0 1.5px var(--bg-secondary);
 }
 .sidebar-companion-avatar-slot + .sidebar-companion-avatar-slot {
-  margin-left: -6px;
+  margin-left: -5px;
 }
 .sidebar-companion-bar.is-collapsed .sidebar-companion-avatar-slot + .sidebar-companion-avatar-slot {
   display: none;
@@ -1475,11 +1476,11 @@ watch([displayName, () => props.collapsed], async () => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--accent-primary) 14%, transparent);
-  color: var(--accent-primary);
+  background: var(--surface-hover);
+  color: var(--text-secondary);
 }
 .sidebar-companion-label {
   flex: 1;
@@ -1505,11 +1506,11 @@ watch([displayName, () => props.collapsed], async () => {
 .sidebar-companion-arrow {
   flex-shrink: 0;
   color: var(--text-muted);
-  opacity: 0.7;
+  opacity: 0.42;
   transition: transform 140ms ease, opacity 140ms ease, color 140ms ease;
 }
 .sidebar-companion-bar:hover .sidebar-companion-arrow {
-  opacity: 1;
+  opacity: 0.92;
   color: var(--text-primary);
   transform: translate(1px, -1px);
 }
@@ -1542,7 +1543,7 @@ watch([displayName, () => props.collapsed], async () => {
   height: 6px;
   border-radius: 50%;
   pointer-events: none;
-  box-shadow: 0 0 0 1.5px var(--bg-sidebar, var(--surface-base, #ffffff));
+  box-shadow: 0 0 0 1.5px var(--bg-secondary);
 }
 .sidebar-action-dot--update {
   background: var(--text-primary, #18181b);
