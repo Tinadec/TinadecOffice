@@ -2,7 +2,12 @@
 import { Check, Copy } from '@lucide/vue'
 import { computed, onBeforeUnmount, ref, toRef } from 'vue'
 import { useI18n } from 'vue-i18n'
-import MarkdownRender from '@/components/MarkdownRender.vue'
+import { IntelligentUiStream } from '@/components/intelligentUi'
+import {
+  dispatchInlineSpatialExpand,
+  dispatchSessionUiAction,
+} from '@/lib/intelligentUiActionBridge'
+import type { ExpandSpatialEvent, UiActionEvent } from '@/lib/intelligentUi'
 import { useSmoothText } from '@/composables/useSmoothText'
 import { useDocumentRefs } from '@/composables/useDocumentRefs'
 import { formatClock, formatDuration } from '@/lib/conversation/format'
@@ -50,6 +55,14 @@ function copy() {
   copiedTimer = setTimeout(() => { copied.value = false; copiedTimer = null }, 2500)
 }
 
+function onUiAction(event: UiActionEvent): void {
+  void dispatchSessionUiAction(event)
+}
+
+function onExpandSpatial(event: ExpandSpatialEvent): void {
+  dispatchInlineSpatialExpand(event)
+}
+
 onBeforeUnmount(() => {
   if (copiedTimer) clearTimeout(copiedTimer)
 })
@@ -58,12 +71,14 @@ onBeforeUnmount(() => {
 <template>
   <div class="conversation-answer" :class="{ 'is-last': last, 'is-compact': compact }" :title="compact ? content : undefined" :aria-busy="streaming ? 'true' : undefined" :data-testid="streaming ? 'chat-streaming-reply' : 'assistant-answer'">
     <div class="message-content assistant">
-      <MarkdownRender
+      <IntelligentUiStream
         :content="shown"
         :streaming="Boolean(streaming)"
         :doc-refs="docRefs"
         :doc-refs-version="refs.revision.value"
         @open-doc="emit('open-doc', $event)"
+        @ui-action="onUiAction"
+        @expand-spatial="onExpandSpatial"
       />
       <span v-if="streaming" class="conversation-caret" aria-hidden="true" />
     </div>

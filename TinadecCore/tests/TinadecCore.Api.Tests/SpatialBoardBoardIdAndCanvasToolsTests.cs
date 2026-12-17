@@ -321,7 +321,9 @@ public sealed class SpatialBoardBoardIdAndCanvasToolsTests : IAsyncLifetime
         Assert.Single(createRes.Value.CreatedObjects);
         var aiNote = createRes.Value.CreatedObjects[0];
         Assert.Equal("ai-note-1", aiNote.Id);
+        Assert.True(aiNote.Props["proposal"].GetBoolean());
         Assert.True(aiNote.Props["proposal_layer"].GetBoolean());
+        Assert.Equal("pending", aiNote.Props["proposal_status"].GetString());
         Assert.Equal("proposal", aiNote.Props["layer"].GetString());
         var lockedRejection = Assert.Single(createRes.Value.RejectedOps);
         Assert.Equal("note-dragged", lockedRejection.ObjectId);

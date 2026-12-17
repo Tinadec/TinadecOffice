@@ -33,7 +33,7 @@ import { ApiError, apiErrorMessage } from '@/lib/apiError'
 import { formatClock } from '@/lib/conversation/format'
 import AgentPetAvatar from '@/components/pets/AgentPetAvatar.vue'
 import CompanionStage from '@/components/pets/CompanionStage.vue'
-import CompanionControlWindowOverview, { type ControlOverviewTab } from '@/components/companion/CompanionControlWindowOverview.vue'
+import CompanionMinimalWorkspace from '@/components/companion/CompanionMinimalWorkspace.vue'
 import { PET_STATES, type PetState } from '@/pets/petRuntime'
 import {
   companionBridge,
@@ -83,11 +83,6 @@ function readCompanionHashQuery(): URLSearchParams {
 
 const initialHashParams = readCompanionHashQuery()
 const overviewMode = ref(initialHashParams.get('mode') === 'overview')
-const initialOverviewTab = computed<ControlOverviewTab>(() => {
-  const raw = initialHashParams.get('tab')
-  if (raw === 'groups' || raw === 'plans' || raw === 'autonomy' || raw === 'stage') return raw
-  return 'roster'
-})
 const initialOverviewCompanionId = initialHashParams.get('companionId')
 
 function companionHost(): CompanionHostBridge | undefined {
@@ -1148,9 +1143,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <CompanionControlWindowOverview
+  <CompanionMinimalWorkspace
     v-if="overviewMode"
-    :initial-tab="initialOverviewTab"
     :initial-companion-id="initialOverviewCompanionId ?? selectedCompanionId"
     :speaking="liveStageSpeaking"
     :emotion="liveEmotion"

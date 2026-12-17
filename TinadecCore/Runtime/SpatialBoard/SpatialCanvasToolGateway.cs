@@ -597,10 +597,15 @@ public sealed class SpatialCanvasToolGateway : ISpatialCanvasToolGateway
         bool proposalLayer,
         SpatialCanvasProposalPolicyDto? policy)
     {
+        props["proposal"] = JsonSerializer.SerializeToElement(proposalLayer);
         props["proposal_layer"] = JsonSerializer.SerializeToElement(proposalLayer);
         props["ai_proposed"] = JsonSerializer.SerializeToElement(proposalLayer);
         if (proposalLayer)
+        {
             props["layer"] = JsonSerializer.SerializeToElement("proposal");
+            if (!props.ContainsKey("proposal_status"))
+                props["proposal_status"] = JsonSerializer.SerializeToElement("pending");
+        }
         if (!string.IsNullOrWhiteSpace(policy?.ProposalTag))
             props["proposal_tag"] = JsonSerializer.SerializeToElement(policy.ProposalTag.Trim());
         if (!string.IsNullOrWhiteSpace(policy?.AuthorAgentId))

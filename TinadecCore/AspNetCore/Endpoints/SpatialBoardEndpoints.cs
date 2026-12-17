@@ -1137,6 +1137,7 @@ public static class SpatialBoardEndpoints
 
             ops.Add(new SpatialPropertyOpDto
             {
+                BoardId = ReadString(item, "board_id", "boardId"),
                 ClientOpId = ReadString(item, "client_op_id", "clientOpId") ?? $"op-{idx}",
                 ObjectId = ReadString(item, "object_id", "objectId", "id") ?? string.Empty,
                 Kind = ReadString(item, "kind"),
@@ -1151,7 +1152,9 @@ public static class SpatialBoardEndpoints
                 Props = props,
                 Timestamps = timestamps,
                 Deleted = ReadBool(item, "deleted"),
-                DeletedTs = deletedTs
+                DeletedTs = deletedTs,
+                ActorRole = ReadString(item, "actor_role", "actorRole"),
+                ProposalOnly = ReadBool(item, "proposal_only", "proposalOnly")
             });
 
             idx++;
@@ -1159,8 +1162,10 @@ public static class SpatialBoardEndpoints
 
         request = new SpatialBoardOpsRequestDto
         {
+            BoardId = ReadString(payloadRoot, "board_id", "boardId") ?? ReadString(root, "board_id", "boardId"),
             ClientId = clientId,
             BaseSeq = baseSeq,
+            ActorKind = ReadString(payloadRoot, "actor_kind", "actorKind") ?? ReadString(root, "actor_kind", "actorKind"),
             Ops = ops
         };
         return true;

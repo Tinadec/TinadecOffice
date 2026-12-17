@@ -73,6 +73,10 @@ public sealed class SpatialBoardObjectDto
 /// </summary>
 public sealed class SpatialPropertyOpDto
 {
+    [JsonPropertyName("board_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? BoardId { get; init; }
+
     [JsonPropertyName("client_op_id")]
     public string ClientOpId { get; init; } = string.Empty;
 
@@ -117,6 +121,16 @@ public sealed class SpatialPropertyOpDto
 
     [JsonPropertyName("deleted_ts")]
     public SpatialLwwTimestampDto? DeletedTs { get; init; }
+
+    /// <summary>Optional actor role (<c>human</c> | <c>ai</c>) aligned with Denv <c>CanvasOp.actor_role</c>.</summary>
+    [JsonPropertyName("actor_role")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ActorRole { get; init; }
+
+    /// <summary>When <c>true</c>, forces mutation into the AI proposal layer (aligned with Denv <c>CanvasOp.proposal_only</c>).</summary>
+    [JsonPropertyName("proposal_only")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? ProposalOnly { get; init; }
 }
 
 /// <summary>
@@ -135,6 +149,11 @@ public sealed class SpatialBoardOpsRequestDto
     [JsonPropertyName("base_seq")]
     public long BaseSeq { get; init; }
 
+    /// <summary>Optional actor kind (<c>human</c> | <c>ai</c>) aligned with Denv <c>OpsRequest.actor_kind</c>.</summary>
+    [JsonPropertyName("actor_kind")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ActorKind { get; init; }
+
     [JsonPropertyName("ops")]
     public List<SpatialPropertyOpDto> Ops { get; init; } = [];
 }
@@ -144,6 +163,10 @@ public sealed class SpatialBoardOpsRequestDto
 /// </summary>
 public sealed class SpatialBoardRejectedOpDto
 {
+    [JsonPropertyName("board_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? BoardId { get; init; }
+
     [JsonPropertyName("client_op_id")]
     public string ClientOpId { get; init; } = string.Empty;
 
@@ -399,6 +422,7 @@ public static class SpatialBoardOwnerKinds
 {
     public const string Project = "project";
     public const string Channel = "channel";
+    public const string Space = "space";
     public const string Personal = "personal";
     public const string Session = "session";
 }

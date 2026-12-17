@@ -1174,6 +1174,7 @@ public sealed class SpatialBoardCoordinator
         (ownerKind ?? string.Empty).Trim().ToLowerInvariant() switch
         {
             SpatialBoardOwnerKinds.Channel => SpatialBoardOwnerKinds.Channel,
+            SpatialBoardOwnerKinds.Space => SpatialBoardOwnerKinds.Space,
             SpatialBoardOwnerKinds.Personal => SpatialBoardOwnerKinds.Personal,
             SpatialBoardOwnerKinds.Session => SpatialBoardOwnerKinds.Session,
             _ => SpatialBoardOwnerKinds.Project

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { UieShell } from '@tinadec/ui'
@@ -10,10 +10,10 @@ import { useHomeEntrance } from '@/composables/useHomeEntrance'
 import { usePageTransition } from '@/composables/usePageTransition'
 import { useNotifications } from '@/composables/useNotifications'
 import { useHostAccess } from '@/lib/hostAccess'
-import { selectionKey } from '@/lib/storageScope'
-import ProjectWorkspaceViewBar, { type WorkspaceAxisView } from '@/components/workspace/ProjectWorkspaceViewBar.vue'
+import { selectionIdentity, selectionKey } from '@/lib/storageScope'
 import CompanionFastDrawer from '@/components/companion/CompanionFastDrawer.vue'
 import { openCompanionDrawer } from '@/composables/useCompanionDrawer'
+import { useWorkspaceCanvas } from '@/composables/useWorkspaceCanvas'
 import {
   activeDockFocus,
   ensureHomeDockCardOpen,
@@ -24,10 +24,14 @@ import {
   type HomeDockCardId,
 } from '@/lib/homeDockSync'
 
+const EmbeddedSpatialStage = defineAsyncComponent(() => import('@/pages/SpatialPage.vue'))
+
 // The UIE store is a module singleton shared by every UIE route; HomePage drives
-// page switching across `'home'`, `'board'`, and `'projectHub'` from the active child route.
+// page switching across `'home'`, `'board'`, and `'projectHub'` from the active child route,
+// and expands Spatial Canvas in-place over the center stage without leaving `/`.
 const uie = ensureProductionUie()
 const router = useRouter()
+const canvas = useWorkspaceCanvas()
 homeController.setViewMode('flat')
 const emit = defineEmits<{ ready: [] }>()
 const root = ref<HTMLElement | null>(null)
@@ -54,9 +58,38 @@ const targetUiePageId = computed<'home' | 'board' | 'projectHub'>(() => {
   return 'home'
 })
 
-const workspaceAxisView = computed<WorkspaceAxisView>(() =>
-  currentHomeSurface.value === 'chat' ? 'chat' : 'board',
+const showInPlaceCanvas = computed(
+  () => contentReady.value && currentHomeSurface.value === 'chat' && canvas.expanded.value,
 )
+
+const resolvedCanvasBoardId = computed<string | null>(() => {
+  if (canvas.boardId.value) return canvas.boardId.value
+  const fromQuery = router?.currentRoute?.value?.query?.boardId
+  if (typeof fromQuery === 'string' && fromQuery.trim()) return fromQuery.trim()
+  const projectId = homeController.currentProject.value?.id
+  if (projectId) return `prj:${projectId}`
+  const sessionKey = homeController.selectedSessionId.value
+  if (sessionKey) return selectionIdentity(sessionKey).id
+  return null
+})
+
+// Align the in-place Spatial Canvas cleanly beside the stable left sidebar.
+const spatialStageLeft = computed(() => {
+  const left = uie.geometry.value?.columns?.left
+  if (!left) return 0
+  return Math.max(0, Math.round(left.x + left.width))
+})
+
+function handleCollapseCanvas(): void {
+  canvas.collapse()
+  const current = router?.currentRoute?.value
+  if (router && current && current.query?.canvas === 'expanded') {
+    const nextQuery = { ...current.query }
+    delete nextQuery.canvas
+    delete nextQuery.focusObjectId
+    void router.replace({ path: current.path, query: nextQuery }).catch(() => undefined)
+  }
+}
 
 watch(
   () => router?.currentRoute?.value?.query,
@@ -67,9 +100,25 @@ watch(
       const companionId = typeof query.companionId === 'string' ? query.companionId : null
       openCompanionDrawer(companionId)
     }
+    const canvasFlag = typeof query.canvas === 'string' ? query.canvas : ''
+    if (canvasFlag === 'expanded' || canvasFlag === 'open' || canvasFlag === '1') {
+      const boardId = typeof query.boardId === 'string' ? query.boardId : null
+      const sessionId = typeof query.sessionId === 'string' ? query.sessionId : null
+      const focusObjectId = typeof query.focusObjectId === 'string' ? query.focusObjectId : null
+      if (sessionId && homeController.selectedSessionId.value !== sessionId) {
+        void homeController.setSelectedSession(sessionId)
+      }
+      canvas.expand({ boardId, sessionId, focusObjectId })
+    }
   },
   { immediate: true },
 )
+
+watch(currentHomeSurface, (surface) => {
+  if (surface !== 'chat' && canvas.expanded.value) {
+    canvas.collapse()
+  }
+})
 
 watch(
   targetUiePageId,
@@ -81,20 +130,6 @@ watch(
 
 const { contentReady, phase } = useHomeEntrance(root, uie.ready, () => emit('ready'))
 
-// Spatial transition state — declarative, class-driven.
-// Same mechanism as the Settings page: toggling container classes
-// (.home-entering / .home-exiting) drives CSS @keyframes in
-// page-transitions.css. No <Transition>, no v-show, no document.querySelector.
-//
-// Keep transforms on the material roots, never their ancestors; the UIE store
-// owns geometry and the page wrapper only supplies declarative animation state.
-//
-// Entry animation: the container is always visible (never display:none), so
-// UieCanvas.measure() reads the real .uie-canvas size on the first frame
-// and the columns get correct geometry. The .home-entering class then plays
-// the rise-from-below keyframes on the freshly mounted stacks — on both
-// initial load and when returning from settings (fresh stacks replay the
-// keyframes, exactly like the Settings nav/content do on every mount).
 const { isExiting: homeExiting } = usePageTransition({
   skipEnterLifecycle: true,
   skipExitWhen: () => !contentReady.value || homeController.viewMode.value !== 'flat',
@@ -128,6 +163,9 @@ async function onFocusHomeDockEvent(event: Event): Promise<void> {
     runId?: string | null
   }>).detail
   if (!detail?.card) return
+  if (canvas.expanded.value) {
+    handleCollapseCanvas()
+  }
   if (targetUiePageId.value !== 'home') {
     if (router?.currentRoute?.value && router.currentRoute.value.path !== '/') {
       await router.push('/')
@@ -191,6 +229,19 @@ function onToggleHomeColumnEvent(event: Event): void {
   }
 }
 
+function onExpandCanvasEvent(event: Event): void {
+  const detail = (event as CustomEvent<{
+    boardId?: string | null
+    sessionId?: string | null
+    focusObjectId?: string | null
+  }>).detail
+  canvas.expand({
+    boardId: detail?.boardId ?? resolvedCanvasBoardId.value,
+    sessionId: detail?.sessionId ?? homeController.currentSession.value?.id ?? null,
+    focusObjectId: detail?.focusObjectId ?? null,
+  })
+}
+
 onMounted(() => {
   uie.showPage(targetUiePageId.value)
   homeController.start()
@@ -198,6 +249,7 @@ onMounted(() => {
   window.addEventListener('tinadec:focus-home-dock', onFocusHomeDockEvent)
   window.addEventListener('tinadec:toggle-home-column', onToggleHomeColumnEvent)
   window.addEventListener('tinadec:live-digest-fill-steer', onLiveDigestFillSteerEvent)
+  window.addEventListener('tinadec:expand-spatial-canvas', onExpandCanvasEvent)
   if (activeDockFocus.value && targetUiePageId.value === 'home') {
     ensureHomeDockCardOpen(activeDockFocus.value.card, { uie, title: dockCardTitle(activeDockFocus.value.card) })
   }
@@ -231,14 +283,19 @@ watch([requestedConversationId, homeController.sessions], () => {
   const session = homeController.sessions.value.find((item) => selectionKey(item) === requestedConversationId.value || item.id === requestedConversationId.value)
   if (!session) return
   requestedConversationId.value = null
-  homeController.setViewMode(session.view_mode ?? 'flat')
+  homeController.setViewMode('flat')
   homeController.setSelectedProject(session.project_id ? selectionKey({ id: session.project_id, storage_id: session.storage_id }) : null)
   homeController.setSelectedSession(selectionKey(session))
   if (pendingConversationRun.value) {
     focusDockCard({ card: 'trajectory', runId: pendingConversationRun.value }, { uie })
     pendingConversationRun.value = null
   }
-  if (session.view_mode === 'space') void router.push('/space')
+  if (session.view_mode === 'space') {
+    canvas.expand({
+      boardId: session.project_id ? `prj:${session.project_id}` : session.id,
+      sessionId: session.id,
+    })
+  }
 }, { immediate: true })
 watch([controllerStarted, canAccessBackend, homeController.busy, requestedProjectId, requestedConversationId, refreshingNavigation], () => {
   if (!controllerStarted.value || !canAccessBackend.value || homeController.busy.value || refreshingNavigation.value) return
@@ -287,6 +344,7 @@ onUnmounted(() => {
   window.removeEventListener('tinadec:focus-home-dock', onFocusHomeDockEvent)
   window.removeEventListener('tinadec:toggle-home-column', onToggleHomeColumnEvent)
   window.removeEventListener('tinadec:live-digest-fill-steer', onLiveDigestFillSteerEvent)
+  window.removeEventListener('tinadec:expand-spatial-canvas', onExpandCanvasEvent)
 })
 
 watch(
@@ -330,23 +388,39 @@ watch(
     }
   },
 )
-
 </script>
 
 <template>
   <div
     ref="root"
     class="home-page-container"
-    :class="pageTransitionClasses"
+    :class="[pageTransitionClasses, { 'is-canvas-expanded': showInPlaceCanvas }]"
     :data-home-surface="currentHomeSurface"
+    :data-canvas-expanded="showInPlaceCanvas ? 'true' : 'false'"
     :data-dock-focused-card="highlightedDockCard ?? undefined"
     :data-dock-focused-worker="focusedWorkerAttr"
   >
-    <UieShell v-if="contentReady && homeController.viewMode.value === 'flat'" />
-    <div v-if="contentReady && homeController.viewMode.value === 'flat'" class="home-workspace-axis-host">
-      <ProjectWorkspaceViewBar :active-view="workspaceAxisView" />
-    </div>
-    <CompanionFastDrawer />
+    <UieShell v-if="contentReady" />
+
+    <!-- In-place Spatial Canvas Stage: expands over the center stage while keeping the left sidebar mounted & interactive -->
+    <Transition name="spatial-stage-expand">
+      <section
+        v-if="showInPlaceCanvas"
+        class="home-spatial-stage"
+        :style="{ left: `${spatialStageLeft}px` }"
+        aria-label="Spatial Canvas"
+        data-testid="home-spatial-stage"
+      >
+        <EmbeddedSpatialStage
+          embedded
+          :board-id="resolvedCanvasBoardId"
+          :focus-object-id="canvas.focusObjectId.value"
+          @collapse-canvas="handleCollapseCanvas"
+        />
+      </section>
+    </Transition>
+
+    <CompanionFastDrawer :board-id="resolvedCanvasBoardId" />
   </div>
 </template>
 
@@ -358,14 +432,28 @@ watch(
   overflow: hidden;
 }
 
-.home-workspace-axis-host {
+.home-spatial-stage {
   position: fixed;
-  top: 6px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 38;
-  pointer-events: none;
-  -webkit-app-region: no-drag;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 24;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--bg-canvas, var(--bg-primary));
+  border-left: 1px solid var(--border-subtle, rgba(127, 127, 127, 0.14));
+  transition: left 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.spatial-stage-expand-enter-active,
+.spatial-stage-expand-leave-active {
+  transition: opacity 200ms cubic-bezier(0.22, 1, 0.36, 1), transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.spatial-stage-expand-enter-from,
+.spatial-stage-expand-leave-to {
+  opacity: 0;
+  transform: scale(0.988);
 }
 
 .home-page-container :deep(.uie-card-host.is-dock-focus-highlight),
@@ -387,6 +475,11 @@ watch(
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .home-spatial-stage,
+  .spatial-stage-expand-enter-active,
+  .spatial-stage-expand-leave-active {
+    transition: none;
+  }
   .home-page-container :deep(.uie-card-host.is-dock-focus-highlight),
   .home-page-container :deep([data-dock-highlighted='true']) {
     animation: none;

@@ -23,6 +23,9 @@ import {
   useCompanionCenter,
 } from '@/lib/companionStore'
 import { useCompanionDrawer } from '@/composables/useCompanionDrawer'
+import { IntelligentUiStream } from '@/components/intelligentUi'
+import { dispatchInlineSpatialExpand, formatUiActionMessage } from '@/lib/intelligentUiActionBridge'
+import type { ExpandSpatialEvent, UiActionEvent } from '@/lib/intelligentUi'
 import { homeController } from '@/controllers/HomeController'
 import { useHostAccess } from '@/lib/hostAccess'
 
@@ -135,6 +138,15 @@ async function sendText(rawText?: string): Promise<void> {
   } finally {
     sending.value = false
   }
+}
+
+function handleDrawerUiAction(event: UiActionEvent): void {
+  void sendText(formatUiActionMessage(event))
+}
+
+function handleDrawerExpandSpatial(event: ExpandSpatialEvent): void {
+  dispatchInlineSpatialExpand(event)
+  drawer.closeDrawer()
 }
 
 function promoteToDeepWork(): void {
@@ -263,7 +275,14 @@ onBeforeUnmount(() => {
           class="drawer-bubble"
           :class="msg.author_kind === 'user' ? 'is-user' : 'is-bot'"
         >
-          <p class="drawer-bubble-text">{{ msg.body }}</p>
+          <p v-if="msg.author_kind === 'user'" class="drawer-bubble-text">{{ msg.body }}</p>
+          <IntelligentUiStream
+            v-else
+            :content="msg.body || ''"
+            compact
+            @ui-action="handleDrawerUiAction"
+            @expand-spatial="handleDrawerExpandSpatial"
+          />
         </div>
       </template>
       <p v-if="loadError" class="drawer-error" role="alert">{{ loadError }}</p>

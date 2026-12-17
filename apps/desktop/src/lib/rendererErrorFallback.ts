@@ -106,7 +106,7 @@ export function installRendererErrorFallback(app: { config: { errorHandler?: unk
   const report = (err: unknown, ctx: ErrorContext = {}, fatal = false): void => {
     const message = messageOf(err)
     const detail = ctx.detail ?? (ctx.source === 'vue' && err && typeof err === 'object' ? '' : '')
-    console.error('[renderer] uncaught:', message, { source: ctx.source, detail })
+    console.error('[renderer] uncaught:', message, { source: ctx.source, detail, stack: err instanceof Error ? err.stack : undefined })
     if (fatal && typeof document !== 'undefined') buildFallback(message)
   }
 

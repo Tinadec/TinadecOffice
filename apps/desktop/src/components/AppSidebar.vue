@@ -54,6 +54,7 @@ import InfoTip from '@/components/ui/InfoTip.vue'
 import { useNotifications } from '@/composables/useNotifications'
 import { usePlatform } from '@/composables/usePlatform'
 import { usePeerDevices, type PeerMountedWorkspaceDto } from '@/composables/usePeerDevices'
+import { useWorkspaceCanvas } from '@/composables/useWorkspaceCanvas'
 import { homeController } from '@/controllers/HomeController'
 import { requestSettingsSection } from '@/lib/pageRequests'
 import { errorCodeMessage } from '@/lib/apiError'
@@ -65,6 +66,8 @@ import { hasOfficeUpdate } from '@/lib/updateReminderState'
 const { t, te, locale } = useI18n()
 const { confirm } = useNotifications()
 const { isElectronMac, isFullScreen } = usePlatform()
+const workspaceCanvas = useWorkspaceCanvas()
+const effectiveSpaceActive = computed(() => Boolean(props.spaceActive || workspaceCanvas.expanded.value))
 
 const props = withDefaults(defineProps<{
   projects?: ProjectDto[]
@@ -207,6 +210,17 @@ function updateViewMenuState(event: Event) {
 function changeView(mode: 'flat' | 'space') {
   viewMenu.value?.hidePopover()
   viewMenuTrigger?.focus({ preventScroll: true })
+  if (currentRoutePath.value === '/') {
+    if (mode === 'space') {
+      workspaceCanvas.expand({
+        boardId: homeController.currentProject.value?.id ? `prj:${homeController.currentProject.value.id}` : null,
+        sessionId: homeController.currentSession.value?.id ?? null,
+      })
+    } else {
+      workspaceCanvas.collapse()
+    }
+    return
+  }
   emit('change-view', mode)
 }
 /** Switch directly to the project Board view from the workspace view menu. */
@@ -1272,7 +1286,7 @@ watch([displayName, () => props.collapsed], async () => {
           popovertargetaction="toggle"
           @click="openViewMenu"
         >
-          <Waypoints v-if="spaceActive" :size="16" /><LayoutGrid v-else :size="16" />
+          <Waypoints v-if="effectiveSpaceActive" :size="16" /><LayoutGrid v-else :size="16" />
         </UiButton>
         <UiButton
           variant="ghost"
@@ -1324,8 +1338,8 @@ watch([displayName, () => props.collapsed], async () => {
       @close="menuTarget = null"
     />
     <div :id="viewMenuId" ref="viewMenu" popover class="sidebar-view-menu" :style="viewMenuStyle" role="dialog" :aria-label="t('space.switchView')" @beforetoggle="updateViewMenuState">
-      <button type="button" :aria-pressed="!spaceActive && !isBoardRoute" :autofocus="!spaceActive && !isBoardRoute" data-testid="sidebar-view-chat" @click="changeView('flat')"><MessageSquare :size="18" />{{ t('workspaceAxis.chatView') }}</button>
-      <button type="button" :aria-pressed="!!spaceActive" :autofocus="!!spaceActive" data-testid="sidebar-view-canvas" @click="changeView('space')"><Waypoints :size="18" />{{ t('workspaceAxis.canvasView') }}</button>
+      <button type="button" :aria-pressed="!effectiveSpaceActive && !isBoardRoute" :autofocus="!effectiveSpaceActive && !isBoardRoute" data-testid="sidebar-view-chat" @click="changeView('flat')"><MessageSquare :size="18" />{{ t('workspaceAxis.chatView') }}</button>
+      <button type="button" :aria-pressed="effectiveSpaceActive" :autofocus="effectiveSpaceActive" data-testid="sidebar-view-canvas" @click="changeView('space')"><Waypoints :size="18" />{{ t('workspaceAxis.canvasView') }}</button>
       <button type="button" :aria-pressed="isBoardRoute" :autofocus="isBoardRoute" data-testid="sidebar-view-board" @click="openBoardView"><LayoutGrid :size="18" />{{ t('workspaceAxis.boardView') }}</button>
     </div>
     <div

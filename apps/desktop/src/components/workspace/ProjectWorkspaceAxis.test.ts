@@ -6,13 +6,21 @@ import { createI18n } from 'vue-i18n'
 import en from '@/locales/en'
 import zhCN from '@/locales/zh-CN'
 import { appRoutes } from '@/router'
-import ProjectWorkspaceViewBar from '@/components/workspace/ProjectWorkspaceViewBar.vue'
+import ChatHeader from '@/components/ChatHeader.vue'
 import CompanionFastDrawer from '@/components/companion/CompanionFastDrawer.vue'
-import CompanionControlWindowOverview from '@/components/companion/CompanionControlWindowOverview.vue'
+import CompanionMinimalWorkspace from '@/components/companion/CompanionMinimalWorkspace.vue'
 import {
   closeCompanionDrawer,
   companionDrawerOpen,
 } from '@/composables/useCompanionDrawer'
+import {
+  resetWorkspaceCanvasState,
+  useWorkspaceCanvas,
+} from '@/composables/useWorkspaceCanvas'
+import {
+  dispatchInlineSpatialExpand,
+  formatUiActionMessage,
+} from '@/lib/intelligentUiActionBridge'
 import { homeController } from '@/controllers/HomeController'
 import {
   companions,
@@ -75,6 +83,7 @@ function track<T extends VueWrapper>(wrapper: T): T {
 beforeEach(() => {
   localStorage.clear()
   closeCompanionDrawer()
+  resetWorkspaceCanvasState()
   resetCompanionStore()
   delete (window as unknown as { tinadec?: unknown }).tinadec
   resetHostAccessForTests()
@@ -105,14 +114,15 @@ afterEach(() => {
   }
   mountedWrappers = []
   closeCompanionDrawer()
+  resetWorkspaceCanvasState()
   resetCompanionStore()
   delete (window as unknown as { tinadec?: unknown }).tinadec
   resetHostAccessForTests()
   vi.restoreAllMocks()
 })
 
-describe('Project Workspace single main axis & legacy /companion-center redirect', () => {
-  it('redirects legacy /companion-center and /buddy cleanly into workspace with companion drawer query preserved', async () => {
+describe('Unified Workspace Stage & /space Compatibility Redirect', () => {
+  it('redirects /space to /?canvas=expanded preserving sessionId and boardId, and redirects /companion-center', async () => {
     const stubbedRoutes: RouteRecordRaw[] = appRoutes.map((route) => {
       if ('redirect' in route && route.redirect) return route
       return {
@@ -128,8 +138,14 @@ describe('Project Workspace single main axis & legacy /companion-center redirect
       routes: stubbedRoutes,
     })
 
-    await router.push('/companion-center?companionId=bot-alpha')
+    await router.push('/space?sessionId=sess-101&boardId=prj:proj-alpha')
     await router.isReady()
+    expect(router.currentRoute.value.path).toBe('/')
+    expect(router.currentRoute.value.query.canvas).toBe('expanded')
+    expect(router.currentRoute.value.query.sessionId).toBe('sess-101')
+    expect(router.currentRoute.value.query.boardId).toBe('prj:proj-alpha')
+
+    await router.push('/companion-center?companionId=bot-alpha')
     expect(router.currentRoute.value.path).toBe('/')
     expect(router.currentRoute.value.query.companion).toBe('drawer')
     expect(router.currentRoute.value.query.companionId).toBe('bot-alpha')
@@ -139,63 +155,57 @@ describe('Project Workspace single main axis & legacy /companion-center redirect
     expect(router.currentRoute.value.query.companion).toBe('drawer')
   })
 
-  it('switches seamlessly across [Chat | Spatial Canvas | Board] sharing the same Project & Session context', async () => {
-    const router = createRouter({
-      history: createMemoryHistory(),
-      routes: [
-        { path: '/', component: { template: '<div />' } },
-        { path: '/space', component: { template: '<div />' } },
-        { path: '/board', component: { template: '<div />' } },
-        { path: '/projects/:projectId', component: { template: '<div />' } },
-      ],
-    })
-    await router.push('/')
-    await router.isReady()
-
+  it('toggles Spatial Canvas in-place from ChatHeader and inline SpatialSlice without leaving /', async () => {
+    const canvas = useWorkspaceCanvas()
     const popoutSpy = vi.fn(async () => ({ open: true, mode: 'overview' }))
     ;(window as unknown as { tinadec?: Record<string, unknown> }).tinadec = {
       openCompanionControlWindow: popoutSpy,
     }
 
-    const wrapper = track(mount(ProjectWorkspaceViewBar, {
-      props: { activeView: 'chat' },
-      global: { plugins: [makeI18n('en'), router] },
+    const wrapper = track(mount(ChatHeader, {
+      props: { currentSession: homeController.sessions.value[0] ?? null },
+      global: { plugins: [makeI18n('en')] },
     }))
     await flushPromises()
 
-    expect(wrapper.get('[data-testid="workspace-axis-context"]').text()).toContain('Alpha Repo')
-    expect(wrapper.get('[data-testid="workspace-axis-context"]').text()).toContain('Fix concurrency race')
+    expect(canvas.expanded.value).toBe(false)
+    await wrapper.get('[data-testid="workspace-canvas-toggle"]').trigger('click')
+    expect(canvas.expanded.value).toBe(true)
+    expect(canvas.boardId.value).toBe('prj:proj-alpha')
 
-    // Switch to Spatial Canvas preserving boardId + projectId + sessionId
-    await wrapper.get('[data-testid="workspace-view-canvas"]').trigger('click')
-    await flushPromises()
-    expect(router.currentRoute.value.path).toBe('/space')
-    expect(router.currentRoute.value.query.boardId).toBe('prj:proj-alpha')
-    expect(router.currentRoute.value.query.projectId).toBe('proj-alpha')
-    expect(router.currentRoute.value.query.sessionId).toBe('sess-101')
+    await wrapper.get('[data-testid="workspace-canvas-toggle"]').trigger('click')
+    expect(canvas.expanded.value).toBe(false)
 
-    // Switch to Project Board keeping the same project context
-    await wrapper.get('[data-testid="workspace-view-board"]').trigger('click')
-    await flushPromises()
-    expect(router.currentRoute.value.path).toBe('/projects/proj-alpha')
+    // Inline SpatialSlice expansion expands in-place with focusObjectId preserved
+    dispatchInlineSpatialExpand({
+      boardId: 'prj:proj-alpha',
+      focusNodeId: 'node-arch-1',
+    })
+    expect(canvas.expanded.value).toBe(true)
+    expect(canvas.boardId.value).toBe('prj:proj-alpha')
+    expect(canvas.focusObjectId.value).toBe('node-arch-1')
 
-    // Switch back to Chat
-    await wrapper.get('[data-testid="workspace-view-chat"]').trigger('click')
-    await flushPromises()
-    expect(router.currentRoute.value.path).toBe('/')
-
-    // Toggle quick-summon Grok Companion drawer without leaving context
+    // Companion quick toggle & popout
     expect(companionDrawerOpen.value).toBe(false)
     await wrapper.get('[data-testid="workspace-companion-drawer-btn"]').trigger('click')
     expect(companionDrawerOpen.value).toBe(true)
 
-    // Pop-out Companion Control Window triggers Electron IPC helper
     await wrapper.get('[data-testid="workspace-companion-popout-btn"]').trigger('click')
     expect(popoutSpy).toHaveBeenCalledTimes(1)
+
+    // ui.action formatting helper
+    expect(formatUiActionMessage({
+      type: 'ui.action',
+      specId: 'spec-1',
+      componentId: 'act-1',
+      actionId: 'deploy_canary',
+      payload: { region: 'us-east' },
+      timestamp: Date.now(),
+    })).toBe('[ui.action:deploy_canary] region=us-east')
   })
 })
 
-describe('Grok-style Companion Fast Drawer & Pop-out Companion Control Window Overview', () => {
+describe('Minimal 2-Pane Cursor + Grok Companion Window & Fast Drawer', () => {
   it('summons CompanionFastDrawer in-place, sends fast-path messages, and promotes to Codex composer', async () => {
     companions.value = [makeBot({ id: 'bot-alpha', name: 'Alpha' })]
     selectedCompanionId.value = 'bot-alpha'
@@ -238,21 +248,21 @@ describe('Grok-style Companion Fast Drawer & Pop-out Companion Control Window Ov
     expect(companionDrawerOpen.value).toBe(false)
   })
 
-  it('renders full multi-companion Pop-out Control Window across all 5 overview tabs sharing live state', async () => {
+  it('renders minimal 2-pane Companion workspace with zero 5-tab chrome, status dots, inline proposals, and hidden-by-default info drawer', async () => {
     companions.value = [
-      makeBot({ id: 'bot-alpha', name: 'Alpha', autonomy_paused: false }),
-      makeBot({ id: 'bot-beta', name: 'Beta', autonomy_paused: true }),
+      makeBot({ id: 'bot-alpha', name: 'Alpha', current_activity: 'thinking' }),
+      makeBot({ id: 'bot-beta', name: 'Beta', current_activity: 'idle' }),
     ]
     conversations.value = [makeGroup({ id: 'grp-core', title: 'Core Squad' })]
     liveProposals.value = [
       {
         proposalId: 'prop-1',
         companionId: 'bot-alpha',
-        conversationId: 'sess-101',
+        conversationId: 'dm-alpha',
         kind: 'mandate',
-        action: 'run_tests',
+        action: 'Pin architecture diagram to board',
+        summary: 'Attach latest latency diagram to the project spatial board.',
         status: 'proposed',
-        summary: 'Run regression suite',
         payload: null,
       },
     ]
@@ -265,36 +275,42 @@ describe('Grok-style Companion Fast Drawer & Pop-out Companion Control Window Ov
     vi.spyOn(companionApi, 'listConnectionsOverview').mockResolvedValue([])
     vi.spyOn(companionApi, 'getSettings').mockResolvedValue({ main_companion_id: 'bot-alpha' } as never)
     vi.spyOn(companionApi, 'listCompanionAvatars').mockResolvedValue([])
+    vi.spyOn(companionApi, 'ensurePrivateConversation').mockResolvedValue({ id: 'dm-alpha', kind: 'private' } as never)
+    vi.spyOn(companionApi, 'listMessages').mockResolvedValue([
+      { id: 'c1', author_kind: 'companion', body: 'Morning check complete. One proposal awaits review.' } as never,
+    ])
+    const sendSpy = vi.spyOn(companionApi, 'sendMessage').mockResolvedValue({} as never)
 
-    const wrapper = track(mount(CompanionControlWindowOverview, {
-      props: { initialTab: 'roster' },
-      global: {
-        plugins: [makeI18n('en')],
-        stubs: {
-          CompanionContactsRail: true,
-          CompanionThreadWorkspace: true,
-          CompanionSchedulePlanTodoPanel: true,
-          CompanionStage: true,
-        },
-      },
+    const wrapper = track(mount(CompanionMinimalWorkspace, {
+      props: { initialCompanionId: 'bot-alpha' },
+      global: { plugins: [makeI18n('en')] },
     }))
     await flushPromises()
 
-    expect(wrapper.find('[data-testid="companion-control-overview"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="control-pane-roster"]').exists()).toBe(true)
+    // Zero legacy 5-tab admin panel
+    expect(wrapper.find('[data-testid="control-overview-tabs"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="companion-minimal-workspace"]').exists()).toBe(true)
 
-    await wrapper.get('[data-testid="control-tab-groups"]').trigger('click')
-    expect(wrapper.find('[data-testid="control-pane-groups"]').exists()).toBe(true)
-    expect(wrapper.text()).toContain('Core Squad')
+    // Left pane lists bots + group with minimal status dots
+    const items = wrapper.findAll('[data-testid="companion-minimal-item"]')
+    expect(items.length).toBe(3)
+    const dots = wrapper.findAll('[data-testid="companion-status-dot"]')
+    expect(dots[0]?.attributes('data-status')).toBe('pending')
 
-    await wrapper.get('[data-testid="control-tab-plans"]').trigger('click')
-    expect(wrapper.find('[data-testid="control-pane-plans"]').exists()).toBe(true)
+    // Info drawer is hidden by default and opens on click
+    expect(wrapper.find('[data-testid="companion-info-drawer"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="companion-info-drawer-toggle"]').trigger('click')
+    expect(wrapper.find('[data-testid="companion-info-drawer"]').exists()).toBe(true)
 
-    await wrapper.get('[data-testid="control-tab-autonomy"]').trigger('click')
-    expect(wrapper.find('[data-testid="control-pane-autonomy"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="control-autonomy-proposals"]').text()).toContain('Run regression suite')
-
-    await wrapper.get('[data-testid="control-tab-stage"]').trigger('click')
-    expect(wrapper.find('[data-testid="control-pane-stage"]').exists()).toBe(true)
+    // Inline proposal appears in the conversation stream and routes approval back
+    expect(wrapper.find('[data-testid="companion-inline-proposal"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="companion-proposal-approve"]').trigger('click')
+    await flushPromises()
+    expect(sendSpy).toHaveBeenCalledWith(
+      'dm-alpha',
+      expect.objectContaining({
+        body: expect.stringContaining('[ui.action:approve_proposal]'),
+      }),
+    )
   })
 })

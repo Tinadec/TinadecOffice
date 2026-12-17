@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, getCurrentInstance, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, defineComponent, getCurrentInstance, h, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, shallowRef, watch } from 'vue'
 import { type RouteLocationNormalizedLoaded, type Router, useRoute, useRouter } from 'vue-router'
 import { Background } from '@vue-flow/background'
 import {
@@ -68,8 +68,8 @@ import {
   type SpatialSeed,
 } from '@tinadec/ui'
 import ComposerBar from '@/components/ComposerBar.vue'
-import ProjectWorkspaceViewBar from '@/components/workspace/ProjectWorkspaceViewBar.vue'
 import CompanionFastDrawer from '@/components/companion/CompanionFastDrawer.vue'
+import SpatialFloatingConversationCard from '@/components/spatial/SpatialFloatingConversationCard.vue'
 import SessionPlanPanel from '@/components/plan/SessionPlanPanel.vue'
 import SpatialWorkCard from '@/components/spatial/SpatialWorkCard.vue'
 import SpatialSectionNode from '@/components/spatial/SpatialSectionNode.vue'
@@ -201,8 +201,40 @@ function tr(key: string, fallback: string, params?: Record<string, unknown>): st
   if (!params) return fallback
   return fallback.replace(/\{(\w+)\}/g, (_, k: string) => String(params[k] ?? ''))
 }
-const emit = defineEmits<{ ready: [] }>()
+const props = withDefaults(defineProps<{
+  /** When true, mounts directly inside HomePage's unified stage without a nested UieShell or viewMode switch. */
+  embedded?: boolean
+  boardId?: string | null
+  focusObjectId?: string | null
+}>(), {
+  embedded: false,
+  boardId: null,
+  focusObjectId: null,
+})
+
+const emit = defineEmits<{ ready: []; 'collapse-canvas': [] }>()
 const uie = ensureProductionUie()
+
+const SpatialStageHost = defineComponent({
+  name: 'SpatialStageHost',
+  props: {
+    embedded: Boolean,
+    spatialPanel: Boolean,
+  },
+  setup(hostProps, { slots }) {
+    return () =>
+      hostProps.embedded
+        ? h('div', { class: 'space-embedded-host' }, slots.default?.())
+        : h(UieShell, null, {
+            default: () =>
+              h(
+                UieCanvas,
+                { spatial: true, fullBleed: true, spatialPanel: hostProps.spatialPanel },
+                { default: () => slots.default?.() },
+              ),
+          })
+  },
+})
 
 const { getPanelStyle, getPanelDataAttributes } = usePanelStyles()
 const materialStyle = computed(() => {
@@ -211,11 +243,13 @@ const materialStyle = computed(() => {
 })
 const materialAttrs = computed(() => getPanelDataAttributes())
 
-c.setViewMode('space')
+if (!props.embedded) {
+  c.setViewMode('space')
+}
 const ready = ref(false)
 const { transitionClasses } = usePageTransition({
   ready: uie.ready,
-  skipExitWhen: () => !ready.value || c.viewMode.value !== 'space',
+  skipExitWhen: () => props.embedded || !ready.value || c.viewMode.value !== 'space',
 })
 
 const surface = ref<HTMLElement | null>(null)
@@ -270,6 +304,7 @@ const topology = shallowRef<SessionTopologyDto | null>(null)
 const loading = ref(false)
 const sessionKey = computed(() => c.selectedSessionId.value ?? `draft:${c.selectedProjectId.value ?? 'free'}`)
 const resolvedBoardId = computed<string | null>(() => {
+  if (props.boardId && props.boardId.trim()) return props.boardId.trim()
   const fromQuery = typeof optionalRoute?.query?.boardId === 'string' ? optionalRoute.query.boardId.trim() : ''
   if (fromQuery) return fromQuery
   const fromProject = c.currentProject.value?.id
@@ -1210,6 +1245,10 @@ function restoreViewport() {
   if (v) {
     currentViewport.value = { ...v }
     void setViewport(v)
+  } else if (props.embedded) {
+    const initial = { x: 88, y: 72, zoom: 0.92 }
+    currentViewport.value = initial
+    void setViewport(initial)
   }
 }
 
@@ -2111,7 +2150,7 @@ async function applyPendingOrRouteSpatialFocus() {
 
   const stashed = consumePendingSpatialFocus(querySessionId || undefined)
   const targetSessionId = querySessionId || stashed?.session_id || ''
-  const targetObjectId = queryFocusObjectId || stashed?.object_id || ''
+  const targetObjectId = (props.focusObjectId?.trim() || '') || queryFocusObjectId || stashed?.object_id || ''
   const hint = (stashed?.viewport_hint as Record<string, unknown> | null | undefined) ?? null
 
   if (!targetSessionId && !targetObjectId) return
@@ -2719,9 +2758,8 @@ function collaboratorInitial(name: string): string {
 </script>
 
 <template>
-  <div class="spatial-page" :class="transitionClasses">
-    <UieShell v-if="ready && c.viewMode.value === 'space'">
-      <UieCanvas spatial full-bleed :spatial-panel="terminalVisible">
+  <div class="spatial-page" :class="[transitionClasses, { 'spatial-page--embedded': embedded }]">
+    <SpatialStageHost v-if="ready && (embedded || c.viewMode.value === 'space')" :embedded="embedded" :spatial-panel="terminalVisible">
         <div
           ref="surface"
           class="space-surface"
@@ -3025,8 +3063,20 @@ function collaboratorInitial(name: string): string {
             </div>
           </div>
 
-          <!-- Floating Top-Left Island: Session / Run Selector + Layers Toggle + Sync -->
+          <!-- Floating Top-Left Island: Collapse-to-Stream + Session / Run Selector + Layers Toggle + Sync -->
           <div class="space-island space-island-top-left" data-testid="space-island-top-left">
+            <button
+              v-if="embedded"
+              type="button"
+              class="space-collapse-stream-btn"
+              :title="t('workspaceAxis.returnToStream')"
+              data-testid="space-collapse-canvas-btn"
+              @click="emit('collapse-canvas')"
+            >
+              <MessageSquare :size="14" aria-hidden="true" />
+              <span>{{ t('workspaceAxis.chatView') }}</span>
+            </button>
+            <span v-if="embedded" class="space-island-sep" aria-hidden="true" />
             <button
               type="button"
               class="space-island-icon-btn"
@@ -3196,7 +3246,7 @@ function collaboratorInitial(name: string): string {
 
           <!-- Compact unobtrusive telemetry strip (only shown when topology/loading active) -->
           <div
-            v-if="topology || loading"
+            v-if="(topology && (!embedded || runs.length > 0)) || loading"
             class="space-data-status"
             role="status"
           >
@@ -3833,6 +3883,15 @@ function collaboratorInitial(name: string): string {
             @status-change="onTeammateStatusChange"
           />
 
+          <!-- Sleek Floating Conversation Overlay Card when expanded in-place inside HomePage -->
+          <SpatialFloatingConversationCard
+            v-if="embedded"
+            :title="c.currentSession.value?.title || t('chat.title')"
+            :messages="c.messages.value"
+            :force-collapsed="inspectorOpen"
+            @return-to-stream="emit('collapse-canvas')"
+          />
+
           <!-- Resident Collapsible Bottom ComposerBar (Expanded & bottom-centered by default!) -->
           <div
             ref="composerDock"
@@ -3932,16 +3991,8 @@ function collaboratorInitial(name: string): string {
             </div>
           </div>
         </div>
-      </UieCanvas>
-    </UieShell>
-    <div v-if="ready && c.viewMode.value === 'space'" class="space-workspace-axis-host">
-      <ProjectWorkspaceViewBar
-        active-view="canvas"
-        :board-id="board.effectiveBoardId.value"
-        compact
-      />
-    </div>
-    <CompanionFastDrawer :board-id="board.effectiveBoardId.value" />
+    </SpatialStageHost>
+    <CompanionFastDrawer v-if="!embedded" :board-id="board.effectiveBoardId.value" />
   </div>
 </template>
 
@@ -5175,14 +5226,44 @@ function collaboratorInitial(name: string): string {
   }
 }
 
-.space-workspace-axis-host {
-  position: fixed;
-  top: 6px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 38;
-  pointer-events: none;
-  -webkit-app-region: no-drag;
+.spatial-page--embedded {
+  height: 100%;
+}
+
+.spatial-page--embedded .space-island {
+  top: 16px;
+}
+
+.spatial-page--embedded .space-data-status {
+  top: 60px;
+}
+
+.space-embedded-host {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.space-collapse-stream-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.24));
+  background: var(--surface-base, transparent);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.space-collapse-stream-btn:hover {
+  background: var(--surface-hover, rgba(127, 127, 127, 0.12));
 }
 
 .space-board-id-pill {

@@ -4254,6 +4254,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/runs/{runId}/side-questions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** GET /api/v1/runs/:runId/side-questions */
+        get: operations["getApiV1RunsByRunIdSide-questions"];
+        put?: never;
+        /** POST /api/v1/runs/:runId/side-questions */
+        post: operations["postApiV1RunsByRunIdSide-questions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs/{runId}/stream": {
         parameters: {
             query?: never;
@@ -4461,6 +4479,23 @@ export interface paths {
          * @description Raw request body is the file; filename and media type travel as query parameters. The stored bytes are user-supplied and are served back from the origin the renderer trusts, so Core decides inline vs attachment per type and this route forwards that decision rather than re-deciding it.
          */
         post: operations["postApiV1SessionsBySessionIdAttachments"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/compact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** POST /api/v1/sessions/:sessionId/compact */
+        post: operations["postApiV1SessionsBySessionIdCompact"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9371,6 +9406,19 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        SessionCompactResponse: {
+            base_context_revision?: number | null;
+            context_revision: number;
+            covered_messages: number;
+            covered_through_sequence?: number | null;
+            /** Format: uuid */
+            patch_id?: string | null;
+            reason?: string | null;
+            /** Format: uuid */
+            session_id: string;
+            status: string;
+            summary_preview?: string | null;
+        };
         SessionInteractionRequest: {
             attachment_ids?: string[];
             clear_meeting_model_override?: boolean;
@@ -9551,6 +9599,42 @@ export interface components {
         SessionTransferRequest: {
             target_project_id?: string;
             target_storage_id: string;
+        };
+        SideQuestionItem: {
+            answer?: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            parent_run_id: string;
+            question: string;
+            /** Format: uuid */
+            run_id: string;
+            status: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        SideQuestionListResponse: {
+            items: components["schemas"]["SideQuestionItem"][];
+            /** Format: uuid */
+            parent_run_id: string;
+            /** Format: uuid */
+            session_id: string;
+        };
+        SideQuestionRequest: {
+            client_message_id?: string | null;
+            question: string;
+        };
+        SideQuestionResponse: {
+            existing: boolean;
+            /** Format: uuid */
+            message_id: string;
+            /** Format: uuid */
+            parent_run_id: string;
+            /** Format: uuid */
+            run_id: string;
+            run_kind: string;
+            /** Format: uuid */
+            turn_id: string;
         };
         SpaceOptions: {
             bulletin_board: boolean;
@@ -17731,6 +17815,54 @@ export interface operations {
             };
         };
     };
+    "getApiV1RunsByRunIdSide-questions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Core-owned teammate control response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SideQuestionListResponse"];
+                };
+            };
+        };
+    };
+    "postApiV1RunsByRunIdSide-questions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SideQuestionRequest"];
+            };
+        };
+        responses: {
+            /** @description Core-owned teammate control response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SideQuestionResponse"];
+                };
+            };
+        };
+    };
     getApiV1RunsByRunIdStream: {
         parameters: {
             query?: never;
@@ -18062,6 +18194,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MessageAttachment"];
+                };
+            };
+        };
+    };
+    postApiV1SessionsBySessionIdCompact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Core-owned Context & Memory response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionCompactResponse"];
                 };
             };
         };

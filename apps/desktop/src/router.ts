@@ -35,7 +35,13 @@ export const appRoutes: RouteRecordRaw[] = [
   {
     path: '/space',
     name: 'space',
-    component: () => import('./pages/SpatialPage.vue'),
+    redirect: (to) => ({
+      path: '/',
+      query: {
+        ...to.query,
+        canvas: 'expanded',
+      },
+    }),
   },
   {
     path: '/settings',
@@ -73,7 +79,16 @@ export const appRoutes: RouteRecordRaw[] = [
     }),
   },
   { path: '/agent-center', redirect: '/settings' },
-  { path: '/workbench', redirect: '/space' },
+  {
+    path: '/workbench',
+    redirect: (to) => ({
+      path: '/',
+      query: {
+        ...to.query,
+        canvas: 'expanded',
+      },
+    }),
+  },
   { path: '/code-editor', redirect: '/' },
   { path: '/snapshots', redirect: '/' },
   { path: '/governance', redirect: '/' },
