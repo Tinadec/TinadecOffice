@@ -7,6 +7,12 @@ using TinadecCore.Persistence;
 
 namespace TinadecCore.Peers;
 
+/// <summary>
+/// Legacy standalone LAN/Relay peer pairing service.
+/// Standalone non-Denv peer control-plane pairing is deprecated in favor of the TinadecDenv Unified Node Bus;
+/// kept for backward-compatible local administration while local <see cref="PeerPolicyService"/> and
+/// <see cref="PeerP2pDataPlaneHelper"/> remain active.
+/// </summary>
 public sealed class PeerPairingService : IPeerPairingService, IDisposable
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);

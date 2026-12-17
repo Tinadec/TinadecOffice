@@ -10,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using TinadecCore.Abstractions.Ports;
+using TinadecCore.Contracts.Dtos;
 using TinadecCore.Persistence;
 
 namespace TinadecCore.Companion.DenvBridge;
@@ -50,11 +51,17 @@ public sealed class DenvBridgeConnectionManager : BackgroundService
     private readonly IPeerPolicyService? _peerPolicyService;
     private readonly IPeerInboundDelegationAuthorizer? _delegationAuthorizer;
     private IDenvWorkspaceDelegationExecutor? _delegationExecutor;
+    private IDenvNodeCatalogProvider? _nodeCatalogProvider;
+    private IDenvWorkSessionGateway? _workSessionGateway;
+    private Func<RemoteToolInvokeRequestDto, CancellationToken, Task<RemoteToolInvokeResultDto>>? _inboundRemoteToolHandler;
+    private Func<RemoteToolCancelRequestDto, CancellationToken, Task<RemoteToolCancelResultDto>>? _inboundRemoteToolCancelHandler;
+    private Func<string, DenvP2pSignalDto, CancellationToken, Task<DenvP2pSignalDto?>>? _inboundP2pSignalHandler;
     private Func<CancellationToken, ValueTask<(IServiceProvider Services, IAsyncDisposable? Lease)>>? _userPeerScopeFactory;
 
     private readonly ConcurrentDictionary<string, BindingSession> _sessions = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<Guid, string> _activeRunDispatches = new();
     private readonly ConcurrentDictionary<string, string> _activeThreadDispatches = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, TaskCompletionSource<RemoteToolInvokeResultDto>> _pendingRemoteToolCalls = new(StringComparer.Ordinal);
     private CancellationToken _hostStopToken;
     private int _eventsSubscribed;
 
@@ -74,7 +81,9 @@ public sealed class DenvBridgeConnectionManager : BackgroundService
         IPeerPairingService? peerPairingService = null,
         IPeerPolicyService? peerPolicyService = null,
         IPeerInboundDelegationAuthorizer? delegationAuthorizer = null,
-        IDenvWorkspaceDelegationExecutor? delegationExecutor = null)
+        IDenvWorkspaceDelegationExecutor? delegationExecutor = null,
+        IDenvNodeCatalogProvider? nodeCatalogProvider = null,
+        IDenvWorkSessionGateway? workSessionGateway = null)
     {
         _store = store;
         _dbFactory = dbFactory;
@@ -101,12 +110,31 @@ public sealed class DenvBridgeConnectionManager : BackgroundService
         _peerPolicyService = peerPolicyService;
         _delegationAuthorizer = delegationAuthorizer;
         _delegationExecutor = delegationExecutor;
+        _nodeCatalogProvider = nodeCatalogProvider;
+        _workSessionGateway = workSessionGateway;
     }
 
     public static string FormatPeerDeviceId(string bindingId) => $"{DenvPeerDevicePrefix}{bindingId.Trim()}";
 
     public void SetWorkspaceDelegationExecutor(IDenvWorkspaceDelegationExecutor executor) =>
         _delegationExecutor = executor;
+
+    public void SetNodeCatalogProvider(IDenvNodeCatalogProvider provider) =>
+        _nodeCatalogProvider = provider;
+
+    public void SetWorkSessionGateway(IDenvWorkSessionGateway gateway) =>
+        _workSessionGateway = gateway;
+
+    public void SetInboundRemoteToolHandlers(
+        Func<RemoteToolInvokeRequestDto, CancellationToken, Task<RemoteToolInvokeResultDto>> invokeHandler,
+        Func<RemoteToolCancelRequestDto, CancellationToken, Task<RemoteToolCancelResultDto>>? cancelHandler = null)
+    {
+        _inboundRemoteToolHandler = invokeHandler;
+        _inboundRemoteToolCancelHandler = cancelHandler;
+    }
+
+    public void SetP2pSignalHandler(Func<string, DenvP2pSignalDto, CancellationToken, Task<DenvP2pSignalDto?>> handler) =>
+        _inboundP2pSignalHandler = handler;
 
     public void SetUserPeerScopeFactory(Func<CancellationToken, ValueTask<(IServiceProvider Services, IAsyncDisposable? Lease)>> factory) =>
         _userPeerScopeFactory = factory;
@@ -743,11 +771,23 @@ public sealed class DenvBridgeConnectionManager : BackgroundService
                     version = _options.ServiceVersion,
                     protocol_version = 1,
                     node_kind = "office_desktop",
+                    ring = DenvNodeRings.Office,
                     os = DetectNodeOs(),
                     arch = DetectNodeArch(),
-                    capabilities = new[] { "chat", "companion_sync", "workspace_delegation" }
+                    capabilities = new[]
+                    {
+                        "chat",
+                        "companion_sync",
+                        "workspace_delegation",
+                        "unified_node_bus",
+                        "work_sessions",
+                        "external_agents",
+                        "remote_tools",
+                        "p2p_signaling"
+                    }
                 }, ct).ConfigureAwait(false);
 
+                await PushNodeManifestAsync(session, ct).ConfigureAwait(false);
                 await PushFullRosterAsync(session, ct).ConfigureAwait(false);
 
                 using var linkCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -915,6 +955,501 @@ public sealed class DenvBridgeConnectionManager : BackgroundService
             case "workspace.delegate":
                 _ = Task.Run(() => HandleWorkspaceDelegateAsync(session, env, session.Token));
                 break;
+
+            case DenvNodeBusFrameTypes.SessionDispatch:
+                _ = Task.Run(() => HandleSessionDispatchAsync(session, env, session.Token));
+                break;
+
+            case DenvNodeBusFrameTypes.SessionSteer:
+                _ = Task.Run(() => HandleSessionSteerAsync(session, env, session.Token));
+                break;
+
+            case DenvNodeBusFrameTypes.SessionCancel:
+                _ = Task.Run(() => HandleSessionCancelAsync(session, env, session.Token));
+                break;
+
+            case DenvNodeBusFrameTypes.SessionArchive:
+                _ = Task.Run(() => HandleSessionArchiveAsync(session, env, session.Token));
+                break;
+
+            case DenvNodeBusFrameTypes.InteractionGateDecided:
+                _ = Task.Run(() => HandleInteractionGateDecidedAsync(session, env, session.Token));
+                break;
+
+            case DenvNodeBusFrameTypes.ToolRemoteInvoke:
+                _ = Task.Run(() => HandleToolRemoteInvokeAsync(session, env, session.Token));
+                break;
+
+            case DenvNodeBusFrameTypes.ToolRemoteResult:
+                HandleToolRemoteResult(env);
+                break;
+
+            case DenvNodeBusFrameTypes.ToolRemoteCancel:
+                _ = Task.Run(() => HandleToolRemoteCancelAsync(session, env, session.Token));
+                break;
+
+            case DenvNodeBusFrameTypes.P2pOffer:
+            case DenvNodeBusFrameTypes.P2pAnswer:
+            case DenvNodeBusFrameTypes.P2pIce:
+                _ = Task.Run(() => HandleP2pSignalAsync(session, env, session.Token));
+                break;
+        }
+    }
+
+    // ── Unified Node Bus Manifest Sync, Session Dispatch, Gates, Remote Tools & P2P Signaling ──
+
+    internal async Task PushNodeManifestAsync(BindingSession session, CancellationToken ct)
+    {
+        var catalog = _nodeCatalogProvider ?? _services?.GetService<IDenvNodeCatalogProvider>();
+        DenvNodeManifestSnapshotDto snapshot;
+        if (catalog is not null)
+        {
+            snapshot = await catalog.GetManifestSnapshotAsync(
+                new DenvNodeCatalogQuery(BindingId: session.Binding.Id, SpaceId: session.Binding.SpaceId),
+                ct).ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(snapshot.NodeId))
+            {
+                snapshot = new DenvNodeManifestSnapshotDto
+                {
+                    NodeId = session.Binding.NodeId,
+                    Ring = snapshot.Ring,
+                    Probe = snapshot.Probe,
+                    ToolsHand = snapshot.ToolsHand,
+                    Workspaces = snapshot.Workspaces,
+                    Modes = snapshot.Modes,
+                    ExternalAgents = snapshot.ExternalAgents,
+                    Companions = snapshot.Companions,
+                    ProviderProxy = snapshot.ProviderProxy,
+                    UpdatedAt = snapshot.UpdatedAt
+                };
+            }
+        }
+        else
+        {
+            var active = await _companionService.ListActiveCompanionsCoreAsync(session.Binding.TenantId, ct).ConfigureAwait(false);
+            var policy = await TryGetBindingPolicyAsync(session.Binding.Id, ct).ConfigureAwait(false);
+            var companions = active.Select(comp =>
+            {
+                var syncEnabled = ResolveEffectiveCompanionSync(session.Binding.Id, comp.Id, policy);
+                return new DenvNodeCompanionDto
+                {
+                    CompanionId = comp.Id.ToString("D"),
+                    Name = comp.Name,
+                    Avatar = comp.AvatarKey ?? string.Empty,
+                    RoleSummary = comp.Tagline ?? string.Empty,
+                    Capabilities = ParseCapabilities(comp.ToolScopeJson),
+                    Online = !session.Binding.Paused && syncEnabled && comp.Status == "active",
+                    Paused = comp.Status == "paused",
+                    RecruitmentMode = CompanionContracts.NormalizeRecruitmentMode(comp.RecruitmentMode),
+                    SyncEnabled = syncEnabled
+                };
+            }).ToList();
+
+            snapshot = new DenvNodeManifestSnapshotDto
+            {
+                NodeId = session.Binding.NodeId,
+                Ring = DenvNodeRings.Office,
+                Probe = new DenvNodeProbeDto
+                {
+                    Os = DetectNodeOs(),
+                    Arch = DetectNodeArch(),
+                    Hostname = Environment.MachineName,
+                    CpuCores = Environment.ProcessorCount,
+                    MemoryMb = Math.Max(0, GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / (1024L * 1024L)),
+                    ProbedAtUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+                },
+                Companions = companions,
+                UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+            };
+        }
+
+        await session.SendFrameAsync(DenvNodeBusFrameTypes.NodeManifestSync, null, snapshot, ct).ConfigureAwait(false);
+    }
+
+    public async Task<RemoteToolInvokeResultDto> SendRemoteToolInvokeAsync(
+        RemoteToolInvokeRequestDto request,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var callId = string.IsNullOrWhiteSpace(request.CallId) ? $"rt_{Guid.NewGuid():N}" : request.CallId.Trim();
+        var targetSession = ResolveConnectedSession(request.TargetNodeId);
+        if (targetSession is null)
+        {
+            return new RemoteToolInvokeResultDto
+            {
+                CallId = callId,
+                Ok = false,
+                ErrorCode = "denv_bridge_offline",
+                ErrorMessage = "No connected Denv Unified Node Bus session is available for remote tool invocation."
+            };
+        }
+
+        var tcs = new TaskCompletionSource<RemoteToolInvokeResultDto>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _pendingRemoteToolCalls[callId] = tcs;
+        try
+        {
+            await targetSession.SendFrameAsync(DenvNodeBusFrameTypes.ToolRemoteInvoke, callId, request, ct).ConfigureAwait(false);
+            var timeout = request.TimeoutMs is > 0 ? TimeSpan.FromMilliseconds(request.TimeoutMs.Value) : TimeSpan.FromSeconds(60);
+            using var waitCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            waitCts.CancelAfter(timeout);
+            return await tcs.Task.WaitAsync(waitCts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return new RemoteToolInvokeResultDto
+            {
+                CallId = callId,
+                Ok = false,
+                ErrorCode = "remote_tool_timeout",
+                ErrorMessage = $"Timed out waiting for tool.remote_result for call '{callId}'."
+            };
+        }
+        finally
+        {
+            _pendingRemoteToolCalls.TryRemove(callId, out _);
+        }
+    }
+
+    public async Task<RemoteToolCancelResultDto> SendRemoteToolCancelAsync(
+        RemoteToolCancelRequestDto request,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var targetSession = ResolveConnectedSession(request.TargetNodeId);
+        if (targetSession is null)
+        {
+            return new RemoteToolCancelResultDto
+            {
+                CallId = request.CallId,
+                Cancelled = false,
+                Status = "offline",
+                ErrorCode = "denv_bridge_offline",
+                ErrorMessage = "No connected Denv Unified Node Bus session is available."
+            };
+        }
+
+        await targetSession.SendFrameAsync(DenvNodeBusFrameTypes.ToolRemoteCancel, request.CallId, request, ct).ConfigureAwait(false);
+        return new RemoteToolCancelResultDto
+        {
+            CallId = request.CallId,
+            Cancelled = true,
+            Status = "cancelled"
+        };
+    }
+
+    public async Task<bool> SendP2pSignalAsync(string frameType, DenvP2pSignalDto signal, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(signal);
+        var targetSession = ResolveConnectedSession(signal.TargetNodeId);
+        if (targetSession is null) return false;
+        await targetSession.SendFrameAsync(frameType, signal.SessionId, signal, ct).ConfigureAwait(false);
+        return true;
+    }
+
+    public async Task<(bool BindingFound, bool SentOverBridge, string? SpaceId, string? NodeId)> TryPublishSpatialBoardAsync(
+        Guid tenantId,
+        string bindingId,
+        string boardId,
+        string? channelId,
+        string? title,
+        SpatialBoardSnapshotDto snapshot,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        if (string.IsNullOrWhiteSpace(bindingId))
+            return (false, false, null, null);
+
+        var normalizedBindingId = bindingId.Trim();
+        var binding = _store.GetById(normalizedBindingId);
+        if (binding is null || (tenantId != Guid.Empty && binding.TenantId != tenantId))
+            return (false, false, null, null);
+
+        var sent = false;
+        if (_sessions.TryGetValue(binding.Id, out var session)
+            && string.Equals(session.Status, "connected", StringComparison.OrdinalIgnoreCase))
+        {
+            await session.SendFrameAsync("spatial_board.publish", Guid.NewGuid().ToString("N"), new
+            {
+                board_id = boardId,
+                binding_id = binding.Id,
+                node_id = binding.NodeId,
+                space_id = binding.SpaceId,
+                channel_id = string.IsNullOrWhiteSpace(channelId) ? null : channelId.Trim(),
+                title = string.IsNullOrWhiteSpace(title) ? null : title.Trim(),
+                seq = snapshot.Seq,
+                objects = snapshot.Objects,
+                comments = snapshot.Comments,
+                updated_at_unix_ms = snapshot.UpdatedAtUnixMs
+            }, ct).ConfigureAwait(false);
+            sent = true;
+        }
+
+        return (true, sent, binding.SpaceId, binding.NodeId);
+    }
+
+    private BindingSession? ResolveConnectedSession(string? targetNodeId)
+    {
+        if (!string.IsNullOrWhiteSpace(targetNodeId))
+        {
+            var byNode = _sessions.Values.FirstOrDefault(s =>
+                string.Equals(s.Binding.NodeId, targetNodeId.Trim(), StringComparison.OrdinalIgnoreCase)
+                || string.Equals(s.Binding.Id, targetNodeId.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (byNode is not null) return byNode;
+        }
+        return _sessions.Values.FirstOrDefault(s => string.Equals(s.Status, "connected", StringComparison.OrdinalIgnoreCase))
+            ?? _sessions.Values.FirstOrDefault();
+    }
+
+    private async Task HandleSessionDispatchAsync(BindingSession session, DenvWireEnvelope env, CancellationToken ct)
+    {
+        var fallbackDispatchId = env.Id ?? string.Empty;
+        if (session.Binding.Paused)
+        {
+            await session.SendFrameAsync(DenvNodeBusFrameTypes.SessionError, env.Id, new
+            {
+                dispatch_id = fallbackDispatchId,
+                thread_id = string.Empty,
+                office_session_id = string.Empty,
+                code = "office_node_paused",
+                message = "TinadecOffice node is currently paused."
+            }, ct).ConfigureAwait(false);
+            return;
+        }
+
+        var gateway = _workSessionGateway ?? _services?.GetService<IDenvWorkSessionGateway>();
+        if (gateway is null)
+        {
+            await session.SendFrameAsync(DenvNodeBusFrameTypes.SessionError, env.Id, new
+            {
+                dispatch_id = fallbackDispatchId,
+                thread_id = string.Empty,
+                office_session_id = string.Empty,
+                code = "work_session_gateway_unavailable",
+                message = "IDenvWorkSessionGateway is not registered on this Office node."
+            }, ct).ConfigureAwait(false);
+            return;
+        }
+
+        DenvWorkSessionDispatchRequestDto? req;
+        try
+        {
+            req = env.Payload?.Deserialize<DenvWorkSessionDispatchRequestDto>(WireJson);
+        }
+        catch (JsonException ex)
+        {
+            await session.SendFrameAsync(DenvNodeBusFrameTypes.SessionError, env.Id, new
+            {
+                dispatch_id = fallbackDispatchId,
+                thread_id = string.Empty,
+                office_session_id = string.Empty,
+                code = "invalid_dispatch_payload",
+                message = ex.Message
+            }, ct).ConfigureAwait(false);
+            return;
+        }
+
+        if (req is null)
+        {
+            await session.SendFrameAsync(DenvNodeBusFrameTypes.SessionError, env.Id, new
+            {
+                dispatch_id = fallbackDispatchId,
+                thread_id = string.Empty,
+                office_session_id = string.Empty,
+                code = "invalid_dispatch_payload",
+                message = "Missing session.dispatch payload."
+            }, ct).ConfigureAwait(false);
+            return;
+        }
+
+        var dispatchResult = await gateway.DispatchAsync(req, ct).ConfigureAwait(false);
+        if (!dispatchResult.Accepted)
+        {
+            await session.SendFrameAsync(DenvNodeBusFrameTypes.SessionError, env.Id, new
+            {
+                dispatch_id = dispatchResult.DispatchId,
+                thread_id = dispatchResult.ThreadId,
+                office_session_id = dispatchResult.OfficeSessionId,
+                code = dispatchResult.ErrorCode ?? "dispatch_rejected",
+                message = dispatchResult.ErrorMessage ?? "Work session dispatch was rejected."
+            }, ct).ConfigureAwait(false);
+            return;
+        }
+
+        try
+        {
+            await foreach (var evt in gateway.StreamEventsAsync(new DenvWorkSessionStreamRequestDto
+            {
+                DispatchId = dispatchResult.DispatchId,
+                ThreadId = dispatchResult.ThreadId,
+                OfficeSessionId = dispatchResult.OfficeSessionId,
+                AfterSeq = 0
+            }, ct).ConfigureAwait(false))
+            {
+                var frameType = string.IsNullOrWhiteSpace(evt.EventType)
+                    ? DenvNodeBusFrameTypes.SessionDelta
+                    : evt.EventType;
+                object payload = frameType switch
+                {
+                    DenvNodeBusFrameTypes.InteractionGateRequested when evt.GateRequest is not null => evt.GateRequest,
+                    DenvNodeBusFrameTypes.InteractionGateResult when evt.GateResult is not null => evt.GateResult,
+                    DenvNodeBusFrameTypes.SessionArtifact when evt.Artifact is not null => new
+                    {
+                        dispatch_id = evt.DispatchId,
+                        thread_id = evt.ThreadId,
+                        office_session_id = evt.OfficeSessionId,
+                        artifact_id = evt.Artifact.ArtifactId,
+                        kind = evt.Artifact.Kind,
+                        title = evt.Artifact.Title,
+                        uri_or_blob_id = evt.Artifact.UriOrBlobId,
+                        meta = evt.Artifact.Meta
+                    },
+                    _ => evt
+                };
+                await session.SendFrameAsync(frameType, null, payload, ct).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // Session shutting down.
+        }
+        catch (Exception ex)
+        {
+            await session.SendFrameAsync(DenvNodeBusFrameTypes.SessionError, env.Id, new
+            {
+                dispatch_id = dispatchResult.DispatchId,
+                thread_id = dispatchResult.ThreadId,
+                office_session_id = dispatchResult.OfficeSessionId,
+                code = "session_stream_error",
+                message = ex.Message
+            }, CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
+    private async Task HandleSessionSteerAsync(BindingSession session, DenvWireEnvelope env, CancellationToken ct)
+    {
+        var gateway = _workSessionGateway ?? _services?.GetService<IDenvWorkSessionGateway>();
+        var req = env.Payload?.Deserialize<DenvWorkSessionSteerRequestDto>(WireJson);
+        if (gateway is null || req is null)
+        {
+            await session.SendFrameAsync("session.steer_result", env.Id, new DenvWorkSessionSteerResultDto
+            {
+                Accepted = false,
+                ErrorCode = gateway is null ? "work_session_gateway_unavailable" : "invalid_request",
+                ErrorMessage = gateway is null ? "IDenvWorkSessionGateway is not registered." : "Missing session.steer payload."
+            }, ct).ConfigureAwait(false);
+            return;
+        }
+        var res = await gateway.SteerAsync(req, ct).ConfigureAwait(false);
+        await session.SendFrameAsync("session.steer_result", env.Id, res, ct).ConfigureAwait(false);
+    }
+
+    private async Task HandleSessionCancelAsync(BindingSession session, DenvWireEnvelope env, CancellationToken ct)
+    {
+        var gateway = _workSessionGateway ?? _services?.GetService<IDenvWorkSessionGateway>();
+        var req = env.Payload?.Deserialize<DenvWorkSessionCancelRequestDto>(WireJson);
+        if (gateway is null || req is null)
+        {
+            await session.SendFrameAsync("session.cancel_result", env.Id, new DenvWorkSessionCancelResultDto
+            {
+                Cancelled = false,
+                ErrorCode = gateway is null ? "work_session_gateway_unavailable" : "invalid_request",
+                ErrorMessage = gateway is null ? "IDenvWorkSessionGateway is not registered." : "Missing session.cancel payload."
+            }, ct).ConfigureAwait(false);
+            return;
+        }
+        var res = await gateway.CancelAsync(req, ct).ConfigureAwait(false);
+        await session.SendFrameAsync("session.cancel_result", env.Id, res, ct).ConfigureAwait(false);
+    }
+
+    private async Task HandleSessionArchiveAsync(BindingSession session, DenvWireEnvelope env, CancellationToken ct)
+    {
+        var gateway = _workSessionGateway ?? _services?.GetService<IDenvWorkSessionGateway>();
+        var req = env.Payload?.Deserialize<DenvWorkSessionArchiveRequestDto>(WireJson);
+        if (gateway is null || req is null)
+        {
+            await session.SendFrameAsync("session.archive_result", env.Id, new DenvWorkSessionArchiveResultDto
+            {
+                Updated = false,
+                ErrorCode = gateway is null ? "work_session_gateway_unavailable" : "invalid_request",
+                ErrorMessage = gateway is null ? "IDenvWorkSessionGateway is not registered." : "Missing session.archive payload."
+            }, ct).ConfigureAwait(false);
+            return;
+        }
+        var res = await gateway.ArchiveAsync(req, ct).ConfigureAwait(false);
+        await session.SendFrameAsync("session.archive_result", env.Id, res, ct).ConfigureAwait(false);
+    }
+
+    private async Task HandleInteractionGateDecidedAsync(BindingSession session, DenvWireEnvelope env, CancellationToken ct)
+    {
+        var gateway = _workSessionGateway ?? _services?.GetService<IDenvWorkSessionGateway>();
+        var decision = env.Payload?.Deserialize<DenvInteractionGateDecisionDto>(WireJson);
+        if (gateway is null || decision is null)
+        {
+            await session.SendFrameAsync(DenvNodeBusFrameTypes.InteractionGateResult, env.Id, new DenvInteractionGateResultDto
+            {
+                Accepted = false,
+                Code = gateway is null ? "work_session_gateway_unavailable" : "invalid_request",
+                Message = gateway is null ? "IDenvWorkSessionGateway is not registered." : "Missing interaction.gate_decided payload."
+            }, ct).ConfigureAwait(false);
+            return;
+        }
+        var res = await gateway.SubmitGateDecisionAsync(decision, ct).ConfigureAwait(false);
+        await session.SendFrameAsync(DenvNodeBusFrameTypes.InteractionGateResult, env.Id, res, ct).ConfigureAwait(false);
+    }
+
+    private async Task HandleToolRemoteInvokeAsync(BindingSession session, DenvWireEnvelope env, CancellationToken ct)
+    {
+        var req = env.Payload?.Deserialize<RemoteToolInvokeRequestDto>(WireJson);
+        var callId = req?.CallId ?? env.Id ?? string.Empty;
+        if (req is null || _inboundRemoteToolHandler is null)
+        {
+            await session.SendFrameAsync(DenvNodeBusFrameTypes.ToolRemoteResult, env.Id, new RemoteToolInvokeResultDto
+            {
+                CallId = callId,
+                Ok = false,
+                ErrorCode = _inboundRemoteToolHandler is null ? "remote_tool_executor_unavailable" : "invalid_request",
+                ErrorMessage = _inboundRemoteToolHandler is null ? "Remote tool executor is not registered on this node." : "Missing tool.remote_invoke payload."
+            }, ct).ConfigureAwait(false);
+            return;
+        }
+
+        var res = await _inboundRemoteToolHandler(req, ct).ConfigureAwait(false);
+        await session.SendFrameAsync(DenvNodeBusFrameTypes.ToolRemoteResult, env.Id, res, ct).ConfigureAwait(false);
+    }
+
+    private void HandleToolRemoteResult(DenvWireEnvelope env)
+    {
+        try
+        {
+            var res = env.Payload?.Deserialize<RemoteToolInvokeResultDto>(WireJson);
+            if (res is null) return;
+            var key = !string.IsNullOrWhiteSpace(res.CallId) ? res.CallId.Trim() : env.Id?.Trim();
+            if (!string.IsNullOrWhiteSpace(key) && _pendingRemoteToolCalls.TryRemove(key!, out var tcs))
+            {
+                tcs.TrySetResult(res);
+            }
+        }
+        catch
+        {
+            // Ignore malformed result frame.
+        }
+    }
+
+    private async Task HandleToolRemoteCancelAsync(BindingSession session, DenvWireEnvelope env, CancellationToken ct)
+    {
+        var req = env.Payload?.Deserialize<RemoteToolCancelRequestDto>(WireJson);
+        if (req is null || _inboundRemoteToolCancelHandler is null) return;
+        _ = await _inboundRemoteToolCancelHandler(req, ct).ConfigureAwait(false);
+    }
+
+    private async Task HandleP2pSignalAsync(BindingSession session, DenvWireEnvelope env, CancellationToken ct)
+    {
+        var signal = env.Payload?.Deserialize<DenvP2pSignalDto>(WireJson);
+        if (signal is null || _inboundP2pSignalHandler is null) return;
+        var reply = await _inboundP2pSignalHandler(env.Type, signal, ct).ConfigureAwait(false);
+        if (reply is not null && string.Equals(env.Type, DenvNodeBusFrameTypes.P2pOffer, StringComparison.OrdinalIgnoreCase))
+        {
+            await session.SendFrameAsync(DenvNodeBusFrameTypes.P2pAnswer, env.Id, reply, ct).ConfigureAwait(false);
         }
     }
 
@@ -1945,7 +2480,7 @@ public sealed class DenvBridgeConnectionManager : BackgroundService
         return null;
     }
 
-    internal bool ResolveEffectiveCompanionSync(string bindingId, Guid companionId, PeerAccessPolicyDto? policy)
+    public bool ResolveEffectiveCompanionSync(string bindingId, Guid companionId, PeerAccessPolicyDto? policy)
     {
         if (policy is not null)
         {

@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using TinadecCore.Abstractions.Ports;
 using TinadecCore.Persistence;
 
 namespace TinadecCore.Runtime.SpatialBoard;
@@ -21,6 +22,7 @@ public static class SpatialBoardServiceExtensions
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IStorageMigrationParticipant, SpatialBoardMigrationParticipant>());
         services.TryAddSingleton<SpatialPresenceHub>();
         services.TryAddSingleton<SpatialBoardCoordinator>();
+        services.TryAddSingleton<ISpatialCanvasToolGateway, SpatialCanvasToolGateway>();
         return services;
     }
 }

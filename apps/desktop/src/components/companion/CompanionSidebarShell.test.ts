@@ -176,12 +176,12 @@ describe('AppSidebar unified shell in Companion domain', () => {
     expect(wrapper.find('[data-testid="sidebar-denv-btn"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="sidebar-settings-btn"]').exists()).toBe(true)
 
-    // 3-mode Popover marks companionCenter active
+    // 3-view workspace switcher popover exposes Chat, Spatial Canvas, and Board (no isolated Companion Center primary tab)
     const viewButtons = wrapper.findAll('.sidebar-view-menu button')
     expect(viewButtons).toHaveLength(3)
-    expect(viewButtons[0]!.attributes('aria-pressed')).toBe('false')
-    expect(viewButtons[1]!.attributes('aria-pressed')).toBe('false')
-    expect(viewButtons[2]!.attributes('aria-pressed')).toBe('true')
+    expect(viewButtons[0]!.attributes('data-testid')).toBe('sidebar-view-chat')
+    expect(viewButtons[1]!.attributes('data-testid')).toBe('sidebar-view-canvas')
+    expect(viewButtons[2]!.attributes('data-testid')).toBe('sidebar-view-board')
 
     // Emits toggle-collapse, go-settings, and change-view cleanly
     await wrapper.get('[data-testid="sidebar-settings-btn"]').trigger('click')

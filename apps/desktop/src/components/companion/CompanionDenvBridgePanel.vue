@@ -12,6 +12,7 @@ import {
 } from '@lucide/vue'
 import { UiBadge, UiButton, UiSwitch } from '@/components/ui'
 import CompanionAvatar from './CompanionAvatar.vue'
+import DenvUnifiedNodeStatusCard from '@/components/peers/DenvUnifiedNodeStatusCard.vue'
 import { useNotifications } from '@/composables/useNotifications'
 import {
   useDenvBindings,
@@ -369,6 +370,8 @@ onMounted(() => {
             </article>
           </div>
         </section>
+
+        <DenvUnifiedNodeStatusCard />
       </div>
     </div>
   </section>

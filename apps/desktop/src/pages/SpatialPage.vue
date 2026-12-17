@@ -30,6 +30,7 @@ import {
   Eraser,
   FileCode2,
   Frame,
+  Globe,
   Hand,
   Highlighter,
   ImagePlus,
@@ -67,6 +68,8 @@ import {
   type SpatialSeed,
 } from '@tinadec/ui'
 import ComposerBar from '@/components/ComposerBar.vue'
+import ProjectWorkspaceViewBar from '@/components/workspace/ProjectWorkspaceViewBar.vue'
+import CompanionFastDrawer from '@/components/companion/CompanionFastDrawer.vue'
 import SessionPlanPanel from '@/components/plan/SessionPlanPanel.vue'
 import SpatialWorkCard from '@/components/spatial/SpatialWorkCard.vue'
 import SpatialSectionNode from '@/components/spatial/SpatialSectionNode.vue'
@@ -157,6 +160,7 @@ import { openDocument, openInEditor } from '@/lib/documentWorkspace'
 import { readFileText, type ReadFileDataDto } from '@/lib/workspaceSearch'
 import { useSpatialGit } from '@/composables/useSpatialGit'
 import { useSpatialBoardSync } from '@/composables/useSpatialBoardSync'
+import { useDenvBindings } from '@/composables/useDenvBindings'
 import { usePeerDevices } from '@/composables/usePeerDevices'
 import { selectPrimaryRunId, useLiveDigest, type LiveDigestTeammateThoughtDto } from '@/composables/useLiveDigest'
 import { usePanelStyles } from '@/composables/usePanelStyles'
@@ -265,6 +269,13 @@ const dragGuides = ref<SmartGuideLine[]>([])
 const topology = shallowRef<SessionTopologyDto | null>(null)
 const loading = ref(false)
 const sessionKey = computed(() => c.selectedSessionId.value ?? `draft:${c.selectedProjectId.value ?? 'free'}`)
+const resolvedBoardId = computed<string | null>(() => {
+  const fromQuery = typeof optionalRoute?.query?.boardId === 'string' ? optionalRoute.query.boardId.trim() : ''
+  if (fromQuery) return fromQuery
+  const fromProject = c.currentProject.value?.id
+  if (fromProject) return `prj:${fromProject}`
+  return null
+})
 const projectPath = computed(() =>
   c.currentSession.value
     ? c.projects.value.find((p) => p.id === c.currentSession.value?.project_id)?.path ?? ''
@@ -282,9 +293,10 @@ const {
   zoomOut,
 } = useVueFlow({ id: 'session-space' })
 
-// Multiplayer FigJam whiteboard sync
+// Multiplayer FigJam whiteboard sync (first-class boardId with backward-compatible sessionKey fallback)
 const board = useSpatialBoardSync({
   sessionKey,
+  boardId: resolvedBoardId,
   endpoint: () => activeEndpoint.value,
   displayName: () => t('space.figma.youLabel'),
   onFollowViewport: (vp) => {
@@ -292,6 +304,49 @@ const board = useSpatialBoardSync({
     void setViewport(vp)
   },
 })
+
+// Publish / Sync Spatial Board to bound Denv channel
+const { bindings: denvBindings, refreshBindings: refreshDenvBindings } = useDenvBindings()
+const denvPublishOpen = ref(false)
+const denvPublishBindingId = ref('')
+const denvPublishChannelId = ref('')
+const denvPublishing = ref(false)
+
+function openDenvPublishPopover(): void {
+  denvPublishOpen.value = !denvPublishOpen.value
+  if (denvPublishOpen.value) {
+    void refreshDenvBindings().then((list) => {
+      if (!denvPublishBindingId.value && list.length > 0) {
+        denvPublishBindingId.value = list[0]!.id
+      }
+    }).catch(() => {})
+    if (!denvPublishBindingId.value && denvBindings.value.length > 0) {
+      denvPublishBindingId.value = denvBindings.value[0]!.id
+    }
+  }
+}
+
+async function handlePublishToDenv(): Promise<void> {
+  if (!denvPublishBindingId.value || denvPublishing.value) return
+  denvPublishing.value = true
+  try {
+    const result = await board.publishToDenvChannel({
+      bindingId: denvPublishBindingId.value,
+      channelId: denvPublishChannelId.value.trim() || null,
+      title: c.currentProject.value?.name ?? c.currentSession.value?.title ?? null,
+    })
+    if (result.ok) {
+      notify.success(t('space.unified.publishSuccess'))
+      denvPublishOpen.value = false
+    } else {
+      notify.error(result.message || t('space.unified.publishFailed'))
+    }
+  } catch (error) {
+    notify.error(error instanceof Error ? error.message : t('space.unified.publishFailed'))
+  } finally {
+    denvPublishing.value = false
+  }
+}
 
 // Phase 2 Spatial <-> Project Board live bridge (SSE-backed task hydration, drawer, promotion & focus pulse)
 const resolvedSpatialProjectId = computed<string | null>(() => {
@@ -1347,9 +1402,13 @@ function commit(changes: SpatialChange[]) {
   }
 }
 
-function onNodeDragStart() {
+function onNodeDragStart(event?: NodeDragEvent) {
   gesturing.value = true
   dragGuides.value = []
+  const draggedIds = (event?.nodes ?? (event?.node ? [event.node] : [])).map((n) => n.id).filter(Boolean)
+  if (draggedIds.length > 0) {
+    board.sendPresence({ draggingObjectIds: draggedIds })
+  }
 }
 
 function onNodeDrag(event: NodeDragEvent) {
@@ -1410,6 +1469,7 @@ function dragStop(event: { nodes: GraphNode[] }) {
 
   dragGuides.value = []
   board.clearActiveGuides()
+  board.sendPresence({ draggingObjectIds: [] })
   gesturing.value = false
 }
 
@@ -1421,6 +1481,7 @@ function resizeStop(id: string, params: { x: number; y: number; width: number; h
   }
   dragGuides.value = []
   board.clearActiveGuides()
+  board.sendPresence({ draggingObjectIds: [] })
   gesturing.value = false
 }
 
@@ -2819,6 +2880,8 @@ function collaboratorInitial(name: string): string {
                   :selected="selected || selectedSet.has(id)"
                   @update:text="(text) => board.updateObjectProps(id, { text })"
                   @update:tone="(tone) => board.updateObjectProps(id, { tone })"
+                  @accept-proposal="(proposalId) => board.acceptProposal(proposalId)"
+                  @dismiss-proposal="(proposalId) => board.dismissProposal(proposalId)"
                   @open-board-task="onOpenCapsuleBoardTask"
                   @resize-start="gesturing = true"
                   @resize-end="(params) => resizeStop(id, params)"
@@ -3012,6 +3075,76 @@ function collaboratorInitial(name: string): string {
               </template>
             </UiSelect>
             <span v-else class="space-session-title">{{ c.currentSession.value?.title || t('space.title') }}</span>
+
+            <span
+              v-if="board.effectiveBoardId.value"
+              class="space-board-id-pill"
+              data-testid="space-board-id-badge"
+            >
+              {{ t('space.unified.boardBadge', { id: board.effectiveBoardId.value }) }}
+            </span>
+
+            <span
+              v-if="board.pendingProposals.value.length > 0"
+              class="space-proposal-count-pill"
+              data-testid="space-pending-proposals-badge"
+            >
+              <Sparkles :size="11" aria-hidden="true" />
+              {{ t('space.unified.pendingProposalsCount', { count: board.pendingProposals.value.length }) }}
+            </span>
+
+            <div class="space-denv-publish-wrap">
+              <button
+                type="button"
+                class="space-denv-publish-btn"
+                :title="t('space.unified.publishTitle')"
+                data-testid="space-publish-denv-btn"
+                @click="openDenvPublishPopover"
+              >
+                <Globe :size="12" aria-hidden="true" />
+                <span>{{ t('space.unified.publishToDenv') }}</span>
+              </button>
+              <div
+                v-if="denvPublishOpen"
+                class="space-denv-publish-popover"
+                role="dialog"
+                :aria-label="t('space.unified.publishTitle')"
+                data-testid="space-publish-denv-popover"
+              >
+                <p class="space-denv-publish-title">{{ t('space.unified.publishTitle') }}</p>
+                <template v-if="denvBindings.length > 0">
+                  <label class="space-denv-publish-field">
+                    <span>{{ t('space.unified.publishSelectBinding') }}</span>
+                    <select v-model="denvPublishBindingId" data-testid="space-publish-binding-select">
+                      <option v-for="b in denvBindings" :key="b.id" :value="b.id">
+                        {{ b.space_name }} ({{ b.status }})
+                      </option>
+                    </select>
+                  </label>
+                  <label class="space-denv-publish-field">
+                    <span>{{ t('space.unified.publishChannelId') }}</span>
+                    <input
+                      v-model="denvPublishChannelId"
+                      type="text"
+                      placeholder="ch_..."
+                      data-testid="space-publish-channel-input"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    class="space-denv-publish-submit"
+                    :disabled="denvPublishing || !denvPublishBindingId"
+                    data-testid="space-publish-denv-submit"
+                    @click="handlePublishToDenv"
+                  >
+                    {{ t('space.unified.publishNow') }}
+                  </button>
+                </template>
+                <p v-else class="space-denv-publish-empty" data-testid="space-publish-no-bindings">
+                  {{ t('space.unified.publishNoBindings') }}
+                </p>
+              </div>
+            </div>
 
             <span class="space-sync-pill" :data-sync="board.syncStatus.value" data-testid="space-sync-badge">
               <span class="space-sync-dot" aria-hidden="true" />
@@ -3801,6 +3934,14 @@ function collaboratorInitial(name: string): string {
         </div>
       </UieCanvas>
     </UieShell>
+    <div v-if="ready && c.viewMode.value === 'space'" class="space-workspace-axis-host">
+      <ProjectWorkspaceViewBar
+        active-view="canvas"
+        :board-id="board.effectiveBoardId.value"
+        compact
+      />
+    </div>
+    <CompanionFastDrawer :board-id="board.effectiveBoardId.value" />
   </div>
 </template>
 
@@ -5032,5 +5173,126 @@ function collaboratorInitial(name: string): string {
   .space-composer-dock {
     width: calc(100% - 96px);
   }
+}
+
+.space-workspace-axis-host {
+  position: fixed;
+  top: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 38;
+  pointer-events: none;
+  -webkit-app-region: no-drag;
+}
+
+.space-board-id-pill {
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border-muted, rgba(148, 163, 184, 0.25));
+  background: color-mix(in srgb, var(--surface-section, rgba(148, 163, 184, 0.14)) 80%, transparent);
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.space-proposal-count-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent-primary, #7c3aed) 14%, transparent);
+  color: var(--accent-primary, #7c3aed);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.space-denv-publish-wrap {
+  position: relative;
+}
+
+.space-denv-publish-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--accent-primary, #2563eb) 34%, var(--border-muted, transparent));
+  background: color-mix(in srgb, var(--accent-primary, #2563eb) 10%, transparent);
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.space-denv-publish-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  width: 260px;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border-card, rgba(148, 163, 184, 0.28));
+  background: var(--surface-raised, #ffffff);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.2);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 42;
+}
+
+.space-denv-publish-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.space-denv-publish-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.space-denv-publish-field select,
+.space-denv-publish-field input {
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border-card, rgba(148, 163, 184, 0.3));
+  background: var(--surface-base, transparent);
+  color: var(--text-primary);
+  font-size: 12px;
+}
+
+.space-denv-publish-submit {
+  height: 30px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--accent-primary, #2563eb);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.space-denv-publish-submit:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.space-denv-publish-empty {
+  margin: 0;
+  font-size: 11px;
+  color: var(--text-secondary);
+  line-height: 1.4;
 }
 </style>

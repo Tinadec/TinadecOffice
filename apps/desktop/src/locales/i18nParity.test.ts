@@ -137,6 +137,10 @@ const panelSources = import.meta.glob(
     './../components/companion/CompanionProfileStudio.vue',
     './../components/companion/CompanionDenvBridgePanel.vue',
     './../components/companion/CompanionRecruitmentCard.vue',
+    './../components/companion/CompanionFastDrawer.vue',
+    './../components/companion/CompanionControlWindowOverview.vue',
+    './../components/workspace/ProjectWorkspaceViewBar.vue',
+    './../components/peers/DenvUnifiedNodeStatusCard.vue',
     // Companion settings: the user-wide switchboard, the editor and its five panels.
     './../settings/sections/CompanionSection.vue',
     './../settings/sections/companion/*.vue',

@@ -109,6 +109,66 @@ const denvBridgeRoutes: BridgeRoute[] = [
     path: '/api/v1/companions/denv-bridge/companions/:companionId/sync/:bindingId',
     summary: 'Update per-space companion sync toggle (v1 PATCH alias)',
   },
+  // ---- Unified Node Bus Catalog & Local External Agent CLIs passthrough ----
+  {
+    method: 'GET',
+    path: '/api/companions/denv-bridge/node-catalog',
+    corePath: '/api/v1/denv-bridge/node-catalog',
+    summary: 'Read local Office unified node catalog (ring, probe, workspaces, modes, external agents)',
+  },
+  {
+    method: 'GET',
+    path: '/api/v1/companions/denv-bridge/node-catalog',
+    corePath: '/api/v1/denv-bridge/node-catalog',
+    summary: 'Read local Office unified node catalog (v1 companion alias)',
+  },
+  {
+    method: 'GET',
+    path: '/api/v1/denv-bridge/node-catalog',
+    corePath: '/api/v1/denv-bridge/node-catalog',
+    summary: 'Read local Office unified node catalog',
+  },
+  {
+    method: 'GET',
+    path: '/api/companions/denv-bridge/external-agents',
+    corePath: '/api/v1/external-agents',
+    summary: 'List detected local external agent CLIs (Claude Code / Codex / OpenCode / ACP)',
+  },
+  {
+    method: 'GET',
+    path: '/api/v1/companions/denv-bridge/external-agents',
+    corePath: '/api/v1/external-agents',
+    summary: 'List detected local external agent CLIs (v1 companion alias)',
+  },
+  {
+    method: 'GET',
+    path: '/api/v1/denv-bridge/external-agents',
+    corePath: '/api/v1/external-agents',
+    summary: 'List detected local external agent CLIs (denv-bridge alias)',
+  },
+  {
+    method: 'GET',
+    path: '/api/v1/external-agents',
+    corePath: '/api/v1/external-agents',
+    summary: 'List detected local external agent CLIs',
+  },
+  {
+    method: 'POST',
+    path: '/api/v1/external-agents/probe',
+    corePath: '/api/v1/external-agents/probe',
+    summary: 'Trigger on-demand probe for local external agent CLIs',
+  },
+  {
+    method: 'POST',
+    path: '/api/v1/denv-bridge/external-agents/probe',
+    corePath: '/api/v1/external-agents/probe',
+    summary: 'Trigger on-demand probe for local external agent CLIs (denv-bridge alias)',
+  },
+  {
+    method: 'POST',
+    path: '/api/v1/denv-bridge/spatial-boards/:boardId/publish',
+    summary: 'Publish or sync a spatial board document to a bound Denv channel',
+  },
 ];
 
 function applyOpenCorsHeaders(request: Request, response: Response): Response {

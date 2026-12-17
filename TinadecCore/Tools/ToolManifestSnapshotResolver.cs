@@ -253,6 +253,7 @@ public sealed class ToolManifestSnapshotResolver : IToolManifestSnapshotResolver
         : CoreVirtualToolPolicy.IsRecallHistory(toolId) ? CoreRecallHistoryTool.ManifestEntry()
         : CoreVirtualToolPolicy.IsLoadSkill(toolId) ? CoreSkillLoadTool.ManifestEntry()
         : CoreVirtualToolPolicy.IsTinadecConfig(toolId) ? CoreTinadecConfigTools.ManifestEntry(toolId)
+        : CoreVirtualToolPolicy.IsCanvasTool(toolId) ? CoreSpatialCanvasTools.ManifestEntry(toolId)
         : TinaChatVirtualTools.ManifestEntry(toolId)
         ?? TeamVirtualTools.ManifestEntry(toolId)
         ?? OrganizationVirtualTools.ManifestEntry(toolId)

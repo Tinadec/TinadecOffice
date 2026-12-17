@@ -335,6 +335,49 @@ public static class CoreVirtualToolPolicy
     public static bool IsGraphView(string? toolId) =>
         string.Equals(toolId, GraphViewToolId, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Governed AI Spatial Canvas virtual tools (03-office-ui-and-canvas-refactor §三).
+    /// Read tools inspect viewport/selection without approval; mutating tools default to the polite
+    /// proposal layer and never silently overwrite objects actively dragged/locked by a human collaborator.
+    /// </summary>
+    public const string CanvasReadViewportToolId = "canvas_read_viewport";
+    public const string CanvasReadSelectionToolId = "canvas_read_selection";
+    public const string CanvasCreateObjectsToolId = "canvas_create_objects";
+    public const string CanvasGroupSectionToolId = "canvas_group_section";
+    public const string CanvasLinkObjectsToolId = "canvas_link_objects";
+    public const string CanvasReplyCommentToolId = "canvas_reply_comment";
+    public const string CanvasPromoteToWorkToolId = "canvas_promote_to_work";
+
+    public static readonly IReadOnlyList<string> CanvasReadOnlyToolIds =
+    [
+        CanvasReadViewportToolId,
+        CanvasReadSelectionToolId,
+    ];
+
+    public static readonly IReadOnlyList<string> CanvasMutatingToolIds =
+    [
+        CanvasCreateObjectsToolId,
+        CanvasGroupSectionToolId,
+        CanvasLinkObjectsToolId,
+        CanvasReplyCommentToolId,
+        CanvasPromoteToWorkToolId,
+    ];
+
+    public static readonly IReadOnlyList<string> CanvasToolIds =
+    [
+        .. CanvasReadOnlyToolIds,
+        .. CanvasMutatingToolIds,
+    ];
+
+    public static bool IsCanvasTool(string? toolId) =>
+        toolId is not null && CanvasToolIds.Contains(toolId, StringComparer.OrdinalIgnoreCase);
+
+    public static bool IsCanvasReadOnlyTool(string? toolId) =>
+        toolId is not null && CanvasReadOnlyToolIds.Contains(toolId, StringComparer.OrdinalIgnoreCase);
+
+    public static bool IsCanvasMutatingTool(string? toolId) =>
+        toolId is not null && CanvasMutatingToolIds.Contains(toolId, StringComparer.OrdinalIgnoreCase);
+
     public static readonly IReadOnlyList<string> AllToolIds =
     [
         CreateWorkspaceToolId,
@@ -358,6 +401,7 @@ public static class CoreVirtualToolPolicy
         RunDossierToolId,
         LoadSkillToolId,
         .. TinadecConfigToolIds,
+        .. CanvasToolIds,
     ];
 
     public static readonly IReadOnlySet<string> CoreVirtualSet =

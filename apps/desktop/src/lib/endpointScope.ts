@@ -240,6 +240,7 @@ export function rewriteSpatialBoardWsPathForEndpoint(
 
 export function resolveEndpointSpatialBoardWsUrl(options: {
   sessionId: string
+  boardId?: string | null
   endpoint?: EndpointInput
   gatewayBase?: string
   query?: URLSearchParams | Record<string, string | undefined>
@@ -253,7 +254,10 @@ export function resolveEndpointSpatialBoardWsUrl(options: {
       if (value !== undefined) query.set(key, value)
     }
   }
-  const rawPath = `/api/v1/sessions/${encodeURIComponent(options.sessionId)}/spatial-board/ws${query.size ? `?${query}` : ''}`
+  const cleanBoardId = typeof options.boardId === 'string' ? options.boardId.trim() : ''
+  const rawPath = cleanBoardId
+    ? `/api/v1/spatial-boards/${encodeURIComponent(cleanBoardId)}/ws${query.size ? `?${query}` : ''}`
+    : `/api/v1/sessions/${encodeURIComponent(options.sessionId)}/spatial-board/ws${query.size ? `?${query}` : ''}`
   const wsPath = rewriteSpatialBoardWsPathForEndpoint(rawPath, options.endpoint, { gatewayBase: base })
   return toWebSocketUrl(base, wsPath)
 }

@@ -33,6 +33,7 @@ import WebLoginPage from '@/components/web/WebLoginPage.vue'
 import ServerDirectoryPickerModal from '@/components/web/ServerDirectoryPickerModal.vue'
 import { installPaletteKeybinding } from '@/composables/useCommandPalette'
 import { selectCompanion } from '@/lib/companionStore'
+import { openCompanionDrawer } from '@/composables/useCompanionDrawer'
 import { homeController } from '@/controllers/HomeController'
 import { requestConversation } from '@/lib/pageRequests'
 
@@ -286,10 +287,10 @@ onMounted(() => {
         if (payload.companionId) {
           selectCompanion(payload.companionId)
         }
-        void router.push({
-          path: '/companion-center',
-          ...(payload.companionId ? { query: { companionId: payload.companionId } } : {}),
-        })
+        openCompanionDrawer(payload.companionId ?? null)
+        if (router.currentRoute.value.path !== '/') {
+          void router.push('/')
+        }
         return
       }
       if (payload?.target === 'session' && payload.sessionId) {

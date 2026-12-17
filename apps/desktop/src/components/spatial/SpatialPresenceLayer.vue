@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Bot, Eye, MessageSquare, X } from '@lucide/vue'
+import { Bot, Eye, Lock, MessageSquare, X } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import type { LiveDigestTeammateThoughtDto } from '@/composables/useLiveDigest'
 import type { TeammateSteerAnchorRect } from '@/components/teammate/TeammateSteerPopover.vue'
@@ -22,6 +22,7 @@ export interface SpatialCollaboratorLike {
   cursorX?: number | null
   cursorY?: number | null
   selection?: string[]
+  draggingObjectIds?: string[]
   viewport?: SpatialViewport | null
   activeTool?: string | null
   followingClientId?: string | null
@@ -207,6 +208,27 @@ const selectionFrames = computed<SelectionFrameView[]>(() => {
   return out
 })
 
+const dragLockFrames = computed<SelectionFrameView[]>(() => {
+  const out: SelectionFrameView[] = []
+  const zoom = props.viewport.zoom || 1
+  for (const collaborator of remoteCollaborators.value) {
+    if (collaborator.role === 'ai') continue
+    for (const objectId of collaborator.draggingObjectIds ?? []) {
+      const rect = props.objectRects[objectId]
+      if (!rect) continue
+      out.push({
+        key: `lock:${collaborator.clientId}:${objectId}`,
+        collaborator,
+        left: rect.x * zoom + props.viewport.x,
+        top: rect.y * zoom + props.viewport.y,
+        width: rect.width * zoom,
+        height: rect.height * zoom,
+      })
+    }
+  }
+  return out
+})
+
 function extractAnchorRect(event?: Event): TeammateSteerAnchorRect | null {
   const el = (event?.currentTarget as HTMLElement | null) ?? null
   const rect = el?.getBoundingClientRect?.()
@@ -263,6 +285,29 @@ function onCursorPillClick(item: CursorView, event: Event) {
         :style="{ backgroundColor: frame.collaborator.color }"
       >
         {{ frame.collaborator.displayName }}
+      </span>
+    </div>
+
+    <div
+      v-for="lock in dragLockFrames"
+      :key="lock.key"
+      class="spatial-human-lock-frame"
+      :style="{
+        transform: `translate3d(${lock.left.toFixed(1)}px, ${lock.top.toFixed(1)}px, 0)`,
+        width: `${Math.max(12, lock.width).toFixed(1)}px`,
+        height: `${Math.max(12, lock.height).toFixed(1)}px`,
+        borderColor: lock.collaborator.color,
+      }"
+      :data-human-lock="lock.key"
+      data-testid="spatial-human-lock-frame"
+    >
+      <span
+        class="spatial-human-lock-badge"
+        :style="{ backgroundColor: lock.collaborator.color }"
+        data-testid="spatial-human-lock-badge"
+      >
+        <Lock :size="10" aria-hidden="true" />
+        {{ tr('space.unified.humanLockBadge', 'Locked by {name}', { name: lock.collaborator.displayName }) }}
       </span>
     </div>
 
@@ -392,6 +437,34 @@ function onCursorPillClick(item: CursorView, event: Event) {
   line-height: 15px;
   white-space: nowrap;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.16);
+}
+
+.spatial-human-lock-frame {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: 12px;
+  border: 2px dashed;
+  pointer-events: none;
+  z-index: 2;
+  transition: transform 60ms linear, width 60ms linear, height 60ms linear;
+}
+
+.spatial-human-lock-badge {
+  position: absolute;
+  bottom: -20px;
+  right: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 15px;
+  white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
 }
 
 .spatial-remote-cursor {

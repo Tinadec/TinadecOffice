@@ -124,6 +124,11 @@ public sealed class SpatialPropertyOpDto
 /// </summary>
 public sealed class SpatialBoardOpsRequestDto
 {
+    /// <summary>First-class spatial board document id (project/channel/personal board). Null falls back to legacy session route.</summary>
+    [JsonPropertyName("board_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? BoardId { get; init; }
+
     [JsonPropertyName("client_id")]
     public string ClientId { get; init; } = string.Empty;
 
@@ -157,6 +162,10 @@ public sealed class SpatialBoardRejectedOpDto
 /// </summary>
 public sealed class SpatialBoardOpsResponseDto
 {
+    [JsonPropertyName("board_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? BoardId { get; init; }
+
     [JsonPropertyName("seq")]
     public long Seq { get; init; }
 
@@ -199,8 +208,22 @@ public sealed class SpatialBoardCommentPinDto
     [JsonPropertyName("pin_id")]
     public string PinId { get; init; } = string.Empty;
 
+    /// <summary>First-class spatial board document id (preferred over legacy <see cref="SessionId"/>).</summary>
+    [JsonPropertyName("board_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? BoardId { get; init; }
+
+    /// <summary>Legacy session binding retained for backward compatibility during board_id refactor.</summary>
     [JsonPropertyName("session_id")]
     public Guid SessionId { get; init; }
+
+    [JsonIgnore]
+    public string EffectiveBoardId =>
+        !string.IsNullOrWhiteSpace(BoardId)
+            ? BoardId
+            : SessionId != Guid.Empty
+                ? SessionId.ToString("D")
+                : string.Empty;
 
     [JsonPropertyName("object_id")]
     [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
@@ -362,17 +385,112 @@ public sealed class SpatialCollaboratorDto
     [JsonPropertyName("following_client_id")]
     public string? FollowingClientId { get; init; }
 
+    /// <summary>Optional ids of objects currently dragged/locked by this collaborator (honored by AI proposal guards).</summary>
+    [JsonPropertyName("dragging_object_ids")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? DraggingObjectIds { get; init; }
+
+    [JsonPropertyName("updated_at_unix_ms")]
+    public long UpdatedAtUnixMs { get; init; }
+}
+
+/// <summary>Canonical owner scopes for a first-class spatial board document.</summary>
+public static class SpatialBoardOwnerKinds
+{
+    public const string Project = "project";
+    public const string Channel = "channel";
+    public const string Personal = "personal";
+    public const string Session = "session";
+}
+
+/// <summary>
+/// First-class spatial board document descriptor keyed by <see cref="BoardId"/>, decoupled from a single
+/// chat session so one canvas may host multiple <c>WorkCard</c> objects and sync between Office and Denv.
+/// </summary>
+public sealed class SpatialBoardDocumentDto
+{
+    [JsonPropertyName("board_id")]
+    public string BoardId { get; init; } = string.Empty;
+
+    [JsonPropertyName("title")]
+    public string Title { get; init; } = string.Empty;
+
+    /// <summary>Wire value from <see cref="SpatialBoardOwnerKinds"/> (<c>project</c> | <c>channel</c> | <c>personal</c> | <c>session</c>).</summary>
+    [JsonPropertyName("owner_kind")]
+    public string OwnerKind { get; init; } = SpatialBoardOwnerKinds.Project;
+
+    [JsonPropertyName("project_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ProjectId { get; init; }
+
+    [JsonPropertyName("space_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SpaceId { get; init; }
+
+    [JsonPropertyName("channel_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ChannelId { get; init; }
+
+    [JsonPropertyName("legacy_session_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? LegacySessionId { get; init; }
+
+    [JsonPropertyName("remote_board_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RemoteBoardId { get; init; }
+
+    [JsonPropertyName("seq")]
+    public long Seq { get; init; }
+
+    [JsonPropertyName("created_at_unix_ms")]
+    public long CreatedAtUnixMs { get; init; }
+
     [JsonPropertyName("updated_at_unix_ms")]
     public long UpdatedAtUnixMs { get; init; }
 }
 
 /// <summary>
-/// Full authoritative board state + active collaborators for a session.
+/// Full authoritative board state + active collaborators for a spatial board (keyed by <see cref="BoardId"/>,
+/// with <see cref="SessionId"/> retained for backward compatibility during refactor).
 /// </summary>
 public sealed class SpatialBoardSnapshotDto
 {
+    /// <summary>First-class spatial board document id.</summary>
+    [JsonPropertyName("board_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? BoardId { get; init; }
+
+    /// <summary>Legacy session binding retained for backward compatibility during board_id refactor.</summary>
     [JsonPropertyName("session_id")]
     public Guid SessionId { get; init; }
+
+    [JsonPropertyName("owner_kind")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OwnerKind { get; init; }
+
+    [JsonPropertyName("project_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ProjectId { get; init; }
+
+    [JsonPropertyName("space_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SpaceId { get; init; }
+
+    [JsonPropertyName("channel_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ChannelId { get; init; }
+
+    [JsonPropertyName("title")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Title { get; init; }
+
+    [JsonIgnore]
+    public string EffectiveBoardId =>
+        !string.IsNullOrWhiteSpace(BoardId)
+            ? BoardId
+            : SessionId != Guid.Empty
+                ? SessionId.ToString("D")
+                : string.Empty;
 
     [JsonPropertyName("seq")]
     public long Seq { get; init; }

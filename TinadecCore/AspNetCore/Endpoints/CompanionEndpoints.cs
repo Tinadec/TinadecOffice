@@ -3,6 +3,8 @@ using System.Text.Json.Serialization;
 using TinadecCore.Abstractions.Ports;
 using TinadecCore.Companion;
 using TinadecCore.Companion.DenvBridge;
+using TinadecCore.Contracts.Dtos;
+using TinadecCore.Runtime.DenvBridge;
 
 namespace TinadecCore.AspNetCore.Endpoints;
 
@@ -115,6 +117,14 @@ public static class CompanionEndpoints
             Run(async () => Ok(new { companion_id = companionId, binding_id = bindingId, sync_enabled = await mgr.SetCompanionSyncAsync(tenant.Current.TenantId, companionId, bindingId, req.SyncEnabled, ct).ConfigureAwait(false) })));
         app.MapPatch("/api/companions/denv-bridge/companions/{companionId:guid}/sync/{bindingId}", (Guid companionId, string bindingId, DenvBridgeCompanionSyncUpdateRequest req, DenvBridgeConnectionManager mgr, ITenantContextAccessor tenant, CancellationToken ct) =>
             Run(async () => Ok(new { companion_id = companionId, binding_id = bindingId, sync_enabled = await mgr.SetCompanionSyncAsync(tenant.Current.TenantId, companionId, bindingId, req.SyncEnabled, ct).ConfigureAwait(false) })));
+
+        // Unified Node Bus catalog & local External Agent CLI discovery endpoints
+        app.MapGet("/api/v1/denv-bridge/node-catalog", GetUnifiedNodeCatalog);
+        app.MapGet("/api/companions/denv-bridge/node-catalog", GetUnifiedNodeCatalog);
+        app.MapGet("/api/v1/external-agents", ListExternalAgents);
+        app.MapGet("/api/v1/denv-bridge/external-agents", ListExternalAgents);
+        app.MapPost("/api/v1/external-agents/probe", ProbeExternalAgents);
+        app.MapPost("/api/v1/denv-bridge/external-agents/probe", ProbeExternalAgents);
 
         return app;
     }
@@ -797,5 +807,130 @@ public static class CompanionEndpoints
             return deleted
                 ? Results.NoContent()
                 : Results.Json(new { code = "companion_avatar_not_found", message = "Companion avatar not found." }, statusCode: 404);
+        });
+
+    // ── Unified Node Bus catalog & local External Agent CLI discovery ──
+
+    static Task<IResult> GetUnifiedNodeCatalog(
+        HttpContext httpContext,
+        string? binding_id = null,
+        string? space_id = null,
+        bool? refresh = null,
+        bool? include_unavailable = null,
+        CancellationToken cancellationToken = default) =>
+        Run(async () =>
+        {
+            var provider = httpContext.RequestServices.GetService<IDenvNodeCatalogProvider>();
+            if (provider is null)
+            {
+                return Ok(new DenvNodeManifestSnapshotDto
+                {
+                    NodeId = $"office:{Environment.MachineName}",
+                    Ring = DenvNodeRings.Office,
+                    UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+                });
+            }
+
+            var snapshot = await provider.GetManifestSnapshotAsync(
+                new DenvNodeCatalogQuery
+                {
+                    BindingId = binding_id,
+                    SpaceId = space_id,
+                    ForceRefreshProbe = refresh == true,
+                    IncludeUnavailableExternalAgents = include_unavailable ?? true
+                },
+                cancellationToken).ConfigureAwait(false);
+            return Ok(snapshot);
+        });
+
+    static Task<IResult> ListExternalAgents(
+        HttpContext httpContext,
+        string? workspace_root = null,
+        CancellationToken cancellationToken = default) =>
+        Run(async () =>
+        {
+            var registry = httpContext.RequestServices.GetService<IExternalAgentAdapterRegistry>();
+            if (registry is null)
+                return Ok(new { items = Array.Empty<ExternalAgentProbeResultDto>(), external_agents = Array.Empty<ExternalAgentProbeResultDto>() });
+
+            var probes = await registry.ProbeAllAsync(
+                new ExternalAgentProbeRequestDto
+                {
+                    WorkspaceRoot = workspace_root,
+                    ForceRefresh = false
+                },
+                cancellationToken).ConfigureAwait(false);
+            return Ok(new { items = probes, external_agents = probes });
+        });
+
+    static Task<IResult> ProbeExternalAgents(
+        HttpContext httpContext,
+        CancellationToken cancellationToken = default) =>
+        Run(async () =>
+        {
+            var registry = httpContext.RequestServices.GetService<IExternalAgentAdapterRegistry>();
+            if (registry is null)
+                return Ok(new { items = Array.Empty<ExternalAgentProbeResultDto>(), external_agents = Array.Empty<ExternalAgentProbeResultDto>() });
+
+            var forceRefresh = true;
+            string? workspaceRoot = null;
+            IReadOnlyList<string>? adapterIds = null;
+
+            if (httpContext.Request.ContentLength is > 0 || httpContext.Request.HasJsonContentType())
+            {
+                try
+                {
+                    using var doc = await JsonDocument.ParseAsync(httpContext.Request.Body, cancellationToken: cancellationToken).ConfigureAwait(false);
+                    if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                    {
+                        var root = doc.RootElement;
+                        if ((root.TryGetProperty("refresh", out var rEl) || root.TryGetProperty("force_refresh", out rEl) || root.TryGetProperty("forceRefresh", out rEl))
+                            && rEl.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                        {
+                            forceRefresh = rEl.GetBoolean();
+                        }
+                        if ((root.TryGetProperty("workspace_root", out var wEl) || root.TryGetProperty("workspaceRoot", out wEl))
+                            && wEl.ValueKind == JsonValueKind.String)
+                        {
+                            workspaceRoot = wEl.GetString();
+                        }
+                        if ((root.TryGetProperty("adapter_ids", out var aEl) || root.TryGetProperty("adapterIds", out aEl))
+                            && aEl.ValueKind == JsonValueKind.Array)
+                        {
+                            adapterIds = aEl.EnumerateArray()
+                                .Where(x => x.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(x.GetString()))
+                                .Select(x => x.GetString()!.Trim())
+                                .ToList();
+                        }
+                    }
+                }
+                catch (JsonException)
+                {
+                    // Treat empty/malformed optional probe body as default refresh=true.
+                }
+            }
+
+            var probes = await registry.ProbeAllAsync(
+                new ExternalAgentProbeRequestDto
+                {
+                    WorkspaceRoot = workspaceRoot,
+                    ForceRefresh = forceRefresh,
+                    AdapterIds = adapterIds
+                },
+                cancellationToken).ConfigureAwait(false);
+
+            if (httpContext.RequestServices.GetService<IDenvNodeCatalogProvider>() is DenvNodeCatalogProvider concreteCatalog)
+            {
+                try
+                {
+                    await concreteCatalog.NotifyCatalogChangedAsync("external_agents_probed", cancellationToken: cancellationToken).ConfigureAwait(false);
+                }
+                catch
+                {
+                    // Best-effort catalog watcher notification.
+                }
+            }
+
+            return Ok(new { items = probes, external_agents = probes });
         });
 }

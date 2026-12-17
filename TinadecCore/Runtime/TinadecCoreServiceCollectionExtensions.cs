@@ -18,6 +18,7 @@ using TinadecCore.AgentGraph;
 using TinadecCore.Companion;
 using TinadecCore.Exploration;
 using TinadecCore.Peers;
+using TinadecCore.Runtime.DenvBridge;
 using TinadecCore.Runtime.ProjectBoard;
 using TinadecCore.Runtime.SpatialBoard;
 using TinadecCore.TinaChat;
@@ -96,6 +97,7 @@ public static class TinadecCoreServiceCollectionExtensions
         services.AddSingleton<ISessionTopology, SessionTopologyService>();
         services.AddTinadecSpatialBoard();
         services.AddTinadecProjectBoard();
+        services.AddTinadecUnifiedNodeBus();
         services.AddSingleton<UiPreferencesService>();
         services.AddSingleton<IUiPreferencesService>(sp => sp.GetRequiredService<UiPreferencesService>());
         // The tinadec_* workbench tools: Tools only knows the port, Runtime owns the

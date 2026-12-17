@@ -174,8 +174,23 @@ export interface SpatialStickyProps {
   tone: SpatialStickyTone
   authorName?: string
   authorKind?: 'human' | 'ai'
+  proposal?: boolean
+  proposal_layer?: boolean
+  proposal_status?: 'pending' | 'accepted' | 'dismissed'
+  proposal_reason?: string
   board_task_id?: string | null
   board_task_key?: string | null
+}
+
+export function isPendingAiProposalProps(raw: Record<string, unknown> | Partial<SpatialStickyProps> | null | undefined): boolean {
+  if (!raw || typeof raw !== 'object') return false
+  const rec = raw as Record<string, unknown>
+  if (rec.proposal_status === 'accepted' || rec.proposal_status === 'dismissed') return false
+  return Boolean(
+    rec.proposal === true
+    || rec.proposal_layer === true
+    || rec.proposal_status === 'pending',
+  )
 }
 
 export interface SpatialTextProps {
@@ -277,6 +292,7 @@ export type SpatialSyncStatus = 'live' | 'syncing' | 'local'
 export interface SpatialPresenceUpdate {
   cursor?: { x: number; y: number } | null
   selection?: string[]
+  draggingObjectIds?: string[]
   viewport?: SpatialViewport | null
   activeTool?: SpatialToolMode | string
   followingClientId?: string | null

@@ -14,6 +14,7 @@ const CAPSULE = Object.freeze({ width: 76, height: 76 });
 const CAPSULE_WIDTH = CAPSULE.width;
 const CAPSULE_HEIGHT = CAPSULE.height;
 const PANEL = Object.freeze({ width: 348, height: 540 });
+const CONTROL_WINDOW = Object.freeze({ width: 1080, height: 740, minWidth: 820, minHeight: 560 });
 const EDGE_MARGIN = 8;
 
 // Legacy style/reveal constants retained for `appConfig.cjs` / `appConfig.test.cjs` compatibility.
@@ -120,6 +121,20 @@ function collapsedBounds(workArea, side, centerY, width = CAPSULE.width, visible
 
 function panelBounds(workArea, side, centerY) {
   return boundsFor({ side, workArea, centerY: centerY ?? workArea.height / 2, ...panelSize(workArea) });
+}
+
+/** Centered, clamped bounds for the independent Pop-out Companion Control Window. */
+function controlWindowBounds(workArea) {
+  const width = Math.min(CONTROL_WINDOW.width, Math.max(CONTROL_WINDOW.minWidth, workArea.width - EDGE_MARGIN * 4));
+  const height = Math.min(CONTROL_WINDOW.height, Math.max(CONTROL_WINDOW.minHeight, workArea.height - EDGE_MARGIN * 4));
+  const clampedW = Math.min(width, Math.max(0, workArea.width - EDGE_MARGIN * 2));
+  const clampedH = Math.min(height, Math.max(0, workArea.height - EDGE_MARGIN * 2));
+  return {
+    x: Math.round(workArea.x + (workArea.width - clampedW) / 2),
+    y: Math.round(workArea.y + (workArea.height - clampedH) / 2),
+    width: Math.round(clampedW),
+    height: Math.round(clampedH),
+  };
 }
 
 /** Turn a dragged window's screen-space top into an anchor for the current display. */
@@ -239,6 +254,7 @@ module.exports = {
   CAPSULE_REVEALS,
   CAPSULE_STYLES,
   CAPSULE_WIDTH,
+  CONTROL_WINDOW,
   DEFAULT_CAPSULE_REVEAL,
   DEFAULT_CAPSULE_STYLE,
   EDGE_MARGIN,
@@ -252,6 +268,7 @@ module.exports = {
   centerFromWindowTop,
   clampCenter,
   collapsedBounds,
+  controlWindowBounds,
   dragBounds,
   normalizeCapsuleReveal,
   normalizeCapsuleStyle,

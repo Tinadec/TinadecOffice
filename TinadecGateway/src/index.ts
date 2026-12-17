@@ -50,7 +50,8 @@ import { registerToolsSettingsRoutes, toolsSettingsSchemas } from './toolsSettin
 import { registerStorageRoutes, storageSchemas } from './storageRoutes.js';
 import { contextMemorySchemas, registerContextMemoryRoutes } from './contextMemoryRoutes.js';
 import { liveExplainerSchemas, registerLiveExplainerRoutes } from './liveExplainerRoutes.js';
-import { projectBoardSchemas, registerProjectBoardRoutes } from './projectBoardRoutes.js';
+import { registerProjectBoardRoutes, projectBoardSchemas } from './projectBoardRoutes.js';
+import { registerSpatialBoardRoutes } from './spatialBoardRoutes.js';
 import { registerTeammateControlRoutes, teammateControlSchemas } from './teammateControlRoutes.js';
 import { registerPreferencesRoutes } from './preferencesRoutes.js';
 import { PeerTlsServer } from './peers/peerTlsServer.js';
@@ -105,10 +106,11 @@ function serializeWsFrame(raw: unknown): string {
 
 function createSpatialBoardWsBridge(options: {
   downstream: { send(data: string): unknown; close(code?: number, reason?: string): unknown };
-  sessionId: string;
+  sessionId?: string;
+  boardId?: string;
   request: Request;
 }): SpatialBoardWsBridge {
-  const { downstream, sessionId, request } = options;
+  const { downstream, sessionId, boardId, request } = options;
   const reqUrl = new URL(request.url);
   const fwdHeaders = forwardHeaders(request);
 
@@ -117,10 +119,14 @@ function createSpatialBoardWsBridge(options: {
     fwdHeaders['x-tinadec-storage-id'] = queryStorageId;
   }
 
+  const wsPath = boardId
+    ? `/api/v1/spatial-boards/${encodeURIComponent(boardId)}/ws`
+    : `/api/v1/sessions/${encodeURIComponent(sessionId ?? '')}/spatial-board/ws`;
+
   const targetUrl = buildTargetWsUrl(
     {
       target: 'core',
-      path: `/api/v1/sessions/${encodeURIComponent(sessionId)}/spatial-board/ws`,
+      path: wsPath,
     },
     reqUrl.searchParams,
   );
@@ -2967,6 +2973,61 @@ const app = new Elysia()
       }
     },
   })
+  .ws('/api/v1/spatial-boards/:boardId/ws', {
+    detail: { hide: true } as never,
+    async beforeHandle({ request, set, server }) {
+      if (!requestPrincipals.has(request)) {
+        const admission = await evaluateWebAdmission({
+          request,
+          server: server as ServerLike | null,
+          runtime: webAuthRuntime,
+          mode: config.mode,
+          authConfig: config.auth,
+          trustProxy: config.trustProxyMode,
+        });
+        if (!admission.admitted) {
+          setStatus(set, admission.status);
+          set.headers['content-type'] = 'application/problem+json';
+          return toProblemDetails(
+            admission.status,
+            admission.code,
+            admission.message,
+            new URL(request.url).pathname,
+          );
+        }
+        requestPrincipals.set(request, admission.principal);
+      }
+    },
+    open(ws) {
+      const wsCtx = ws as unknown as {
+        data: { request: Request; params?: { boardId?: string } };
+        send(data: string): unknown;
+        close(code?: number, reason?: string): unknown;
+      };
+      const boardId = wsCtx.data?.params?.boardId ?? '';
+      const key = resolveWsConnectionKey(ws);
+      const bridge = createSpatialBoardWsBridge({
+        downstream: {
+          send: (data) => wsCtx.send(data),
+          close: (code, reason) => wsCtx.close(code, reason),
+        },
+        boardId,
+        request: wsCtx.data.request,
+      });
+      activeSpatialBoardWs.set(key, bridge);
+    },
+    message(ws, message) {
+      activeSpatialBoardWs.get(resolveWsConnectionKey(ws))?.onClientMessage(message);
+    },
+    close(ws) {
+      const key = resolveWsConnectionKey(ws);
+      const bridge = activeSpatialBoardWs.get(key);
+      if (bridge) {
+        bridge.close();
+        activeSpatialBoardWs.delete(key);
+      }
+    },
+  })
   /**
    * Session attachments. This block used to be a single
    * `GET /api/v1/files/:sessionId/*` that forwarded to a Core path which has never
@@ -3156,6 +3217,7 @@ registerStorageRoutes(app, forwardHeaders);
 registerContextMemoryRoutes(app, forwardHeaders);
 registerLiveExplainerRoutes(app, forwardHeaders);
 registerProjectBoardRoutes(app, forwardHeaders);
+registerSpatialBoardRoutes(app, forwardHeaders);
 registerTeammateControlRoutes(app, forwardHeaders);
 registerPreferencesRoutes(app, forwardHeaders);
 registerPeerRoutes(app, {

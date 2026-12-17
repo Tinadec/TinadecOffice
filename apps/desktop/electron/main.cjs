@@ -633,6 +633,18 @@ ipcMain.handle('tinadec:companion-open-main', async (event, payload) => {
   }
   return false;
 });
+ipcMain.handle('tinadec:companion-control-window-open', async (event, payload) => {
+  if (!isTrustedHostDocumentSender(event) && !companionWindow.isCompanionWindowSender(event.sender)) {
+    throw new Error('Companion control window IPC requires a trusted TinadecOffice window.');
+  }
+  return companionWindow.openCompanionControlWindow(payload || {});
+});
+ipcMain.handle('tinadec:companion-control-window-close', (event) => {
+  if (!isTrustedHostDocumentSender(event) && !companionWindow.isCompanionWindowSender(event.sender)) {
+    throw new Error('Companion control window IPC requires a trusted TinadecOffice window.');
+  }
+  return companionWindow.closeCompanionControlWindow();
+});
 
 // The companion window's companion-domain traffic. It cannot act as a trusted host, so this is the
 // only route to the Gateway: a fixed managed origin, the main-process credential, and a whitelist

@@ -79,10 +79,12 @@ contextBridge.exposeInMainWorld('tinadec', {
   /** Lets the main process draw the tray menu in the interface language this window is showing. */
   setInterfaceLocale: (locale) => ipcRenderer.send('tinadec:interface-locale', locale),
 
-  // --- Companion mode (docked capsule / panel) ---
+  // --- Companion mode (docked capsule / panel) & Pop-out Control Window ---
   saveCompanionMode: (enabled) => ipcRenderer.invoke('tinadec:companion-mode-save', enabled),
   saveCompanionCapsuleStyle: (style) => ipcRenderer.invoke('tinadec:companion-capsule-style-save', style),
   saveCompanionCapsuleReveal: (reveal) => ipcRenderer.invoke('tinadec:companion-capsule-reveal-save', reveal),
+  openCompanionControlWindow: (payload) => ipcRenderer.invoke('tinadec:companion-control-window-open', payload ?? {}),
+  closeCompanionControlWindow: () => ipcRenderer.invoke('tinadec:companion-control-window-close'),
   // The companion page is the only caller that succeeds here; the main process checks the sender.
   companion: {
     api: (method, path, body) => ipcRenderer.invoke('tinadec:companion-api', { method, path, body }),
@@ -95,6 +97,7 @@ contextBridge.exposeInMainWorld('tinadec', {
     dragMove: (screenX, screenY) => ipcRenderer.invoke('tinadec:companion-drag-move', screenX, screenY),
     dragEnd: (screenX, screenY) => ipcRenderer.invoke('tinadec:companion-drag-end', screenX, screenY),
     openMainSurface: (payload) => ipcRenderer.invoke('tinadec:companion-open-main', payload),
+    openOverview: (payload) => ipcRenderer.invoke('tinadec:companion-control-window-open', payload ?? {}),
     onStateChanged: (callback) => {
       const handler = (_event, state) => callback(state);
       ipcRenderer.on('tinadec:companion-state-changed', handler);

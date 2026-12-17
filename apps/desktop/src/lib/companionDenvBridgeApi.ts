@@ -76,6 +76,24 @@ export interface CompanionDenvSyncToggleResponse {
   sync_enabled: boolean
 }
 
+export interface DetectedExternalAgentDto {
+  agent_id: string
+  display_name: string
+  adapter_kind: string
+  version: string
+  available: boolean
+  capabilities: string[]
+}
+
+export interface OfficeUnifiedNodeCatalogDto {
+  ring: string
+  provider_proxy_enabled: boolean
+  workspaces_count: number
+  modes_count: number
+  companions_count: number
+  external_agents: DetectedExternalAgentDto[]
+}
+
 const gatewayUrl = window.tinadec?.gatewayUrl?.() ?? 'http://127.0.0.1:48730'
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -204,6 +222,23 @@ export function parsePairingInput(raw: string): { server_url?: string; code?: st
   return null
 }
 
+function normalizeExternalAgent(raw: unknown): DetectedExternalAgentDto | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  const agentId = asString(r.agent_id ?? r.agentId ?? r.id)
+  if (!agentId) return null
+  return {
+    agent_id: agentId,
+    display_name: asString(r.display_name ?? r.displayName ?? r.label, agentId),
+    adapter_kind: asString(r.adapter_kind ?? r.adapterKind, 'cli_stdio'),
+    version: asString(r.version, ''),
+    available: typeof r.available === 'boolean' ? r.available : Boolean(r.detected),
+    capabilities: Array.isArray(r.capabilities)
+      ? r.capabilities.filter((item): item is string => typeof item === 'string')
+      : [],
+  }
+}
+
 export const companionDenvBridgeApi = {
   discover: () =>
     request<OfficeDenvBridgeDiscoverDto>('/api/companions/denv-bridge/discover'),
@@ -297,4 +332,77 @@ export const companionDenvBridgeApi = {
         body: JSON.stringify({ sync_enabled: syncEnabled }),
       },
     ),
+
+  getUnifiedNodeCatalog: async (): Promise<OfficeUnifiedNodeCatalogDto | null> => {
+    try {
+      const raw = await request<Record<string, unknown>>('/api/v1/denv-bridge/node-catalog')
+      const extRaw = Array.isArray(raw?.external_agents) ? raw.external_agents : []
+      const wsRaw = Array.isArray(raw?.workspaces) ? raw.workspaces : []
+      const modesRaw = Array.isArray(raw?.modes) ? raw.modes : []
+      const compRaw = Array.isArray(raw?.companions) ? raw.companions : []
+      const proxyObj = raw?.provider_proxy && typeof raw.provider_proxy === 'object'
+        ? (raw.provider_proxy as Record<string, unknown>)
+        : null
+      return {
+        ring: asString(raw?.ring, 'office'),
+        provider_proxy_enabled: Boolean(raw?.provider_proxy_enabled ?? proxyObj?.enabled),
+        workspaces_count: asNumber(raw?.workspaces_count, wsRaw.length),
+        modes_count: asNumber(raw?.modes_count, modesRaw.length),
+        companions_count: asNumber(raw?.companions_count, compRaw.length),
+        external_agents: extRaw
+          .map(normalizeExternalAgent)
+          .filter((item): item is DetectedExternalAgentDto => item !== null),
+      }
+    } catch {
+      return null
+    }
+  },
+
+  listExternalAgents: async (): Promise<DetectedExternalAgentDto[]> => {
+    try {
+      const raw = await request<unknown>('/api/v1/external-agents')
+      const list = Array.isArray(raw)
+        ? raw
+        : Array.isArray((raw as { items?: unknown[]; external_agents?: unknown[] } | null)?.items)
+          ? (raw as { items: unknown[] }).items
+          : Array.isArray((raw as { external_agents?: unknown[] } | null)?.external_agents)
+            ? (raw as { external_agents: unknown[] }).external_agents
+            : []
+      return list
+        .map(normalizeExternalAgent)
+        .filter((item): item is DetectedExternalAgentDto => item !== null)
+    } catch {
+      // Fallback to existing external CLI discovery endpoint when Core external-agents route is not yet mounted.
+      try {
+        const discovered = await request<{ ecosystems?: unknown[] }>('/api/v1/tools/external-cli/discover')
+        const ecosystems = Array.isArray(discovered?.ecosystems) ? discovered.ecosystems : []
+        return ecosystems
+          .map(normalizeExternalAgent)
+          .filter((item): item is DetectedExternalAgentDto => item !== null)
+      } catch {
+        return []
+      }
+    }
+  },
+
+  probeExternalAgents: async (): Promise<DetectedExternalAgentDto[]> => {
+    try {
+      const raw = await request<unknown>('/api/v1/external-agents/probe', {
+        method: 'POST',
+        body: JSON.stringify({ refresh: true }),
+      })
+      const list = Array.isArray(raw)
+        ? raw
+        : Array.isArray((raw as { items?: unknown[]; external_agents?: unknown[] } | null)?.items)
+          ? (raw as { items: unknown[] }).items
+          : Array.isArray((raw as { external_agents?: unknown[] } | null)?.external_agents)
+            ? (raw as { external_agents: unknown[] }).external_agents
+            : []
+      return list
+        .map(normalizeExternalAgent)
+        .filter((item): item is DetectedExternalAgentDto => item !== null)
+    } catch {
+      return companionDenvBridgeApi.listExternalAgents()
+    }
+  },
 }

@@ -11,6 +11,9 @@ import { usePageTransition } from '@/composables/usePageTransition'
 import { useNotifications } from '@/composables/useNotifications'
 import { useHostAccess } from '@/lib/hostAccess'
 import { selectionKey } from '@/lib/storageScope'
+import ProjectWorkspaceViewBar, { type WorkspaceAxisView } from '@/components/workspace/ProjectWorkspaceViewBar.vue'
+import CompanionFastDrawer from '@/components/companion/CompanionFastDrawer.vue'
+import { openCompanionDrawer } from '@/composables/useCompanionDrawer'
 import {
   activeDockFocus,
   ensureHomeDockCardOpen,
@@ -50,6 +53,23 @@ const targetUiePageId = computed<'home' | 'board' | 'projectHub'>(() => {
   if (currentHomeSurface.value === 'project-hub') return 'projectHub'
   return 'home'
 })
+
+const workspaceAxisView = computed<WorkspaceAxisView>(() =>
+  currentHomeSurface.value === 'chat' ? 'chat' : 'board',
+)
+
+watch(
+  () => router?.currentRoute?.value?.query,
+  (query) => {
+    if (!query) return
+    const companionFlag = typeof query.companion === 'string' ? query.companion : ''
+    if (companionFlag === 'drawer' || companionFlag === 'open' || companionFlag === '1') {
+      const companionId = typeof query.companionId === 'string' ? query.companionId : null
+      openCompanionDrawer(companionId)
+    }
+  },
+  { immediate: true },
+)
 
 watch(
   targetUiePageId,
@@ -323,6 +343,10 @@ watch(
     :data-dock-focused-worker="focusedWorkerAttr"
   >
     <UieShell v-if="contentReady && homeController.viewMode.value === 'flat'" />
+    <div v-if="contentReady && homeController.viewMode.value === 'flat'" class="home-workspace-axis-host">
+      <ProjectWorkspaceViewBar :active-view="workspaceAxisView" />
+    </div>
+    <CompanionFastDrawer />
   </div>
 </template>
 
@@ -332,6 +356,16 @@ watch(
   width: 100%;
   height: 100%;
   overflow: hidden;
+}
+
+.home-workspace-axis-host {
+  position: fixed;
+  top: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 38;
+  pointer-events: none;
+  -webkit-app-region: no-drag;
 }
 
 .home-page-container :deep(.uie-card-host.is-dock-focus-highlight),

@@ -22,6 +22,7 @@ public sealed class PeersModuleRegistrar : IModuleRegistrar
         builder.Services.AddSingleton<IPeerPolicyService>(sp => sp.GetRequiredService<PeerPolicyService>());
         builder.Services.AddSingleton<PeerIdentityService>();
         builder.Services.AddSingleton<IPeerIdentityService>(sp => sp.GetRequiredService<PeerIdentityService>());
+        builder.Services.AddSingleton<PeerP2pDataPlaneHelper>();
         builder.Services.AddSingleton<PeerPairingService>();
         builder.Services.AddSingleton<IPeerPairingService>(sp => sp.GetRequiredService<PeerPairingService>());
         builder.Services.AddSingleton<PeerShadowService>();

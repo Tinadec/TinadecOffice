@@ -20,7 +20,8 @@ public sealed record SpatialPresencePatch(
     SpatialViewportDto? Viewport = null,
     string? ActiveTool = null,
     string? FollowingClientId = null,
-    bool HasFollowingClientId = false);
+    bool HasFollowingClientId = false,
+    string[]? DraggingObjectIds = null);
 
 /// <summary>
 /// Thread-safe WebSocket connection wrapper that serializes outbound frames per socket.
@@ -32,6 +33,7 @@ public sealed class SpatialPeerConnection : IDisposable
     private int _disposed;
 
     public SpatialPeerConnection(
+        string boardId,
         Guid sessionId,
         string connectionId,
         WebSocket socket,
@@ -40,6 +42,7 @@ public sealed class SpatialPeerConnection : IDisposable
         string color,
         long nowUnixMs)
     {
+        BoardId = boardId;
         SessionId = sessionId;
         ConnectionId = connectionId;
         Socket = socket;
@@ -49,6 +52,7 @@ public sealed class SpatialPeerConnection : IDisposable
         UpdatedAtUnixMs = nowUnixMs;
     }
 
+    public string BoardId { get; }
     public Guid SessionId { get; }
     public string ConnectionId { get; }
     public WebSocket Socket { get; }
@@ -59,6 +63,7 @@ public sealed class SpatialPeerConnection : IDisposable
     public double? CursorX { get; private set; }
     public double? CursorY { get; private set; }
     public string[] Selection { get; private set; } = [];
+    public string[] DraggingObjectIds { get; private set; } = [];
     public SpatialViewportDto? Viewport { get; private set; }
     public string? ActiveTool { get; private set; } = "select";
     public string? FollowingClientId { get; private set; }
@@ -92,6 +97,9 @@ public sealed class SpatialPeerConnection : IDisposable
 
             if (patch.Selection is not null)
                 Selection = patch.Selection.Where(id => !string.IsNullOrWhiteSpace(id)).Take(256).ToArray();
+
+            if (patch.DraggingObjectIds is not null)
+                DraggingObjectIds = patch.DraggingObjectIds.Where(id => !string.IsNullOrWhiteSpace(id)).Select(id => id.Trim()).Distinct(StringComparer.Ordinal).Take(64).ToArray();
 
             if (patch.Viewport is { } vp && double.IsFinite(vp.X) && double.IsFinite(vp.Y) && double.IsFinite(vp.Zoom))
                 Viewport = vp;
@@ -128,6 +136,7 @@ public sealed class SpatialPeerConnection : IDisposable
         Viewport = Viewport,
         ActiveTool = ActiveTool,
         FollowingClientId = FollowingClientId,
+        DraggingObjectIds = DraggingObjectIds.Length > 0 ? DraggingObjectIds : null,
         UpdatedAtUnixMs = UpdatedAtUnixMs
     };
 
@@ -170,8 +179,9 @@ public sealed class SpatialPeerConnection : IDisposable
 }
 
 /// <summary>
-/// Transient in-memory presence hub for connected human WebSocket peers and synthesized active AI teammates.
-/// Never queries SQLite on high-frequency cursor ticks: AI topology projections are memoized per session with a 2s TTL.
+/// Transient in-memory presence hub keyed by first-class <c>board_id</c> (with backward-compatible
+/// <see cref="Guid"/> session overloads) tracking connected human WebSocket peers, active human drag
+/// locks (for AI polite proposal guards), and synthesized active AI teammates.
 /// </summary>
 public sealed class SpatialPresenceHub
 {
@@ -195,14 +205,17 @@ public sealed class SpatialPresenceHub
 
     private const long AiCacheTtlMs = 2_000;
     private const long StaleHumanPeerMs = 120_000;
+    private const long DefaultDragLockTtlMs = 30_000;
 
     private readonly ISessionTopology? _topology;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<SpatialPresenceHub>? _logger;
-    private readonly ConcurrentDictionary<Guid, ConcurrentDictionary<string, SpatialPeerConnection>> _peersBySession = new();
-    private readonly ConcurrentDictionary<Guid, CachedAiTeam> _aiCacheBySession = new();
+    private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, SpatialPeerConnection>> _peersByBoard = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, CachedAiTeam> _aiCacheByBoard = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, HumanDragLock>> _explicitDragLocksByBoard = new(StringComparer.Ordinal);
 
     private sealed record CachedAiTeam(long RefreshedAtUnixMs, IReadOnlyList<SpatialCollaboratorDto> Collaborators);
+    private sealed record HumanDragLock(string ClientId, long ExpiresAtUnixMs);
 
     public SpatialPresenceHub(
         ISessionTopology? topology = null,
@@ -214,13 +227,55 @@ public sealed class SpatialPresenceHub
         _logger = logger;
     }
 
+    public static string NormalizeBoardId(Guid sessionId) => sessionId.ToString("D");
+
+    public static string NormalizeBoardId(string boardId) =>
+        string.IsNullOrWhiteSpace(boardId) ? throw new ArgumentException("board_id is required.", nameof(boardId)) : boardId.Trim();
+
+    // ── Legacy Guid sessionId overloads (100% backward compatible) ──
+
     public SpatialPeerConnection RegisterPeer(
         Guid sessionId,
         WebSocket socket,
         string? clientId = null,
         string? displayName = null,
-        string? color = null)
+        string? color = null) =>
+        RegisterPeer(NormalizeBoardId(sessionId), socket, clientId, displayName, color, sessionId);
+
+    public Task UnregisterPeerAsync(Guid sessionId, string connectionId, CancellationToken cancellationToken = default) =>
+        UnregisterPeerAsync(NormalizeBoardId(sessionId), connectionId, cancellationToken);
+
+    public Task<SpatialCollaboratorDto?> UpdatePresenceAsync(
+        Guid sessionId,
+        string connectionId,
+        SpatialPresencePatch patch,
+        CancellationToken cancellationToken = default) =>
+        UpdatePresenceAsync(NormalizeBoardId(sessionId), connectionId, patch, cancellationToken);
+
+    public Task<List<SpatialCollaboratorDto>> GetCollaboratorsAsync(Guid sessionId, CancellationToken cancellationToken = default) =>
+        GetCollaboratorsAsync(NormalizeBoardId(sessionId), cancellationToken);
+
+    public bool HasOpenPeers(Guid sessionId) => HasOpenPeers(NormalizeBoardId(sessionId));
+
+    public Task BroadcastAsync(
+        Guid sessionId,
+        object frame,
+        string? excludeConnectionId = null,
+        CancellationToken cancellationToken = default) =>
+        BroadcastAsync(NormalizeBoardId(sessionId), frame, excludeConnectionId, cancellationToken);
+
+    // ── First-class string boardId APIs ──
+
+    public SpatialPeerConnection RegisterPeer(
+        string boardId,
+        WebSocket socket,
+        string? clientId = null,
+        string? displayName = null,
+        string? color = null,
+        Guid? legacySessionId = null)
     {
+        var normalized = NormalizeBoardId(boardId);
+        var resolvedSessionId = legacySessionId ?? (Guid.TryParse(normalized, out var parsed) ? parsed : Guid.Empty);
         var nowMs = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
         var connectionId = Guid.NewGuid().ToString("N");
         var resolvedClientId = !string.IsNullOrWhiteSpace(clientId) ? clientId.Trim() : $"peer-{connectionId[..8]}";
@@ -228,7 +283,8 @@ public sealed class SpatialPresenceHub
         var resolvedColor = !string.IsNullOrWhiteSpace(color) ? color.Trim() : PickColor(resolvedClientId);
 
         var peer = new SpatialPeerConnection(
-            sessionId,
+            normalized,
+            resolvedSessionId,
             connectionId,
             socket,
             resolvedClientId,
@@ -236,32 +292,35 @@ public sealed class SpatialPresenceHub
             resolvedColor,
             nowMs);
 
-        var sessionPeers = _peersBySession.GetOrAdd(sessionId, static _ => new ConcurrentDictionary<string, SpatialPeerConnection>(StringComparer.Ordinal));
-        sessionPeers[connectionId] = peer;
+        var boardPeers = _peersByBoard.GetOrAdd(normalized, static _ => new ConcurrentDictionary<string, SpatialPeerConnection>(StringComparer.Ordinal));
+        boardPeers[connectionId] = peer;
         return peer;
     }
 
-    public async Task UnregisterPeerAsync(Guid sessionId, string connectionId, CancellationToken cancellationToken = default)
+    public async Task UnregisterPeerAsync(string boardId, string connectionId, CancellationToken cancellationToken = default)
     {
+        var normalized = NormalizeBoardId(boardId);
         string? removedClientId = null;
-        if (_peersBySession.TryGetValue(sessionId, out var sessionPeers)
-            && sessionPeers.TryRemove(connectionId, out var removed))
+        if (_peersByBoard.TryGetValue(normalized, out var boardPeers)
+            && boardPeers.TryRemove(connectionId, out var removed))
         {
             removedClientId = removed.ClientId;
             removed.Dispose();
-            if (sessionPeers.IsEmpty)
+            if (boardPeers.IsEmpty)
             {
-                _peersBySession.TryRemove(new KeyValuePair<Guid, ConcurrentDictionary<string, SpatialPeerConnection>>(sessionId, sessionPeers));
+                _peersByBoard.TryRemove(new KeyValuePair<string, ConcurrentDictionary<string, SpatialPeerConnection>>(normalized, boardPeers));
             }
         }
 
-        if (removedClientId is not null && HasOpenPeers(sessionId))
+        if (removedClientId is not null && HasOpenPeers(normalized))
         {
-            var collaborators = await GetCollaboratorsAsync(sessionId, cancellationToken).ConfigureAwait(false);
-            await BroadcastAsync(sessionId, new
+            var collaborators = await GetCollaboratorsAsync(normalized, cancellationToken).ConfigureAwait(false);
+            var parsedSid = Guid.TryParse(normalized, out var sid) ? sid : (Guid?)null;
+            await BroadcastAsync(normalized, new
             {
                 type = "presence_update",
-                session_id = sessionId,
+                board_id = normalized,
+                session_id = parsedSid,
                 removed_client_id = removedClientId,
                 collaborators
             }, excludeConnectionId: connectionId, cancellationToken).ConfigureAwait(false);
@@ -269,13 +328,14 @@ public sealed class SpatialPresenceHub
     }
 
     public async Task<SpatialCollaboratorDto?> UpdatePresenceAsync(
-        Guid sessionId,
+        string boardId,
         string connectionId,
         SpatialPresencePatch patch,
         CancellationToken cancellationToken = default)
     {
-        if (!_peersBySession.TryGetValue(sessionId, out var sessionPeers)
-            || !sessionPeers.TryGetValue(connectionId, out var peer))
+        var normalized = NormalizeBoardId(boardId);
+        if (!_peersByBoard.TryGetValue(normalized, out var boardPeers)
+            || !boardPeers.TryGetValue(connectionId, out var peer))
         {
             return null;
         }
@@ -286,11 +346,13 @@ public sealed class SpatialPresenceHub
             : patch;
         var updated = peer.ApplyPatch(effectivePatch, nowMs);
 
-        var collaborators = await GetCollaboratorsAsync(sessionId, cancellationToken).ConfigureAwait(false);
-        await BroadcastAsync(sessionId, new
+        var collaborators = await GetCollaboratorsAsync(normalized, cancellationToken).ConfigureAwait(false);
+        var parsedSid = Guid.TryParse(normalized, out var sid) ? sid : (Guid?)null;
+        await BroadcastAsync(normalized, new
         {
             type = "presence_update",
-            session_id = sessionId,
+            board_id = normalized,
+            session_id = parsedSid,
             collaborator = updated,
             collaborators
         }, excludeConnectionId: connectionId, cancellationToken).ConfigureAwait(false);
@@ -298,19 +360,91 @@ public sealed class SpatialPresenceHub
         return updated;
     }
 
-    public async Task<List<SpatialCollaboratorDto>> GetCollaboratorsAsync(Guid sessionId, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Records or clears explicit TTL-bounded human drag locks (used by HTTP/REST clients, remote sync,
+    /// and deterministic tests alongside live WebSocket <see cref="SpatialPeerConnection.DraggingObjectIds"/>).
+    /// </summary>
+    public void SetHumanDragLocks(string boardId, string clientId, IReadOnlyList<string> objectIds, TimeSpan? ttl = null)
     {
+        var normalized = NormalizeBoardId(boardId);
+        var locks = _explicitDragLocksByBoard.GetOrAdd(normalized, static _ => new ConcurrentDictionary<string, HumanDragLock>(StringComparer.Ordinal));
+        var normalizedClient = string.IsNullOrWhiteSpace(clientId) ? "human" : clientId.Trim();
+
+        // Clear previous locks held by this client on this board.
+        foreach (var kv in locks.ToArray())
+        {
+            if (string.Equals(kv.Value.ClientId, normalizedClient, StringComparison.Ordinal))
+                locks.TryRemove(kv.Key, out _);
+        }
+
+        var expiresAt = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds()
+            + (long)(ttl ?? TimeSpan.FromMilliseconds(DefaultDragLockTtlMs)).TotalMilliseconds;
+
+        foreach (var rawId in objectIds ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(rawId)) continue;
+            locks[rawId.Trim()] = new HumanDragLock(normalizedClient, expiresAt);
+        }
+    }
+
+    /// <summary>
+    /// Returns a map of <c>objectId -&gt; humanClientId</c> for every object currently actively dragged
+    /// or locked by a human collaborator on <paramref name="boardId"/>.
+    /// </summary>
+    public Dictionary<string, string> GetHumanLockedObjectIds(string boardId)
+    {
+        var normalized = NormalizeBoardId(boardId);
+        var nowMs = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
+        var locked = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        if (_peersByBoard.TryGetValue(normalized, out var boardPeers))
+        {
+            foreach (var peer in boardPeers.Values)
+            {
+                if (!peer.IsOpen) continue;
+                var dto = peer.ToDto();
+                if (!string.Equals(dto.Role, "human", StringComparison.OrdinalIgnoreCase)) continue;
+                if (dto.DraggingObjectIds is { Length: > 0 } dragging)
+                {
+                    foreach (var objId in dragging)
+                    {
+                        if (!string.IsNullOrWhiteSpace(objId))
+                            locked[objId] = dto.ClientId;
+                    }
+                }
+            }
+        }
+
+        if (_explicitDragLocksByBoard.TryGetValue(normalized, out var explicitLocks))
+        {
+            foreach (var kv in explicitLocks.ToArray())
+            {
+                if (kv.Value.ExpiresAtUnixMs < nowMs)
+                {
+                    explicitLocks.TryRemove(kv.Key, out _);
+                    continue;
+                }
+                locked.TryAdd(kv.Key, kv.Value.ClientId);
+            }
+        }
+
+        return locked;
+    }
+
+    public async Task<List<SpatialCollaboratorDto>> GetCollaboratorsAsync(string boardId, CancellationToken cancellationToken = default)
+    {
+        var normalized = NormalizeBoardId(boardId);
         var nowMs = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
         var humansByClient = new Dictionary<string, SpatialCollaboratorDto>(StringComparer.Ordinal);
 
-        if (_peersBySession.TryGetValue(sessionId, out var sessionPeers))
+        if (_peersByBoard.TryGetValue(normalized, out var boardPeers))
         {
-            foreach (var kvp in sessionPeers)
+            foreach (var kvp in boardPeers)
             {
                 var peer = kvp.Value;
                 if (!peer.IsOpen)
                 {
-                    if (sessionPeers.TryRemove(kvp.Key, out var dead)) dead.Dispose();
+                    if (boardPeers.TryRemove(kvp.Key, out var dead)) dead.Dispose();
                     continue;
                 }
 
@@ -328,13 +462,13 @@ public sealed class SpatialPresenceHub
         var result = new List<SpatialCollaboratorDto>(humansByClient.Count + 8);
         result.AddRange(humansByClient.Values.OrderBy(c => c.ClientId, StringComparer.Ordinal));
 
-        var aiPeers = await GetCachedAiCollaboratorsAsync(sessionId, nowMs, cancellationToken).ConfigureAwait(false);
+        var aiPeers = await GetCachedAiCollaboratorsAsync(normalized, nowMs, cancellationToken).ConfigureAwait(false);
         result.AddRange(aiPeers);
         return result;
     }
 
-    public bool HasOpenPeers(Guid sessionId) =>
-        _peersBySession.TryGetValue(sessionId, out var peers) && peers.Values.Any(p => p.IsOpen);
+    public bool HasOpenPeers(string boardId) =>
+        _peersByBoard.TryGetValue(NormalizeBoardId(boardId), out var peers) && peers.Values.Any(p => p.IsOpen);
 
     public async Task SendToPeerAsync(SpatialPeerConnection peer, object frame, CancellationToken cancellationToken = default)
     {
@@ -343,28 +477,29 @@ public sealed class SpatialPresenceHub
     }
 
     public async Task BroadcastAsync(
-        Guid sessionId,
+        string boardId,
         object frame,
         string? excludeConnectionId = null,
         CancellationToken cancellationToken = default)
     {
-        if (!_peersBySession.TryGetValue(sessionId, out var sessionPeers) || sessionPeers.IsEmpty)
+        var normalized = NormalizeBoardId(boardId);
+        if (!_peersByBoard.TryGetValue(normalized, out var boardPeers) || boardPeers.IsEmpty)
             return;
 
         var bytes = SerializeFrame(frame);
-        var tasks = new List<Task>(sessionPeers.Count);
-        foreach (var (connId, peer) in sessionPeers)
+        var tasks = new List<Task>(boardPeers.Count);
+        foreach (var (connId, peer) in boardPeers)
         {
             if (excludeConnectionId is not null && string.Equals(connId, excludeConnectionId, StringComparison.Ordinal))
                 continue;
 
             if (!peer.IsOpen)
             {
-                if (sessionPeers.TryRemove(connId, out var closed)) closed.Dispose();
+                if (boardPeers.TryRemove(connId, out var closed)) closed.Dispose();
                 continue;
             }
 
-            tasks.Add(SendAndPruneIfClosedAsync(sessionPeers, connId, peer, bytes, cancellationToken));
+            tasks.Add(SendAndPruneIfClosedAsync(boardPeers, connId, peer, bytes, cancellationToken));
         }
 
         if (tasks.Count > 0)
@@ -372,27 +507,27 @@ public sealed class SpatialPresenceHub
     }
 
     private static async Task SendAndPruneIfClosedAsync(
-        ConcurrentDictionary<string, SpatialPeerConnection> sessionPeers,
+        ConcurrentDictionary<string, SpatialPeerConnection> boardPeers,
         string connId,
         SpatialPeerConnection peer,
         ReadOnlyMemory<byte> payload,
         CancellationToken ct)
     {
         var ok = await peer.TrySendUtf8Async(payload, ct).ConfigureAwait(false);
-        if (!ok && !peer.IsOpen && sessionPeers.TryRemove(connId, out var removed))
+        if (!ok && !peer.IsOpen && boardPeers.TryRemove(connId, out var removed))
         {
             removed.Dispose();
         }
     }
 
     private async Task<IReadOnlyList<SpatialCollaboratorDto>> GetCachedAiCollaboratorsAsync(
-        Guid sessionId,
+        string boardId,
         long nowMs,
         CancellationToken cancellationToken)
     {
-        if (_topology is null) return [];
+        if (_topology is null || !Guid.TryParse(boardId, out var sessionId)) return [];
 
-        if (_aiCacheBySession.TryGetValue(sessionId, out var cached)
+        if (_aiCacheByBoard.TryGetValue(boardId, out var cached)
             && nowMs - cached.RefreshedAtUnixMs < AiCacheTtlMs)
         {
             return cached.Collaborators;
@@ -413,17 +548,17 @@ public sealed class SpatialPresenceHub
 
             if (topology is null)
             {
-                _aiCacheBySession[sessionId] = new CachedAiTeam(nowMs, []);
+                _aiCacheByBoard[boardId] = new CachedAiTeam(nowMs, []);
                 return [];
             }
 
             var aiList = SynthesizeAiCollaborators(topology, nowMs);
-            _aiCacheBySession[sessionId] = new CachedAiTeam(nowMs, aiList);
+            _aiCacheByBoard[boardId] = new CachedAiTeam(nowMs, aiList);
             return aiList;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger?.LogDebug(ex, "Could not synthesize AI spatial collaborators for session {SessionId}.", sessionId);
+            _logger?.LogDebug(ex, "Could not synthesize AI spatial collaborators for board {BoardId}.", boardId);
             return cached?.Collaborators ?? [];
         }
     }

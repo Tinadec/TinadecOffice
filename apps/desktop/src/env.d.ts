@@ -219,7 +219,7 @@ declare global {
   interface CompanionState {
     open: boolean;
     /** The window's shape. `expanded` is derived from this and kept for older callers. */
-    mode: 'capsule' | 'panel' | 'immersive';
+    mode: 'capsule' | 'panel' | 'immersive' | 'overview';
     expanded: boolean;
     side: 'left' | 'right';
     /** How the collapsed capsule draws itself; it is also what decides the capsule's width. */
@@ -251,6 +251,8 @@ declare global {
     dragEnd: (screenX: number, screenY: number) => Promise<unknown>;
     /** Focus/restore the main window and navigate to Companion Center or a work session. */
     openMainSurface: (payload: { target: 'companion-center' | 'session'; companionId?: string; sessionId?: string }) => Promise<unknown>;
+    /** Open or focus the upgraded multi-companion Pop-out Control Window (`#/companion?mode=overview`). */
+    openOverview?: (payload?: { companionId?: string; tab?: string }) => Promise<unknown>;
     onStateChanged: (callback: (state: CompanionState) => void) => () => void;
   }
 
@@ -333,6 +335,10 @@ declare global {
       saveCompanionCapsuleReveal: (reveal: number) => Promise<{ companion_capsule_reveal: number }>;
       /** The companion window's own geometry gestures; other windows are rejected by the main process. */
       companion: CompanionApi;
+      /** Open or focus the independent Pop-out Companion Control Window from the main workspace. */
+      openCompanionControlWindow?: (payload?: { companionId?: string; tab?: string }) => Promise<unknown>;
+      /** Close the independent Pop-out Companion Control Window if open. */
+      closeCompanionControlWindow?: () => Promise<boolean>;
       /** Dedicated safe external Denv target launcher (structured tinadec-denv:// client or validated HTTP(S) web URL). */
       openDenvTarget?: (payload: DenvExternalTargetRequest) => Promise<DenvExternalTargetResult>;
       /** Listen for main-window surface navigation requests originating from satellite windows (e.g. companion). */

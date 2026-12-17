@@ -13,6 +13,7 @@ using TinadecCore.Memory;
 using TinadecCore.Peers;
 using TinadecCore.Persistence;
 using TinadecCore.Runtime;
+using TinadecCore.Runtime.DenvBridge;
 using TinadecCore.Tenancy;
 using TinadecCore.Tools;
 
@@ -47,6 +48,7 @@ public static class PeerDeviceEndpoints
         if (app.ServiceProvider.GetService<DenvBridgeConnectionManager>() is { } denvBridgeMgr)
         {
             denvBridgeMgr.SetWorkspaceDelegationExecutor(new CoreDenvWorkspaceDelegationExecutor(app.ServiceProvider));
+            denvBridgeMgr.AttachUnifiedNodeBusHandlers(app.ServiceProvider);
             denvBridgeMgr.SetUserPeerScopeFactory(async ct =>
             {
                 if (app.ServiceProvider.GetService<IStorageScopeRegistry>() is { } registry)
@@ -80,6 +82,8 @@ public static class PeerDeviceEndpoints
 
         mgmt.MapPost("/pairing-code", async (HttpRequest req, HttpContext ctx, CancellationToken ct) =>
         {
+            ctx.Response.Headers[PeerControlPlaneDeprecation.DeprecationHeaderName] = "true";
+            ctx.Response.Headers[PeerControlPlaneDeprecation.NoticeHeaderName] = PeerControlPlaneDeprecation.LegacyControlPlaneNotice;
             PeerGeneratePairingCodeRequestDto? input = null;
             if (req.ContentLength is > 0 || req.Headers.ContainsKey("Transfer-Encoding"))
             {
@@ -202,6 +206,8 @@ public static class PeerDeviceEndpoints
                 }
             }
 
+            ctx.Response.Headers[PeerControlPlaneDeprecation.DeprecationHeaderName] = "true";
+            ctx.Response.Headers[PeerControlPlaneDeprecation.NoticeHeaderName] = PeerControlPlaneDeprecation.LegacyControlPlaneNotice;
             await using var scope = await AcquireUserPeerScopeAsync(ctx, ct).ConfigureAwait(false);
             var pairing = scope.Services.GetRequiredService<IPeerPairingService>();
             var device = await pairing.UpsertPairedDeviceAsync(input, ct).ConfigureAwait(false);

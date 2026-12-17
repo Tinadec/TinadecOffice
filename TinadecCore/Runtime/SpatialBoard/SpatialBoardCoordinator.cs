@@ -54,14 +54,15 @@ public sealed class SpatialBoardCoordinator
     private readonly SemaphoreSlim _schemaGate = new(1, 1);
     private volatile bool _schemaEnsured;
 
-    private readonly ConcurrentDictionary<Guid, SessionBoardState> _sessions = new();
+    private readonly ConcurrentDictionary<string, BoardState> _boards = new(StringComparer.Ordinal);
 
-    private sealed class SessionBoardState
+    private sealed class BoardState
     {
         public SemaphoreSlim Gate { get; } = new(1, 1);
         public bool Loaded { get; set; }
         public long Seq { get; set; }
         public long UpdatedAtUnixMs { get; set; }
+        public SpatialBoardDocumentDto? Document { get; set; }
         public Dictionary<string, MutableBoardObject> Objects { get; } = new(StringComparer.Ordinal);
         public Dictionary<string, SpatialBoardCommentPinDto> Comments { get; } = new(StringComparer.Ordinal);
     }
@@ -114,25 +115,177 @@ public sealed class SpatialBoardCoordinator
         _logger = logger;
     }
 
-    public async Task<SpatialBoardSnapshotDto> GetSnapshotAsync(
-        Guid sessionId,
-        bool includeDeleted = false,
+    public static string NormalizeBoardId(Guid sessionId) => sessionId.ToString("D");
+
+    public static string NormalizeBoardId(string boardId)
+    {
+        if (string.IsNullOrWhiteSpace(boardId))
+            throw new ArgumentException("board_id is required.", nameof(boardId));
+        var trimmed = boardId.Trim();
+        if (trimmed.Length > 128)
+            throw new ArgumentException("board_id must be at most 128 characters.", nameof(boardId));
+        return trimmed;
+    }
+
+    public async Task<SpatialBoardDocumentDto> CreateOrUpdateBoardAsync(
+        SpatialBoardDocumentDto document,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        await EnsureSchemaAsync(cancellationToken).ConfigureAwait(false);
+        var nowMs = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
+        var boardId = string.IsNullOrWhiteSpace(document.BoardId)
+            ? $"board_{Guid.NewGuid():N}"
+            : NormalizeBoardId(document.BoardId);
+        var state = GetOrCreateBoardState(boardId);
+
+        await state.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await EnsureLoadedUnderLockAsync(boardId, state, cancellationToken).ConfigureAwait(false);
+            await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+            var existing = await db.BoardDocuments.FirstOrDefaultAsync(x => x.BoardId == boardId, cancellationToken).ConfigureAwait(false);
+            var ownerKind = NormalizeOwnerKind(document.OwnerKind);
+            var title = string.IsNullOrWhiteSpace(document.Title) ? "Spatial Canvas" : document.Title.Trim();
+
+            if (existing is null)
+            {
+                existing = new SpatialBoardDocumentRecord
+                {
+                    BoardId = boardId,
+                    Title = title,
+                    OwnerKind = ownerKind,
+                    ProjectId = string.IsNullOrWhiteSpace(document.ProjectId) ? null : document.ProjectId.Trim(),
+                    SpaceId = string.IsNullOrWhiteSpace(document.SpaceId) ? null : document.SpaceId.Trim(),
+                    ChannelId = string.IsNullOrWhiteSpace(document.ChannelId) ? null : document.ChannelId.Trim(),
+                    LegacySessionId = document.LegacySessionId,
+                    RemoteBoardId = string.IsNullOrWhiteSpace(document.RemoteBoardId) ? null : document.RemoteBoardId.Trim(),
+                    Seq = state.Seq,
+                    CreatedAtUnixMs = document.CreatedAtUnixMs > 0 ? document.CreatedAtUnixMs : nowMs,
+                    UpdatedAtUnixMs = nowMs
+                };
+                db.BoardDocuments.Add(existing);
+            }
+            else
+            {
+                existing.Title = title;
+                existing.OwnerKind = ownerKind;
+                if (document.ProjectId is not null) existing.ProjectId = string.IsNullOrWhiteSpace(document.ProjectId) ? null : document.ProjectId.Trim();
+                if (document.SpaceId is not null) existing.SpaceId = string.IsNullOrWhiteSpace(document.SpaceId) ? null : document.SpaceId.Trim();
+                if (document.ChannelId is not null) existing.ChannelId = string.IsNullOrWhiteSpace(document.ChannelId) ? null : document.ChannelId.Trim();
+                if (document.LegacySessionId is not null) existing.LegacySessionId = document.LegacySessionId;
+                if (document.RemoteBoardId is not null) existing.RemoteBoardId = string.IsNullOrWhiteSpace(document.RemoteBoardId) ? null : document.RemoteBoardId.Trim();
+                existing.Seq = state.Seq;
+                existing.UpdatedAtUnixMs = nowMs;
+            }
+
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            var dto = ToDocumentDto(existing);
+            state.Document = dto;
+            return dto;
+        }
+        finally
+        {
+            state.Gate.Release();
+        }
+    }
+
+    public async Task<SpatialBoardDocumentDto?> GetBoardDocumentAsync(string boardId, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(boardId)) return null;
+        await EnsureSchemaAsync(cancellationToken).ConfigureAwait(false);
+        var normalized = NormalizeBoardId(boardId);
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var row = await db.BoardDocuments.AsNoTracking().FirstOrDefaultAsync(x => x.BoardId == normalized, cancellationToken).ConfigureAwait(false);
+        return row is null ? null : ToDocumentDto(row);
+    }
+
+    public async Task<IReadOnlyList<SpatialBoardDocumentDto>> ListBoardsAsync(
+        string? projectId = null,
+        string? ownerKind = null,
         CancellationToken cancellationToken = default)
     {
         await EnsureSchemaAsync(cancellationToken).ConfigureAwait(false);
-        var state = GetOrCreateSessionState(sessionId);
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var query = db.BoardDocuments.AsNoTracking().AsQueryable();
+        if (!string.IsNullOrWhiteSpace(projectId))
+            query = query.Where(x => x.ProjectId == projectId.Trim());
+        if (!string.IsNullOrWhiteSpace(ownerKind))
+            query = query.Where(x => x.OwnerKind == ownerKind.Trim().ToLowerInvariant());
+
+        var rows = await query.OrderByDescending(x => x.UpdatedAtUnixMs).ToListAsync(cancellationToken).ConfigureAwait(false);
+        return rows.Select(ToDocumentDto).ToList();
+    }
+
+    // ── Legacy Guid sessionId overloads (backward-compatible via EffectiveBoardId) ──
+
+    public Task<SpatialBoardSnapshotDto> GetSnapshotAsync(
+        Guid sessionId,
+        bool includeDeleted = false,
+        CancellationToken cancellationToken = default) =>
+        GetSnapshotAsync(NormalizeBoardId(sessionId), includeDeleted, cancellationToken);
+
+    public Task<SpatialBoardOpsResponseDto> ApplyOpsAsync(
+        Guid sessionId,
+        SpatialBoardOpsRequestDto request,
+        string? senderConnectionId = null,
+        CancellationToken cancellationToken = default) =>
+        ApplyOpsAsync(
+            !string.IsNullOrWhiteSpace(request?.BoardId) ? request.BoardId! : NormalizeBoardId(sessionId),
+            request!,
+            senderConnectionId,
+            cancellationToken);
+
+    public Task<SpatialBoardCommentPinDto> CreateCommentAsync(
+        Guid sessionId,
+        CreateSpatialCommentRequestDto request,
+        CancellationToken cancellationToken = default) =>
+        CreateCommentAsync(NormalizeBoardId(sessionId), request, cancellationToken);
+
+    public Task<SpatialBoardCommentPinDto?> AddCommentReplyAsync(
+        Guid sessionId,
+        string pinId,
+        ReplySpatialCommentRequestDto request,
+        CancellationToken cancellationToken = default) =>
+        AddCommentReplyAsync(NormalizeBoardId(sessionId), pinId, request, cancellationToken);
+
+    public Task<SpatialBoardCommentPinDto?> PatchCommentAsync(
+        Guid sessionId,
+        string pinId,
+        PatchSpatialCommentRequestDto request,
+        CancellationToken cancellationToken = default) =>
+        PatchCommentAsync(NormalizeBoardId(sessionId), pinId, request, cancellationToken);
+
+    public Task<(bool Deleted, long Seq)> DeleteCommentAsync(
+        Guid sessionId,
+        string pinId,
+        CancellationToken cancellationToken = default) =>
+        DeleteCommentAsync(NormalizeBoardId(sessionId), pinId, cancellationToken);
+
+    // ── First-class string boardId APIs ──
+
+    public async Task<SpatialBoardSnapshotDto> GetSnapshotAsync(
+        string boardId,
+        bool includeDeleted = false,
+        CancellationToken cancellationToken = default)
+    {
+        var normalized = NormalizeBoardId(boardId);
+        await EnsureSchemaAsync(cancellationToken).ConfigureAwait(false);
+        var state = GetOrCreateBoardState(normalized);
 
         long seq;
         long updatedAt;
+        SpatialBoardDocumentDto? docMeta;
         Dictionary<string, SpatialBoardObjectDto> objects;
         List<SpatialBoardCommentPinDto> comments;
 
         await state.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            await EnsureLoadedUnderLockAsync(sessionId, state, cancellationToken).ConfigureAwait(false);
+            await EnsureLoadedUnderLockAsync(normalized, state, cancellationToken).ConfigureAwait(false);
             seq = state.Seq;
             updatedAt = state.UpdatedAtUnixMs;
+            docMeta = state.Document;
 
             objects = new Dictionary<string, SpatialBoardObjectDto>(StringComparer.Ordinal);
             foreach (var obj in state.Objects.Values
@@ -154,11 +307,18 @@ public sealed class SpatialBoardCoordinator
             state.Gate.Release();
         }
 
-        var collaborators = await _presenceHub.GetCollaboratorsAsync(sessionId, cancellationToken).ConfigureAwait(false);
+        var collaborators = await _presenceHub.GetCollaboratorsAsync(normalized, cancellationToken).ConfigureAwait(false);
+        var resolvedSessionId = docMeta?.LegacySessionId ?? (Guid.TryParse(normalized, out var sid) ? sid : Guid.Empty);
 
         return new SpatialBoardSnapshotDto
         {
-            SessionId = sessionId,
+            BoardId = normalized,
+            SessionId = resolvedSessionId,
+            OwnerKind = docMeta?.OwnerKind ?? (resolvedSessionId != Guid.Empty ? SpatialBoardOwnerKinds.Session : SpatialBoardOwnerKinds.Project),
+            ProjectId = docMeta?.ProjectId,
+            SpaceId = docMeta?.SpaceId,
+            ChannelId = docMeta?.ChannelId,
+            Title = docMeta?.Title,
             Seq = seq,
             Objects = objects,
             Comments = comments,
@@ -168,15 +328,17 @@ public sealed class SpatialBoardCoordinator
     }
 
     public async Task<SpatialBoardOpsResponseDto> ApplyOpsAsync(
-        Guid sessionId,
+        string boardId,
         SpatialBoardOpsRequestDto request,
         string? senderConnectionId = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+        var normalized = NormalizeBoardId(boardId);
+        var legacySessionId = Guid.TryParse(normalized, out var parsedSid) ? parsedSid : Guid.Empty;
         await EnsureSchemaAsync(cancellationToken).ConfigureAwait(false);
 
-        var state = GetOrCreateSessionState(sessionId);
+        var state = GetOrCreateBoardState(normalized);
         var writerId = !string.IsNullOrWhiteSpace(request.ClientId) ? request.ClientId.Trim() : "anonymous";
         var ops = request.Ops ?? [];
 
@@ -188,12 +350,13 @@ public sealed class SpatialBoardCoordinator
         await state.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            await EnsureLoadedUnderLockAsync(sessionId, state, cancellationToken).ConfigureAwait(false);
+            await EnsureLoadedUnderLockAsync(normalized, state, cancellationToken).ConfigureAwait(false);
 
             if (ops.Count == 0)
             {
                 return new SpatialBoardOpsResponseDto
                 {
+                    BoardId = normalized,
                     Seq = state.Seq,
                     AcceptedOpIds = [],
                     RejectedOps = [],
@@ -413,7 +576,7 @@ public sealed class SpatialBoardCoordinator
             {
                 state.Seq += 1;
                 state.UpdatedAtUnixMs = nowMs;
-                await PersistDirtyObjectsUnderLockAsync(sessionId, state, dirtyObjectIds, cancellationToken).ConfigureAwait(false);
+                await PersistDirtyObjectsUnderLockAsync(normalized, legacySessionId, state, dirtyObjectIds, cancellationToken).ConfigureAwait(false);
             }
 
             resultingSeq = state.Seq;
@@ -430,12 +593,13 @@ public sealed class SpatialBoardCoordinator
             state.Gate.Release();
         }
 
-        if (acceptedIds.Count > 0 && _presenceHub.HasOpenPeers(sessionId))
+        if (acceptedIds.Count > 0 && _presenceHub.HasOpenPeers(normalized))
         {
-            await _presenceHub.BroadcastAsync(sessionId, new
+            await _presenceHub.BroadcastAsync(normalized, new
             {
                 type = "ops_broadcast",
-                session_id = sessionId,
+                board_id = normalized,
+                session_id = legacySessionId != Guid.Empty ? legacySessionId : (Guid?)null,
                 client_id = writerId,
                 seq = resultingSeq,
                 accepted_op_ids = acceptedIds,
@@ -445,6 +609,7 @@ public sealed class SpatialBoardCoordinator
 
         return new SpatialBoardOpsResponseDto
         {
+            BoardId = normalized,
             Seq = resultingSeq,
             AcceptedOpIds = acceptedIds,
             RejectedOps = rejectedOps,
@@ -453,11 +618,13 @@ public sealed class SpatialBoardCoordinator
     }
 
     public async Task<SpatialBoardCommentPinDto> CreateCommentAsync(
-        Guid sessionId,
+        string boardId,
         CreateSpatialCommentRequestDto request,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+        var normalized = NormalizeBoardId(boardId);
+        var legacySessionId = Guid.TryParse(normalized, out var parsedSid) ? parsedSid : Guid.Empty;
         var body = request.Body?.Trim() ?? string.Empty;
         if (string.IsNullOrEmpty(body))
             throw new ArgumentException("Comment body is required.", nameof(request));
@@ -465,7 +632,7 @@ public sealed class SpatialBoardCoordinator
             throw new ArgumentException("Comment coordinates x and y must be finite numbers.", nameof(request));
 
         await EnsureSchemaAsync(cancellationToken).ConfigureAwait(false);
-        var state = GetOrCreateSessionState(sessionId);
+        var state = GetOrCreateBoardState(normalized);
 
         SpatialBoardCommentPinDto createdDto;
         long seq;
@@ -473,7 +640,7 @@ public sealed class SpatialBoardCoordinator
         await state.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            await EnsureLoadedUnderLockAsync(sessionId, state, cancellationToken).ConfigureAwait(false);
+            await EnsureLoadedUnderLockAsync(normalized, state, cancellationToken).ConfigureAwait(false);
             var nowMs = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
             var pinId = !string.IsNullOrWhiteSpace(request.PinId) ? request.PinId.Trim() : Guid.NewGuid().ToString("N");
 
@@ -491,7 +658,8 @@ public sealed class SpatialBoardCoordinator
             var pin = new SpatialBoardCommentPinDto
             {
                 PinId = pinId,
-                SessionId = sessionId,
+                BoardId = normalized,
+                SessionId = legacySessionId,
                 ObjectId = objectId,
                 X = request.X,
                 Y = request.Y,
@@ -510,7 +678,7 @@ public sealed class SpatialBoardCoordinator
             state.UpdatedAtUnixMs = nowMs;
             state.Comments[pinId] = pin;
 
-            await PersistCommentUpsertUnderLockAsync(sessionId, state, pin, cancellationToken).ConfigureAwait(false);
+            await PersistCommentUpsertUnderLockAsync(normalized, legacySessionId, state, pin, cancellationToken).ConfigureAwait(false);
             seq = state.Seq;
             createdDto = CloneCommentPin(pin);
         }
@@ -519,13 +687,14 @@ public sealed class SpatialBoardCoordinator
             state.Gate.Release();
         }
 
-        if (_presenceHub.HasOpenPeers(sessionId))
+        if (_presenceHub.HasOpenPeers(normalized))
         {
-            await _presenceHub.BroadcastAsync(sessionId, new
+            await _presenceHub.BroadcastAsync(normalized, new
             {
                 type = "comment_broadcast",
                 action = "created",
-                session_id = sessionId,
+                board_id = normalized,
+                session_id = legacySessionId != Guid.Empty ? legacySessionId : (Guid?)null,
                 seq,
                 comment = createdDto
             }, excludeConnectionId: null, cancellationToken).ConfigureAwait(false);
@@ -535,20 +704,22 @@ public sealed class SpatialBoardCoordinator
     }
 
     public async Task<SpatialBoardCommentPinDto?> AddCommentReplyAsync(
-        Guid sessionId,
+        string boardId,
         string pinId,
         ReplySpatialCommentRequestDto request,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (string.IsNullOrWhiteSpace(pinId)) return null;
+        var normalized = NormalizeBoardId(boardId);
+        var legacySessionId = Guid.TryParse(normalized, out var parsedSid) ? parsedSid : Guid.Empty;
 
         var body = request.Body?.Trim() ?? string.Empty;
         if (string.IsNullOrEmpty(body))
             throw new ArgumentException("Reply body is required.", nameof(request));
 
         await EnsureSchemaAsync(cancellationToken).ConfigureAwait(false);
-        var state = GetOrCreateSessionState(sessionId);
+        var state = GetOrCreateBoardState(normalized);
         var normalizedPinId = pinId.Trim();
 
         SpatialBoardCommentPinDto updatedDto;
@@ -557,7 +728,7 @@ public sealed class SpatialBoardCoordinator
         await state.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            await EnsureLoadedUnderLockAsync(sessionId, state, cancellationToken).ConfigureAwait(false);
+            await EnsureLoadedUnderLockAsync(normalized, state, cancellationToken).ConfigureAwait(false);
             if (!state.Comments.TryGetValue(normalizedPinId, out var existing))
                 return null;
 
@@ -580,6 +751,7 @@ public sealed class SpatialBoardCoordinator
                 var updatedPin = new SpatialBoardCommentPinDto
                 {
                     PinId = existing.PinId,
+                    BoardId = normalized,
                     SessionId = existing.SessionId,
                     ObjectId = existing.ObjectId,
                     X = existing.X,
@@ -598,7 +770,7 @@ public sealed class SpatialBoardCoordinator
                 state.Seq += 1;
                 state.UpdatedAtUnixMs = nowMs;
                 state.Comments[normalizedPinId] = updatedPin;
-                await PersistCommentUpsertUnderLockAsync(sessionId, state, updatedPin, cancellationToken).ConfigureAwait(false);
+                await PersistCommentUpsertUnderLockAsync(normalized, legacySessionId, state, updatedPin, cancellationToken).ConfigureAwait(false);
                 existing = updatedPin;
             }
 
@@ -610,13 +782,14 @@ public sealed class SpatialBoardCoordinator
             state.Gate.Release();
         }
 
-        if (_presenceHub.HasOpenPeers(sessionId))
+        if (_presenceHub.HasOpenPeers(normalized))
         {
-            await _presenceHub.BroadcastAsync(sessionId, new
+            await _presenceHub.BroadcastAsync(normalized, new
             {
                 type = "comment_broadcast",
                 action = "replied",
-                session_id = sessionId,
+                board_id = normalized,
+                session_id = legacySessionId != Guid.Empty ? legacySessionId : (Guid?)null,
                 seq,
                 comment = updatedDto
             }, excludeConnectionId: null, cancellationToken).ConfigureAwait(false);
@@ -626,13 +799,15 @@ public sealed class SpatialBoardCoordinator
     }
 
     public async Task<SpatialBoardCommentPinDto?> PatchCommentAsync(
-        Guid sessionId,
+        string boardId,
         string pinId,
         PatchSpatialCommentRequestDto request,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (string.IsNullOrWhiteSpace(pinId)) return null;
+        var normalized = NormalizeBoardId(boardId);
+        var legacySessionId = Guid.TryParse(normalized, out var parsedSid) ? parsedSid : Guid.Empty;
 
         if (request.Body is not null && string.IsNullOrWhiteSpace(request.Body))
             throw new ArgumentException("Comment body cannot be empty.", nameof(request));
@@ -640,7 +815,7 @@ public sealed class SpatialBoardCoordinator
             throw new ArgumentException("Comment coordinates must be finite numbers.", nameof(request));
 
         await EnsureSchemaAsync(cancellationToken).ConfigureAwait(false);
-        var state = GetOrCreateSessionState(sessionId);
+        var state = GetOrCreateBoardState(normalized);
         var normalizedPinId = pinId.Trim();
 
         SpatialBoardCommentPinDto updatedDto;
@@ -649,7 +824,7 @@ public sealed class SpatialBoardCoordinator
         await state.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            await EnsureLoadedUnderLockAsync(sessionId, state, cancellationToken).ConfigureAwait(false);
+            await EnsureLoadedUnderLockAsync(normalized, state, cancellationToken).ConfigureAwait(false);
             if (!state.Comments.TryGetValue(normalizedPinId, out var existing))
                 return null;
 
@@ -661,6 +836,7 @@ public sealed class SpatialBoardCoordinator
             var updatedPin = new SpatialBoardCommentPinDto
             {
                 PinId = existing.PinId,
+                BoardId = normalized,
                 SessionId = existing.SessionId,
                 ObjectId = nextObjectId,
                 X = request.X ?? existing.X,
@@ -679,7 +855,7 @@ public sealed class SpatialBoardCoordinator
             state.Seq += 1;
             state.UpdatedAtUnixMs = nowMs;
             state.Comments[normalizedPinId] = updatedPin;
-            await PersistCommentUpsertUnderLockAsync(sessionId, state, updatedPin, cancellationToken).ConfigureAwait(false);
+            await PersistCommentUpsertUnderLockAsync(normalized, legacySessionId, state, updatedPin, cancellationToken).ConfigureAwait(false);
 
             seq = state.Seq;
             updatedDto = CloneCommentPin(updatedPin);
@@ -689,13 +865,14 @@ public sealed class SpatialBoardCoordinator
             state.Gate.Release();
         }
 
-        if (_presenceHub.HasOpenPeers(sessionId))
+        if (_presenceHub.HasOpenPeers(normalized))
         {
-            await _presenceHub.BroadcastAsync(sessionId, new
+            await _presenceHub.BroadcastAsync(normalized, new
             {
                 type = "comment_broadcast",
                 action = "updated",
-                session_id = sessionId,
+                board_id = normalized,
+                session_id = legacySessionId != Guid.Empty ? legacySessionId : (Guid?)null,
                 seq,
                 comment = updatedDto
             }, excludeConnectionId: null, cancellationToken).ConfigureAwait(false);
@@ -705,21 +882,23 @@ public sealed class SpatialBoardCoordinator
     }
 
     public async Task<(bool Deleted, long Seq)> DeleteCommentAsync(
-        Guid sessionId,
+        string boardId,
         string pinId,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(pinId)) return (false, 0);
+        var normalized = NormalizeBoardId(boardId);
+        var legacySessionId = Guid.TryParse(normalized, out var parsedSid) ? parsedSid : Guid.Empty;
 
         await EnsureSchemaAsync(cancellationToken).ConfigureAwait(false);
-        var state = GetOrCreateSessionState(sessionId);
+        var state = GetOrCreateBoardState(normalized);
         var normalizedPinId = pinId.Trim();
         long seq;
 
         await state.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            await EnsureLoadedUnderLockAsync(sessionId, state, cancellationToken).ConfigureAwait(false);
+            await EnsureLoadedUnderLockAsync(normalized, state, cancellationToken).ConfigureAwait(false);
             if (!state.Comments.Remove(normalizedPinId))
                 return (false, state.Seq);
 
@@ -730,12 +909,12 @@ public sealed class SpatialBoardCoordinator
 
             await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
             var row = await db.BoardComments
-                .FirstOrDefaultAsync(x => x.SessionId == sessionId && x.PinId == normalizedPinId, cancellationToken)
+                .FirstOrDefaultAsync(x => x.BoardId == normalized && x.PinId == normalizedPinId, cancellationToken)
                 .ConfigureAwait(false);
             if (row is not null)
                 db.BoardComments.Remove(row);
 
-            await UpsertMetaRowAsync(db, sessionId, state.Seq, state.UpdatedAtUnixMs, cancellationToken).ConfigureAwait(false);
+            await UpsertMetaRowAsync(db, normalized, legacySessionId, state.Seq, state.UpdatedAtUnixMs, cancellationToken).ConfigureAwait(false);
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         }
         finally
@@ -743,13 +922,14 @@ public sealed class SpatialBoardCoordinator
             state.Gate.Release();
         }
 
-        if (_presenceHub.HasOpenPeers(sessionId))
+        if (_presenceHub.HasOpenPeers(normalized))
         {
-            await _presenceHub.BroadcastAsync(sessionId, new
+            await _presenceHub.BroadcastAsync(normalized, new
             {
                 type = "comment_broadcast",
                 action = "deleted",
-                session_id = sessionId,
+                board_id = normalized,
+                session_id = legacySessionId != Guid.Empty ? legacySessionId : (Guid?)null,
                 seq,
                 pin_id = normalizedPinId
             }, excludeConnectionId: null, cancellationToken).ConfigureAwait(false);
@@ -758,8 +938,8 @@ public sealed class SpatialBoardCoordinator
         return (true, seq);
     }
 
-    private SessionBoardState GetOrCreateSessionState(Guid sessionId) =>
-        _sessions.GetOrAdd(sessionId, static _ => new SessionBoardState());
+    private BoardState GetOrCreateBoardState(string boardId) =>
+        _boards.GetOrAdd(boardId, static _ => new BoardState());
 
     private async Task EnsureSchemaAsync(CancellationToken cancellationToken)
     {
@@ -778,27 +958,32 @@ public sealed class SpatialBoardCoordinator
         }
     }
 
-    private async Task EnsureLoadedUnderLockAsync(Guid sessionId, SessionBoardState state, CancellationToken cancellationToken)
+    private async Task EnsureLoadedUnderLockAsync(string boardId, BoardState state, CancellationToken cancellationToken)
     {
         if (state.Loaded) return;
 
         await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var docRow = await db.BoardDocuments.AsNoTracking()
+            .FirstOrDefaultAsync(x => x.BoardId == boardId, cancellationToken)
+            .ConfigureAwait(false);
+
         var meta = await db.BoardMeta.AsNoTracking()
-            .FirstOrDefaultAsync(x => x.SessionId == sessionId, cancellationToken)
+            .FirstOrDefaultAsync(x => x.BoardId == boardId, cancellationToken)
             .ConfigureAwait(false);
 
         var objectRows = await db.BoardObjects.AsNoTracking()
-            .Where(x => x.SessionId == sessionId)
+            .Where(x => x.BoardId == boardId)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
         var commentRows = await db.BoardComments.AsNoTracking()
-            .Where(x => x.SessionId == sessionId)
+            .Where(x => x.BoardId == boardId)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        state.Seq = meta?.Seq ?? 0;
-        state.UpdatedAtUnixMs = meta?.UpdatedAtUnixMs ?? _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
+        state.Document = docRow is null ? null : ToDocumentDto(docRow);
+        state.Seq = meta?.Seq ?? docRow?.Seq ?? 0;
+        state.UpdatedAtUnixMs = meta?.UpdatedAtUnixMs ?? docRow?.UpdatedAtUnixMs ?? _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
         state.Objects.Clear();
         state.Comments.Clear();
 
@@ -836,6 +1021,7 @@ public sealed class SpatialBoardCoordinator
             state.Comments[row.PinId] = new SpatialBoardCommentPinDto
             {
                 PinId = row.PinId,
+                BoardId = row.BoardId,
                 SessionId = row.SessionId,
                 ObjectId = string.IsNullOrWhiteSpace(row.ObjectId) ? null : row.ObjectId,
                 X = row.X,
@@ -856,15 +1042,16 @@ public sealed class SpatialBoardCoordinator
     }
 
     private async Task PersistDirtyObjectsUnderLockAsync(
-        Guid sessionId,
-        SessionBoardState state,
+        string boardId,
+        Guid legacySessionId,
+        BoardState state,
         HashSet<string> dirtyObjectIds,
         CancellationToken cancellationToken)
     {
         await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         var ids = dirtyObjectIds.ToArray();
         var existingRows = await db.BoardObjects
-            .Where(x => x.SessionId == sessionId && ids.Contains(x.ObjectId))
+            .Where(x => x.BoardId == boardId && ids.Contains(x.ObjectId))
             .ToDictionaryAsync(x => x.ObjectId, cancellationToken)
             .ConfigureAwait(false);
 
@@ -876,7 +1063,8 @@ public sealed class SpatialBoardCoordinator
             {
                 row = new SpatialBoardObjectRecord
                 {
-                    SessionId = sessionId,
+                    BoardId = boardId,
+                    SessionId = legacySessionId,
                     ObjectId = id
                 };
                 db.BoardObjects.Add(row);
@@ -898,13 +1086,14 @@ public sealed class SpatialBoardCoordinator
             row.UpdatedAtUnixMs = obj.UpdatedAtUnixMs;
         }
 
-        await UpsertMetaRowAsync(db, sessionId, state.Seq, state.UpdatedAtUnixMs, cancellationToken).ConfigureAwait(false);
+        await UpsertMetaRowAsync(db, boardId, legacySessionId, state.Seq, state.UpdatedAtUnixMs, cancellationToken).ConfigureAwait(false);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private async Task PersistCommentUpsertUnderLockAsync(
-        Guid sessionId,
-        SessionBoardState state,
+        string boardId,
+        Guid legacySessionId,
+        BoardState state,
         SpatialBoardCommentPinDto pin,
         CancellationToken cancellationToken)
     {
@@ -918,13 +1107,15 @@ public sealed class SpatialBoardCoordinator
             row = new SpatialBoardCommentRecord
             {
                 PinId = pin.PinId,
-                SessionId = sessionId,
+                BoardId = boardId,
+                SessionId = legacySessionId,
                 CreatedAtUnixMs = pin.CreatedAtUnixMs
             };
             db.BoardComments.Add(row);
         }
 
-        row.SessionId = sessionId;
+        row.BoardId = boardId;
+        row.SessionId = legacySessionId;
         row.ObjectId = pin.ObjectId;
         row.X = pin.X;
         row.Y = pin.Y;
@@ -937,26 +1128,28 @@ public sealed class SpatialBoardCoordinator
         row.Resolved = pin.Resolved;
         row.UpdatedAtUnixMs = pin.UpdatedAtUnixMs;
 
-        await UpsertMetaRowAsync(db, sessionId, state.Seq, state.UpdatedAtUnixMs, cancellationToken).ConfigureAwait(false);
+        await UpsertMetaRowAsync(db, boardId, legacySessionId, state.Seq, state.UpdatedAtUnixMs, cancellationToken).ConfigureAwait(false);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task UpsertMetaRowAsync(
         SpatialBoardDbContext db,
-        Guid sessionId,
+        string boardId,
+        Guid legacySessionId,
         long seq,
         long updatedAtUnixMs,
         CancellationToken cancellationToken)
     {
         var meta = await db.BoardMeta
-            .FirstOrDefaultAsync(x => x.SessionId == sessionId, cancellationToken)
+            .FirstOrDefaultAsync(x => x.BoardId == boardId, cancellationToken)
             .ConfigureAwait(false);
 
         if (meta is null)
         {
             db.BoardMeta.Add(new SpatialBoardMetaRecord
             {
-                SessionId = sessionId,
+                BoardId = boardId,
+                SessionId = legacySessionId,
                 Seq = seq,
                 UpdatedAtUnixMs = updatedAtUnixMs
             });
@@ -966,7 +1159,40 @@ public sealed class SpatialBoardCoordinator
             meta.Seq = seq;
             meta.UpdatedAtUnixMs = updatedAtUnixMs;
         }
+
+        var doc = await db.BoardDocuments
+            .FirstOrDefaultAsync(x => x.BoardId == boardId, cancellationToken)
+            .ConfigureAwait(false);
+        if (doc is not null)
+        {
+            doc.Seq = seq;
+            doc.UpdatedAtUnixMs = updatedAtUnixMs;
+        }
     }
+
+    private static string NormalizeOwnerKind(string? ownerKind) =>
+        (ownerKind ?? string.Empty).Trim().ToLowerInvariant() switch
+        {
+            SpatialBoardOwnerKinds.Channel => SpatialBoardOwnerKinds.Channel,
+            SpatialBoardOwnerKinds.Personal => SpatialBoardOwnerKinds.Personal,
+            SpatialBoardOwnerKinds.Session => SpatialBoardOwnerKinds.Session,
+            _ => SpatialBoardOwnerKinds.Project
+        };
+
+    private static SpatialBoardDocumentDto ToDocumentDto(SpatialBoardDocumentRecord row) => new()
+    {
+        BoardId = row.BoardId,
+        Title = row.Title,
+        OwnerKind = row.OwnerKind,
+        ProjectId = row.ProjectId,
+        SpaceId = row.SpaceId,
+        ChannelId = row.ChannelId,
+        LegacySessionId = row.LegacySessionId,
+        RemoteBoardId = row.RemoteBoardId,
+        Seq = row.Seq,
+        CreatedAtUnixMs = row.CreatedAtUnixMs,
+        UpdatedAtUnixMs = row.UpdatedAtUnixMs
+    };
 
     private static bool WouldCreateParentCycle(
         string objectId,
@@ -1265,6 +1491,7 @@ public sealed class SpatialBoardCoordinator
     private static SpatialBoardCommentPinDto CloneCommentPin(SpatialBoardCommentPinDto src) => new()
     {
         PinId = src.PinId,
+        BoardId = src.BoardId,
         SessionId = src.SessionId,
         ObjectId = src.ObjectId,
         X = src.X,

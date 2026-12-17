@@ -3,6 +3,7 @@ using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using TinadecCore.Abstractions.Ports;
+using TinadecCore.Companion.DenvBridge;
 using TinadecCore.Contracts.Dtos;
 using TinadecCore.Runtime.SpatialBoard;
 
@@ -56,8 +57,498 @@ public static class SpatialBoardEndpoints
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        // First-class board_id decoupled spatial board routes (03-office-ui-and-canvas-refactor §三)
+        var boards = app.MapGroup("/api/v1/spatial-boards")
+            .WithTags("SpatialBoard");
+
+        boards.MapGet(string.Empty, ListBoardsAsync)
+            .Produces<IReadOnlyList<SpatialBoardDocumentDto>>(StatusCodes.Status200OK);
+
+        boards.MapPost(string.Empty, CreateOrUpdateBoardAsync)
+            .Accepts<SpatialBoardDocumentDto>("application/json")
+            .Produces<SpatialBoardDocumentDto>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest);
+
+        boards.MapGet("/{boardId}", GetBoardSnapshotByBoardIdAsync)
+            .Produces<SpatialBoardSnapshotDto>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest);
+
+        boards.MapPost("/{boardId}/ops", PostBoardOpsByBoardIdAsync)
+            .Accepts<SpatialBoardOpsRequestDto>("application/json")
+            .Produces<SpatialBoardOpsResponseDto>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest);
+
+        boards.MapPost("/{boardId}/comments", CreateCommentByBoardIdAsync)
+            .Accepts<CreateSpatialCommentRequestDto>("application/json")
+            .Produces<SpatialBoardCommentPinDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status400BadRequest);
+
+        boards.MapPost("/{boardId}/comments/{pinId}/replies", ReplyCommentByBoardIdAsync)
+            .Accepts<ReplySpatialCommentRequestDto>("application/json")
+            .Produces<SpatialBoardCommentPinDto>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        boards.MapPatch("/{boardId}/comments/{pinId}", PatchCommentByBoardIdAsync)
+            .Accepts<PatchSpatialCommentRequestDto>("application/json")
+            .Produces<SpatialBoardCommentPinDto>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        boards.MapDelete("/{boardId}/comments/{pinId}", DeleteCommentByBoardIdAsync)
+            .Produces(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        boards.MapPost("/{boardId}/proposals/{objectId}/decision", DecideProposalByBoardIdAsync)
+            .Produces(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        boards.MapPost("/{boardId}/publish", PublishBoardToDenvAsync)
+            .Produces(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest);
+
+        boards.MapGet("/{boardId}/ws", HandleBoardWebSocketAsync)
+            .ProducesProblem(StatusCodes.Status400BadRequest);
+
+        app.MapPost("/api/v1/denv-bridge/spatial-boards/{boardId}/publish", PublishBoardToDenvAsync)
+            .WithTags("SpatialBoard")
+            .Produces(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest);
+
         return app;
     }
+
+    private static async Task<IResult> ListBoardsAsync(
+        string? project_id,
+        string? owner_kind,
+        SpatialBoardCoordinator coordinator,
+        CancellationToken ct)
+    {
+        var items = await coordinator.ListBoardsAsync(project_id, owner_kind, ct).ConfigureAwait(false);
+        return Results.Ok(items);
+    }
+
+    private static async Task<IResult> CreateOrUpdateBoardAsync(
+        SpatialBoardDocumentDto? document,
+        SpatialBoardCoordinator coordinator,
+        CancellationToken ct)
+    {
+        if (document is null)
+            return Results.BadRequest(new { code = "invalid_request", message = "Board document body is required." });
+        try
+        {
+            var saved = await coordinator.CreateOrUpdateBoardAsync(document, ct).ConfigureAwait(false);
+            return Results.Ok(saved);
+        }
+        catch (ArgumentException ex)
+        {
+            return Results.BadRequest(new { code = "invalid_request", message = ex.Message });
+        }
+    }
+
+    private static async Task<IResult> GetBoardSnapshotByBoardIdAsync(
+        string boardId,
+        bool? include_deleted,
+        SpatialBoardCoordinator coordinator,
+        CancellationToken ct)
+    {
+        try
+        {
+            var snapshot = await coordinator.GetSnapshotAsync(boardId, include_deleted == true, ct).ConfigureAwait(false);
+            return Results.Ok(snapshot);
+        }
+        catch (ArgumentException ex)
+        {
+            return Results.BadRequest(new { code = "invalid_request", message = ex.Message });
+        }
+    }
+
+    private static async Task<IResult> PostBoardOpsByBoardIdAsync(
+        string boardId,
+        HttpRequest request,
+        SpatialBoardCoordinator coordinator,
+        CancellationToken ct)
+    {
+        JsonDocument doc;
+        try
+        {
+            doc = await JsonDocument.ParseAsync(request.Body, cancellationToken: ct).ConfigureAwait(false);
+        }
+        catch (JsonException)
+        {
+            return Results.BadRequest(new { code = "invalid_json", message = "Request body must be valid JSON." });
+        }
+
+        using (doc)
+        {
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                return Results.BadRequest(new { code = "invalid_request", message = "Request body must be a JSON object." });
+
+            if (!TryParseOpsRequest(doc.RootElement, fallbackClientId: "http-client", out var opsRequest, out var parseError))
+                return Results.BadRequest(new { code = "invalid_request", message = parseError });
+
+            try
+            {
+                var response = await coordinator.ApplyOpsAsync(boardId, opsRequest!, senderConnectionId: null, ct).ConfigureAwait(false);
+                return Results.Ok(response);
+            }
+            catch (SpatialBoardValidationException ex)
+            {
+                return Results.BadRequest(new { code = ex.Code, message = ex.Message });
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { code = "invalid_request", message = ex.Message });
+            }
+        }
+    }
+
+    private static async Task<IResult> CreateCommentByBoardIdAsync(
+        string boardId,
+        HttpRequest request,
+        SpatialBoardCoordinator coordinator,
+        CancellationToken ct)
+    {
+        JsonDocument doc;
+        try
+        {
+            doc = await JsonDocument.ParseAsync(request.Body, cancellationToken: ct).ConfigureAwait(false);
+        }
+        catch (JsonException)
+        {
+            return Results.BadRequest(new { code = "invalid_json", message = "Request body must be valid JSON." });
+        }
+
+        using (doc)
+        {
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                return Results.BadRequest(new { code = "invalid_request", message = "Request body must be a JSON object." });
+
+            var createDto = ParseCreateCommentRequest(doc.RootElement);
+            try
+            {
+                var created = await coordinator.CreateCommentAsync(boardId, createDto, ct).ConfigureAwait(false);
+                return Results.Created($"/api/v1/spatial-boards/{Uri.EscapeDataString(boardId)}/comments/{Uri.EscapeDataString(created.PinId)}", created);
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { code = "invalid_request", message = ex.Message });
+            }
+        }
+    }
+
+    private static async Task<IResult> ReplyCommentByBoardIdAsync(
+        string boardId,
+        string pinId,
+        HttpRequest request,
+        SpatialBoardCoordinator coordinator,
+        CancellationToken ct)
+    {
+        JsonDocument doc;
+        try
+        {
+            doc = await JsonDocument.ParseAsync(request.Body, cancellationToken: ct).ConfigureAwait(false);
+        }
+        catch (JsonException)
+        {
+            return Results.BadRequest(new { code = "invalid_json", message = "Request body must be valid JSON." });
+        }
+
+        using (doc)
+        {
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                return Results.BadRequest(new { code = "invalid_request", message = "Request body must be a JSON object." });
+
+            var replyDto = ParseReplyCommentRequest(doc.RootElement);
+            try
+            {
+                var updated = await coordinator.AddCommentReplyAsync(boardId, pinId, replyDto, ct).ConfigureAwait(false);
+                return updated is null ? CommentNotFound() : Results.Ok(updated);
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { code = "invalid_request", message = ex.Message });
+            }
+        }
+    }
+
+    private static async Task<IResult> PatchCommentByBoardIdAsync(
+        string boardId,
+        string pinId,
+        HttpRequest request,
+        SpatialBoardCoordinator coordinator,
+        CancellationToken ct)
+    {
+        JsonDocument doc;
+        try
+        {
+            doc = await JsonDocument.ParseAsync(request.Body, cancellationToken: ct).ConfigureAwait(false);
+        }
+        catch (JsonException)
+        {
+            return Results.BadRequest(new { code = "invalid_json", message = "Request body must be valid JSON." });
+        }
+
+        using (doc)
+        {
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                return Results.BadRequest(new { code = "invalid_request", message = "Request body must be a JSON object." });
+
+            var patchDto = ParsePatchCommentRequest(doc.RootElement);
+            try
+            {
+                var updated = await coordinator.PatchCommentAsync(boardId, pinId, patchDto, ct).ConfigureAwait(false);
+                return updated is null ? CommentNotFound() : Results.Ok(updated);
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { code = "invalid_request", message = ex.Message });
+            }
+        }
+    }
+
+    private static async Task<IResult> DeleteCommentByBoardIdAsync(
+        string boardId,
+        string pinId,
+        SpatialBoardCoordinator coordinator,
+        CancellationToken ct)
+    {
+        var (deleted, seq) = await coordinator.DeleteCommentAsync(boardId, pinId, ct).ConfigureAwait(false);
+        return deleted ? Results.Ok(new { deleted = true, pin_id = pinId, seq }) : CommentNotFound();
+    }
+
+    private static async Task<IResult> DecideProposalByBoardIdAsync(
+        string boardId,
+        string objectId,
+        HttpRequest request,
+        SpatialBoardCoordinator coordinator,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(objectId))
+            return Results.BadRequest(new { code = "invalid_request", message = "objectId is required." });
+
+        JsonDocument doc;
+        try
+        {
+            doc = await JsonDocument.ParseAsync(request.Body, cancellationToken: ct).ConfigureAwait(false);
+        }
+        catch (JsonException)
+        {
+            return Results.BadRequest(new { code = "invalid_json", message = "Request body must be valid JSON." });
+        }
+
+        string decision;
+        string clientId;
+        using (doc)
+        {
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                return Results.BadRequest(new { code = "invalid_request", message = "Request body must be a JSON object." });
+
+            decision = (ReadString(doc.RootElement, "decision", "action") ?? string.Empty).Trim().ToLowerInvariant();
+            clientId = ReadString(doc.RootElement, "client_id", "clientId") ?? "human-reviewer";
+        }
+
+        if (decision is not ("accept" or "dismiss" or "reject"))
+            return Results.BadRequest(new { code = "invalid_decision", message = "decision must be 'accept' or 'dismiss'." });
+
+        SpatialBoardSnapshotDto snapshot;
+        try
+        {
+            snapshot = await coordinator.GetSnapshotAsync(boardId, includeDeleted: false, ct).ConfigureAwait(false);
+        }
+        catch (ArgumentException ex)
+        {
+            return Results.BadRequest(new { code = "invalid_request", message = ex.Message });
+        }
+
+        var normalizedObjectId = objectId.Trim();
+        if (!snapshot.Objects.TryGetValue(normalizedObjectId, out var target))
+            return Results.NotFound(new { code = "proposal_object_not_found", message = $"Object '{normalizedObjectId}' was not found on board '{boardId}'." });
+
+        var maxLamport = Math.Max(snapshot.Seq, 1);
+        foreach (var ts in target.PropTimestamps.Values)
+            if (ts.Lamport > maxLamport) maxLamport = ts.Lamport;
+        if (target.DeletedTs is { } delTs && delTs.Lamport > maxLamport)
+            maxLamport = delTs.Lamport;
+
+        var nextTs = new SpatialLwwTimestampDto(maxLamport + 1, clientId);
+        var op = decision == "accept"
+            ? new SpatialPropertyOpDto
+            {
+                ClientOpId = $"proposal-accept-{Guid.NewGuid():N}",
+                ObjectId = normalizedObjectId,
+                Props = new Dictionary<string, JsonElement>(StringComparer.Ordinal)
+                {
+                    ["proposal"] = JsonSerializer.SerializeToElement(false),
+                    ["proposal_layer"] = JsonSerializer.SerializeToElement(false),
+                    ["proposal_status"] = JsonSerializer.SerializeToElement("accepted")
+                },
+                Timestamps = new Dictionary<string, SpatialLwwTimestampDto>(StringComparer.Ordinal)
+                {
+                    ["prop:proposal"] = nextTs,
+                    ["prop:proposal_layer"] = nextTs,
+                    ["prop:proposal_status"] = nextTs
+                }
+            }
+            : new SpatialPropertyOpDto
+            {
+                ClientOpId = $"proposal-dismiss-{Guid.NewGuid():N}",
+                ObjectId = normalizedObjectId,
+                Props = new Dictionary<string, JsonElement>(StringComparer.Ordinal)
+                {
+                    ["proposal"] = JsonSerializer.SerializeToElement(false),
+                    ["proposal_layer"] = JsonSerializer.SerializeToElement(false),
+                    ["proposal_status"] = JsonSerializer.SerializeToElement("dismissed")
+                },
+                Timestamps = new Dictionary<string, SpatialLwwTimestampDto>(StringComparer.Ordinal)
+                {
+                    ["prop:proposal"] = nextTs,
+                    ["prop:proposal_layer"] = nextTs,
+                    ["prop:proposal_status"] = nextTs
+                },
+                Deleted = true,
+                DeletedTs = nextTs
+            };
+
+        var opsResult = await coordinator.ApplyOpsAsync(
+            boardId,
+            new SpatialBoardOpsRequestDto
+            {
+                BoardId = boardId,
+                ClientId = clientId,
+                BaseSeq = snapshot.Seq,
+                Ops = [op]
+            },
+            senderConnectionId: null,
+            ct).ConfigureAwait(false);
+
+        return Results.Ok(new
+        {
+            ok = true,
+            board_id = !string.IsNullOrWhiteSpace(opsResult.BoardId) ? opsResult.BoardId : SpatialBoardCoordinator.NormalizeBoardId(boardId),
+            object_id = normalizedObjectId,
+            decision = decision == "reject" ? "dismiss" : decision,
+            seq = opsResult.Seq,
+            objects = opsResult.Objects
+        });
+    }
+
+    private static async Task<IResult> PublishBoardToDenvAsync(
+        string boardId,
+        HttpContext httpContext,
+        SpatialBoardCoordinator coordinator,
+        CancellationToken ct)
+    {
+        JsonDocument doc;
+        try
+        {
+            doc = await JsonDocument.ParseAsync(httpContext.Request.Body, cancellationToken: ct).ConfigureAwait(false);
+        }
+        catch (JsonException)
+        {
+            return Results.BadRequest(new { code = "invalid_json", message = "Request body must be valid JSON." });
+        }
+
+        string? bindingId;
+        string? channelId;
+        string? title;
+        string? spaceId;
+        using (doc)
+        {
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                return Results.BadRequest(new { code = "invalid_request", message = "Request body must be a JSON object." });
+
+            bindingId = ReadString(doc.RootElement, "binding_id", "bindingId");
+            channelId = ReadString(doc.RootElement, "channel_id", "channelId");
+            title = ReadString(doc.RootElement, "title");
+            spaceId = ReadString(doc.RootElement, "space_id", "spaceId");
+        }
+
+        if (string.IsNullOrWhiteSpace(bindingId))
+            return Results.BadRequest(new { code = "invalid_request", message = "binding_id is required." });
+
+        SpatialBoardSnapshotDto snapshot;
+        try
+        {
+            snapshot = await coordinator.GetSnapshotAsync(boardId, includeDeleted: false, ct).ConfigureAwait(false);
+        }
+        catch (ArgumentException ex)
+        {
+            return Results.BadRequest(new { code = "invalid_request", message = ex.Message });
+        }
+
+        var existingDoc = await coordinator.GetBoardDocumentAsync(boardId, ct).ConfigureAwait(false);
+        var normalizedBoardId = SpatialBoardCoordinator.NormalizeBoardId(boardId);
+        var effectiveTitle = !string.IsNullOrWhiteSpace(title)
+            ? title.Trim()
+            : existingDoc?.Title ?? "Spatial Canvas";
+
+        var tenantId = httpContext.RequestServices.GetService<ITenantContextAccessor>()?.Current.TenantId ?? Guid.Empty;
+        var bindingFound = false;
+        var sentOverBridge = false;
+        string? resolvedSpaceId = spaceId;
+        string? resolvedNodeId = null;
+
+        if (httpContext.RequestServices.GetService<DenvBridgeConnectionManager>() is { } bridge)
+        {
+            var pub = await bridge.TryPublishSpatialBoardAsync(
+                tenantId,
+                bindingId!,
+                normalizedBoardId,
+                channelId,
+                effectiveTitle,
+                snapshot,
+                ct).ConfigureAwait(false);
+            bindingFound = pub.BindingFound;
+            sentOverBridge = pub.SentOverBridge;
+            resolvedSpaceId ??= pub.SpaceId;
+            resolvedNodeId = pub.NodeId;
+        }
+
+        var remoteBoardId = existingDoc?.RemoteBoardId;
+        if (string.IsNullOrWhiteSpace(remoteBoardId))
+        {
+            var scopeTag = !string.IsNullOrWhiteSpace(resolvedSpaceId) ? resolvedSpaceId.Trim() : bindingId!.Trim();
+            remoteBoardId = $"denv:{scopeTag}:{normalizedBoardId}";
+        }
+
+        var updatedDoc = await coordinator.CreateOrUpdateBoardAsync(new SpatialBoardDocumentDto
+        {
+            BoardId = normalizedBoardId,
+            Title = effectiveTitle,
+            OwnerKind = !string.IsNullOrWhiteSpace(channelId)
+                ? SpatialBoardOwnerKinds.Channel
+                : existingDoc?.OwnerKind ?? SpatialBoardOwnerKinds.Project,
+            ProjectId = existingDoc?.ProjectId,
+            SpaceId = resolvedSpaceId ?? existingDoc?.SpaceId,
+            ChannelId = !string.IsNullOrWhiteSpace(channelId) ? channelId.Trim() : existingDoc?.ChannelId,
+            LegacySessionId = existingDoc?.LegacySessionId,
+            RemoteBoardId = remoteBoardId
+        }, ct).ConfigureAwait(false);
+
+        return Results.Ok(new
+        {
+            ok = true,
+            board_id = updatedDoc.BoardId,
+            remote_board_id = updatedDoc.RemoteBoardId,
+            binding_id = bindingId!.Trim(),
+            binding_found = bindingFound,
+            synced_over_bridge = sentOverBridge,
+            space_id = updatedDoc.SpaceId,
+            channel_id = updatedDoc.ChannelId,
+            node_id = resolvedNodeId,
+            seq = snapshot.Seq
+        });
+    }
+
+    private static Task<IResult> HandleBoardWebSocketAsync(
+        HttpContext httpContext,
+        string boardId,
+        SpatialBoardCoordinator coordinator,
+        SpatialPresenceHub presenceHub,
+        CancellationToken ct) =>
+        RunWebSocketLoopAsync(httpContext, boardId, legacySessionId: null, coordinator, presenceHub, ct);
 
     private static async Task<IResult> GetBoardSnapshotAsync(
         Guid sessionId,
@@ -277,20 +768,48 @@ public static class SpatialBoardEndpoints
         if (session is null)
             return SessionNotFound();
 
+        return await RunWebSocketLoopAsync(
+            httpContext,
+            SpatialBoardCoordinator.NormalizeBoardId(sessionId),
+            sessionId,
+            coordinator,
+            presenceHub,
+            ct).ConfigureAwait(false);
+    }
+
+    private static async Task<IResult> RunWebSocketLoopAsync(
+        HttpContext httpContext,
+        string boardId,
+        Guid? legacySessionId,
+        SpatialBoardCoordinator coordinator,
+        SpatialPresenceHub presenceHub,
+        CancellationToken ct)
+    {
+        if (!httpContext.WebSockets.IsWebSocketRequest)
+        {
+            return Results.BadRequest(new
+            {
+                code = "websocket_upgrade_required",
+                message = "Expected a WebSocket upgrade request."
+            });
+        }
+
+        var normalizedBoardId = SpatialBoardCoordinator.NormalizeBoardId(boardId);
         var query = httpContext.Request.Query;
         var initialClientId = FirstNonEmpty(query["client_id"], query["clientId"]);
         var initialDisplayName = FirstNonEmpty(query["display_name"], query["displayName"]);
         var initialColor = FirstNonEmpty(query["color"]);
 
         using var webSocket = await httpContext.WebSockets.AcceptWebSocketAsync().ConfigureAwait(false);
-        using var peer = presenceHub.RegisterPeer(sessionId, webSocket, initialClientId, initialDisplayName, initialColor);
+        using var peer = presenceHub.RegisterPeer(normalizedBoardId, webSocket, initialClientId, initialDisplayName, initialColor, legacySessionId);
 
         try
         {
-            var initialSnapshot = await coordinator.GetSnapshotAsync(sessionId, includeDeleted: false, ct).ConfigureAwait(false);
+            var initialSnapshot = await coordinator.GetSnapshotAsync(normalizedBoardId, includeDeleted: false, ct).ConfigureAwait(false);
             await presenceHub.SendToPeerAsync(peer, new
             {
                 type = "snapshot",
+                board_id = initialSnapshot.BoardId,
                 session_id = initialSnapshot.SessionId,
                 seq = initialSnapshot.Seq,
                 objects = initialSnapshot.Objects,
@@ -300,10 +819,11 @@ public static class SpatialBoardEndpoints
                 snapshot = initialSnapshot
             }, ct).ConfigureAwait(false);
 
-            await presenceHub.BroadcastAsync(sessionId, new
+            await presenceHub.BroadcastAsync(normalizedBoardId, new
             {
                 type = "presence_update",
-                session_id = sessionId,
+                board_id = normalizedBoardId,
+                session_id = legacySessionId,
                 collaborator = peer.ToDto(),
                 collaborators = initialSnapshot.Collaborators
             }, excludeConnectionId: peer.ConnectionId, ct).ConfigureAwait(false);
@@ -359,7 +879,8 @@ public static class SpatialBoardEndpoints
                         segment = new ArraySegment<byte>(messageBuffer.ToArray());
 
                     await ProcessInboundWebSocketFrameAsync(
-                        sessionId,
+                        normalizedBoardId,
+                        legacySessionId,
                         peer,
                         segment.AsMemory(),
                         coordinator,
@@ -378,7 +899,7 @@ public static class SpatialBoardEndpoints
         }
         finally
         {
-            await presenceHub.UnregisterPeerAsync(sessionId, peer.ConnectionId, CancellationToken.None).ConfigureAwait(false);
+            await presenceHub.UnregisterPeerAsync(normalizedBoardId, peer.ConnectionId, CancellationToken.None).ConfigureAwait(false);
             if (webSocket.State is WebSocketState.Open or WebSocketState.CloseReceived)
             {
                 try
@@ -397,7 +918,8 @@ public static class SpatialBoardEndpoints
     }
 
     private static async Task ProcessInboundWebSocketFrameAsync(
-        Guid sessionId,
+        string boardId,
+        Guid? legacySessionId,
         SpatialPeerConnection peer,
         ReadOnlyMemory<byte> utf8Payload,
         SpatialBoardCoordinator coordinator,
@@ -440,12 +962,13 @@ public static class SpatialBoardEndpoints
                 case "hello":
                 {
                     var patch = ParsePresencePatch(root, includeIdentity: true);
-                    var updated = await presenceHub.UpdatePresenceAsync(sessionId, peer.ConnectionId, patch, ct).ConfigureAwait(false);
-                    var collaborators = await presenceHub.GetCollaboratorsAsync(sessionId, ct).ConfigureAwait(false);
+                    var updated = await presenceHub.UpdatePresenceAsync(boardId, peer.ConnectionId, patch, ct).ConfigureAwait(false);
+                    var collaborators = await presenceHub.GetCollaboratorsAsync(boardId, ct).ConfigureAwait(false);
                     await presenceHub.SendToPeerAsync(peer, new
                     {
                         type = "presence_update",
-                        session_id = sessionId,
+                        board_id = boardId,
+                        session_id = legacySessionId,
                         collaborator = updated ?? peer.ToDto(),
                         collaborators
                     }, ct).ConfigureAwait(false);
@@ -455,7 +978,7 @@ public static class SpatialBoardEndpoints
                 case "presence":
                 {
                     var patch = ParsePresencePatch(root, includeIdentity: true);
-                    await presenceHub.UpdatePresenceAsync(sessionId, peer.ConnectionId, patch, ct).ConfigureAwait(false);
+                    await presenceHub.UpdatePresenceAsync(boardId, peer.ConnectionId, patch, ct).ConfigureAwait(false);
                     break;
                 }
 
@@ -478,7 +1001,7 @@ public static class SpatialBoardEndpoints
                     try
                     {
                         result = await coordinator.ApplyOpsAsync(
-                            sessionId,
+                            boardId,
                             opsRequest!,
                             senderConnectionId: peer.ConnectionId,
                             ct).ConfigureAwait(false);
@@ -499,7 +1022,8 @@ public static class SpatialBoardEndpoints
                     {
                         type = "ops_ack",
                         request_id = requestId,
-                        session_id = sessionId,
+                        board_id = boardId,
+                        session_id = legacySessionId,
                         seq = result.Seq,
                         accepted_op_ids = result.AcceptedOpIds,
                         rejected_ops = result.RejectedOps,
@@ -705,6 +1229,19 @@ public static class SpatialBoardEndpoints
             ? followEl.GetString()
             : null;
 
+        string[]? draggingObjectIds = null;
+        if ((payload.TryGetProperty("dragging_object_ids", out var dragEl) || payload.TryGetProperty("draggingObjectIds", out dragEl))
+            && dragEl.ValueKind == JsonValueKind.Array)
+        {
+            var list = new List<string>(dragEl.GetArrayLength());
+            foreach (var item in dragEl.EnumerateArray())
+            {
+                if (item.ValueKind == JsonValueKind.String && item.GetString() is { Length: > 0 } str)
+                    list.Add(str);
+            }
+            draggingObjectIds = list.ToArray();
+        }
+
         return new SpatialPresencePatch(
             ClientId: includeIdentity ? (ReadString(payload, "client_id", "clientId") ?? ReadString(root, "client_id", "clientId")) : null,
             DisplayName: includeIdentity ? (ReadString(payload, "display_name", "displayName") ?? ReadString(root, "display_name", "displayName")) : null,
@@ -716,7 +1253,8 @@ public static class SpatialBoardEndpoints
             Viewport: viewport,
             ActiveTool: ReadString(payload, "active_tool", "activeTool"),
             FollowingClientId: followingId,
-            HasFollowingClientId: hasFollowing);
+            HasFollowingClientId: hasFollowing,
+            DraggingObjectIds: draggingObjectIds);
     }
 
     private static CreateSpatialCommentRequestDto ParseCreateCommentRequest(JsonElement root) => new()

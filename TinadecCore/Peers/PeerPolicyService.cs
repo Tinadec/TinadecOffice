@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Threading.Channels;
 using Microsoft.EntityFrameworkCore;
 using TinadecCore.Abstractions.Ports;
+using TinadecCore.Contracts.Dtos;
 using TinadecCore.Persistence;
 
 namespace TinadecCore.Peers;
@@ -365,6 +366,36 @@ public sealed class PeerPolicyService : IPeerPolicyService
         {
             pair.Value.Writer.TryWrite(evt);
         }
+    }
+
+    /// <summary>
+    /// Evaluates an inbound request for <paramref name="controllerDeviceId"/> against non-overridable
+    /// security invariants (token auth, path traversal, guest zero-visibility) and the trust-first
+    /// permission policy (<see cref="TrustFirstPermissionPolicy"/>).
+    /// </summary>
+    public async Task<PeerTrustEvaluationResult> EvaluateTrustPolicyAsync(
+        string controllerDeviceId,
+        bool hasValidToken,
+        string? authorizedWorkspaceRoot = null,
+        string? requestedPath = null,
+        TrustPermissionPosture? requestedPosture = null,
+        NodeOnboardingPreset? preset = null,
+        bool hasExplicitGuestGrant = false,
+        CancellationToken cancellationToken = default)
+    {
+        var policy = await GetPolicyAsync(controllerDeviceId, cancellationToken).ConfigureAwait(false);
+        var principal = policy is null
+            ? TrustPrincipalKind.ExternalGuest
+            : PeerTrustPolicyEvaluator.MapRoleToPrincipal(policy.Role);
+
+        return PeerTrustPolicyEvaluator.Evaluate(
+            hasValidToken: hasValidToken,
+            authorizedWorkspaceRoot: authorizedWorkspaceRoot,
+            requestedPath: requestedPath,
+            principal: principal,
+            requestedPosture: requestedPosture,
+            preset: preset,
+            hasExplicitGuestGrant: hasExplicitGuestGrant);
     }
 
     internal string MintRevision(long nowMs) =>

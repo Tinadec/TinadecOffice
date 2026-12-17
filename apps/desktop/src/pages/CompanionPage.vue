@@ -33,6 +33,7 @@ import { ApiError, apiErrorMessage } from '@/lib/apiError'
 import { formatClock } from '@/lib/conversation/format'
 import AgentPetAvatar from '@/components/pets/AgentPetAvatar.vue'
 import CompanionStage from '@/components/pets/CompanionStage.vue'
+import CompanionControlWindowOverview, { type ControlOverviewTab } from '@/components/companion/CompanionControlWindowOverview.vue'
 import { PET_STATES, type PetState } from '@/pets/petRuntime'
 import {
   companionBridge,
@@ -70,7 +71,24 @@ type CompanionHostBridge = Partial<CompanionApi> & {
   dragMove?: (screenX: number, screenY: number) => Promise<unknown>
   dragEnd?: (screenX: number, screenY: number) => Promise<unknown>
   openMainSurface?: (payload: CompanionMainSurfacePayload) => Promise<unknown>
+  openOverview?: (payload?: { companionId?: string; tab?: string }) => Promise<unknown>
 }
+
+function readCompanionHashQuery(): URLSearchParams {
+  if (typeof window === 'undefined') return new URLSearchParams()
+  const hash = window.location.hash || ''
+  const idx = hash.indexOf('?')
+  return idx === -1 ? new URLSearchParams() : new URLSearchParams(hash.slice(idx + 1))
+}
+
+const initialHashParams = readCompanionHashQuery()
+const overviewMode = ref(initialHashParams.get('mode') === 'overview')
+const initialOverviewTab = computed<ControlOverviewTab>(() => {
+  const raw = initialHashParams.get('tab')
+  if (raw === 'groups' || raw === 'plans' || raw === 'autonomy' || raw === 'stage') return raw
+  return 'roster'
+})
+const initialOverviewCompanionId = initialHashParams.get('companionId')
 
 function companionHost(): CompanionHostBridge | undefined {
   if (typeof window === 'undefined') return undefined
@@ -728,12 +746,16 @@ async function cancelWorkRun(): Promise<void> {
 
 function openCompanionCenter(): void {
   menuOpen.value = false
-  const payload: CompanionMainSurfacePayload = selectedCompanionId.value
-    ? { target: 'companion-center', companionId: selectedCompanionId.value }
-    : { target: 'companion-center' }
-  void companionHost()?.openMainSurface?.(payload)?.catch((error) => {
-    console.warn('[companion] openMainSurface(companion-center) failed:', error)
-  })
+  const host = companionHost()
+  if (typeof host?.openOverview === 'function') {
+    void host.openOverview({
+      ...(selectedCompanionId.value ? { companionId: selectedCompanionId.value } : {}),
+    }).catch(() => {
+      overviewMode.value = true
+    })
+    return
+  }
+  overviewMode.value = true
 }
 
 function openWorkSessionInWorkbench(sessionId: string): void {
@@ -1126,7 +1148,19 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <CompanionControlWindowOverview
+    v-if="overviewMode"
+    :initial-tab="initialOverviewTab"
+    :initial-companion-id="initialOverviewCompanionId ?? selectedCompanionId"
+    :speaking="liveStageSpeaking"
+    :emotion="liveEmotion"
+    :stage-state="stageState"
+    :show-back-to-compact="initialHashParams.get('mode') !== 'overview'"
+    @back-compact="overviewMode = false"
+    @open-main-session="openWorkSessionInWorkbench"
+  />
   <div
+    v-else
     class="companion"
     :class="{
       'companion--expanded': expanded,

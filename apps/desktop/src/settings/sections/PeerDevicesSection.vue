@@ -55,6 +55,7 @@ import {
 import PeerDeviceBadge from '@/components/peers/PeerDeviceBadge.vue'
 import PeerPairingModal from '@/components/peers/PeerPairingModal.vue'
 import PeerMountWorkspaceModal from '@/components/peers/PeerMountWorkspaceModal.vue'
+import DenvUnifiedNodeStatusCard from '@/components/peers/DenvUnifiedNodeStatusCard.vue'
 import { useHostAccess } from '@/lib/hostAccess'
 import { useNotifications } from '@/composables/useNotifications'
 import { errorCodeMessage } from '@/lib/apiError'
@@ -970,6 +971,8 @@ defineExpose({
         </div>
       </form>
     </section>
+
+    <DenvUnifiedNodeStatusCard />
 
     <!-- =======================================================================
          BLOCK 1: Local Inbound Listener & Pairing Credentials

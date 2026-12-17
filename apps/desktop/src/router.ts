@@ -7,7 +7,7 @@ export const HomeSurfaceRouteSlot = defineComponent({
 })
 
 export const appRoutes: RouteRecordRaw[] = [
-  // Primary user-facing surfaces: persistent Home shell (Chat / Board / Project Hub), Space, Companion Center & Settings
+  // Primary user-facing surfaces: Project Workspace as single main axis (Chat / Spatial Canvas / Board) + Settings
   {
     path: '/',
     component: () => import('./pages/HomePage.vue'),
@@ -38,17 +38,12 @@ export const appRoutes: RouteRecordRaw[] = [
     component: () => import('./pages/SpatialPage.vue'),
   },
   {
-    path: '/companion-center',
-    name: 'companion-center',
-    component: () => import('./pages/CompanionCenterPage.vue'),
-  },
-  {
     path: '/settings',
     name: 'settings',
     component: () => import('./pages/SettingsPage.vue'),
   },
 
-  // Electron child-window-only routes
+  // Electron child-window & Pop-out Companion Control Window routes
   {
     path: '/panel',
     name: 'detached-panel',
@@ -65,7 +60,18 @@ export const appRoutes: RouteRecordRaw[] = [
     component: () => import('./pages/CompanionPage.vue'),
   },
 
-  // Legacy deep-link redirects -> unified Home / Settings
+  // Legacy deep-link redirects -> unified Project Workspace (with Companion Fast Drawer for /companion-center)
+  {
+    path: '/companion-center',
+    name: 'companion-center',
+    redirect: (to) => ({
+      path: '/',
+      query: {
+        ...to.query,
+        companion: 'drawer',
+      },
+    }),
+  },
   { path: '/agent-center', redirect: '/settings' },
   { path: '/workbench', redirect: '/space' },
   { path: '/code-editor', redirect: '/' },

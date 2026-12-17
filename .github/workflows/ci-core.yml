@@ -103,6 +103,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 11.0.100
@@ -130,7 +134,7 @@ jobs:
 
       - name: Stage reviewed Bubblewrap
         run: |
-          node scripts/setup-bubblewrap.mjs
+          bun scripts/setup-bubblewrap.mjs
           echo "TINADEC_TOOLS_BWRAP_PATH=$GITHUB_WORKSPACE/native/bwrap/bwrap" >> "$GITHUB_ENV"
 
       - name: Cache pinned ripgrep
@@ -140,7 +144,7 @@ jobs:
           key: ripgrep-${{ runner.os }}-${{ hashFiles('scripts/ripgrep-pin.mjs') }}
 
       - name: Stage pinned ripgrep
-        run: node scripts/setup-ripgrep.mjs
+        run: bun scripts/setup-ripgrep.mjs
 
       - name: Restore
         run: dotnet restore TinadecOffice.slnx
@@ -164,6 +168,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 11.0.100
@@ -183,20 +191,38 @@ jobs:
           key: ripgrep-${{ runner.os }}-${{ hashFiles('scripts/ripgrep-pin.mjs') }}
 
       - name: Stage pinned ripgrep
-        run: node scripts/setup-ripgrep.mjs
+        run: bun scripts/setup-ripgrep.mjs
 
       - name: Restore
-        run: dotnet restore TinadecOffice.slnx
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          Remove-Item Env:Version, Env:Ice-Version -ErrorAction SilentlyContinue
+          dotnet restore TinadecOffice.slnx
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build
-        run: dotnet build TinadecOffice.slnx --no-restore
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          Remove-Item Env:Version, Env:Ice-Version -ErrorAction SilentlyContinue
+          dotnet build TinadecOffice.slnx --no-restore
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       # Advisory while the pre-existing ACP dogfood and 250ms wake-threshold tests are red on
       # Windows. The full solution still runs; remove continue-on-error after those baseline
       # failures are fixed so gate-core becomes blocking for this job too.
       - name: Test full solution
         continue-on-error: true
-        run: dotnet test TinadecOffice.slnx --no-build --verbosity minimal
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          Remove-Item Env:Version, Env:Ice-Version -ErrorAction SilentlyContinue
+          dotnet test TinadecOffice.slnx --no-build --verbosity minimal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   postgres-storage:
     name: PostgreSQL Storage
@@ -285,8 +311,20 @@ jobs:
 
       # No -p:PublishAot here: TinadecTools.csproj declares it, and a global property would
       # also reach the netstandard2.0 analyzer project, which rejects AOT outright.
-      - name: Publish TinadecTools
+      - name: Publish TinadecTools (POSIX)
+        if: runner.os != 'Windows'
+        shell: bash
         run: dotnet publish TinadecTools/TinadecTools.csproj -c Release -r ${{ matrix.rid }} -o aot-out
+
+      - name: Publish TinadecTools (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          Remove-Item Env:Version, Env:Ice-Version -ErrorAction SilentlyContinue
+          dotnet publish TinadecTools/TinadecTools.csproj -c Release -r ${{ matrix.rid }} -o aot-out
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       # A publish that succeeds can still produce a binary that dies on startup, so the gate
       # also asks it for the tool manifest. The first stdout line must be the JSON response:
@@ -308,6 +346,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 11.0.100
@@ -321,7 +363,7 @@ jobs:
             nuget-${{ runner.os }}-
 
       - name: Build Core with AOT and trim analyzers
-        run: node scripts/aot-readiness.mjs --solution TinadecCore/TinadecCore.slnx --out aot-readiness
+        run: bun scripts/aot-readiness.mjs --solution TinadecCore/TinadecCore.slnx --out aot-readiness
 
       - name: Upload readiness report
         uses: actions/upload-artifact@v7

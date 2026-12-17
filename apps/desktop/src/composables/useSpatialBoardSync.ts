@@ -28,6 +28,7 @@ import {
 import {
   SPATIAL_WHITEBOARD_DEFAULTS,
   extractMentions,
+  isPendingAiProposalProps,
   sanitizeSpatialBoardWidgetProps,
   type SpatialAlignMode,
   type SpatialBoardWidgetProps,
@@ -77,6 +78,8 @@ const ALL_OBJECT_KINDS: readonly DesktopSpatialObjectKind[] = [
 
 export interface UseSpatialBoardSyncOptions {
   sessionKey: MaybeRefOrGetter<string>
+  /** Optional first-class boardId (`brd_...` or `prj:...`), backward compatible with `sessionKey`. */
+  boardId?: MaybeRefOrGetter<string | null | undefined>
   displayName?: MaybeRefOrGetter<string>
   color?: string
   onFollowViewport?: (viewport: SpatialViewport) => void
@@ -84,6 +87,25 @@ export interface UseSpatialBoardSyncOptions {
   fetchImpl?: typeof fetch
   adapter?: ISpatialSyncAdapter
   endpoint?: EndpointInput | (() => EndpointInput)
+}
+
+export interface SpatialHumanLockInfo {
+  clientId: string
+  displayName: string
+  color: string
+}
+
+export interface PublishSpatialBoardToDenvInput {
+  bindingId: string
+  channelId?: string | null
+  title?: string | null
+}
+
+export interface PublishSpatialBoardToDenvResult {
+  ok: boolean
+  boardId: string
+  remoteBoardId?: string | null
+  message?: string
 }
 
 interface PersistedBoardBlob {
@@ -112,6 +134,12 @@ function isRemoteSessionKey(key: string): boolean {
   const trimmed = key.trim()
   if (!trimmed || trimmed.startsWith('draft:')) return false
   return GUID_RE.test(trimmed)
+}
+
+function isRemoteBoardId(boardId: string | null | undefined): boolean {
+  const trimmed = (boardId ?? '').trim()
+  if (!trimmed || trimmed.startsWith('draft:')) return false
+  return trimmed.length >= 3
 }
 
 function safeStorageGet(key: string): string | null {
@@ -293,10 +321,16 @@ function fromWireCollaborator(raw: unknown): SpatialCollaboratorPresence | null 
       : typeof rec.followingClientId === 'string'
         ? rec.followingClientId
         : null,
+    ...(Array.isArray(rec.dragging_object_ids ?? rec.draggingObjectIds)
+      ? {
+          draggingObjectIds: ((rec.dragging_object_ids ?? rec.draggingObjectIds) as unknown[])
+            .filter((item): item is string => typeof item === 'string' && item.trim().length > 0),
+        }
+      : {}),
     updatedAtUnixMs: Number.isFinite(Number(rec.updated_at_unix_ms ?? rec.updatedAtUnixMs))
       ? Number(rec.updated_at_unix_ms ?? rec.updatedAtUnixMs)
       : Date.now(),
-  }
+  } as SpatialCollaboratorPresence & { draggingObjectIds?: string[] }
 }
 
 function fromWireReply(raw: unknown): SpatialCommentReply | null {
@@ -358,6 +392,7 @@ function fromWireComment(raw: unknown): SpatialCommentPin | null {
 
 interface WebSocketAdapterOptions {
   sessionId: string
+  boardId?: string | null
   clientId: string
   displayName: string
   color: string
@@ -436,7 +471,10 @@ class SpatialWebSocketSyncAdapter implements ISpatialSyncAdapter {
     try {
       const base = resolveWebGatewayBase()
       const storageId = sessionStorageId(this.opts.sessionId, this.opts.endpoint)
-      const rawPath = `/api/v1/sessions/${encodeURIComponent(this.opts.sessionId)}/spatial-board/ops`
+      const useBoardRoute = Boolean(this.opts.boardId?.trim())
+      const rawPath = useBoardRoute
+        ? `/api/v1/spatial-boards/${encodeURIComponent(this.opts.boardId!.trim())}/ops`
+        : `/api/v1/sessions/${encodeURIComponent(this.opts.sessionId)}/spatial-board/ops`
       const routedPath = rewriteApiPathForEndpoint(rawPath, this.opts.endpoint, { gatewayBase: base })
       const response = await fetcher(
         `${base}${routedPath}`,
@@ -449,6 +487,7 @@ class SpatialWebSocketSyncAdapter implements ISpatialSyncAdapter {
             ...Object.fromEntries(storageHeaders(rawPath, { storageId, endpointId: this.opts.endpoint }).entries()),
           },
           body: JSON.stringify({
+            ...(useBoardRoute ? { board_id: this.opts.boardId!.trim() } : {}),
             client_id: this.opts.clientId,
             base_seq: baseSeq,
             ops: wireOps,
@@ -477,6 +516,9 @@ class SpatialWebSocketSyncAdapter implements ISpatialSyncAdapter {
       if (presence.selection !== undefined) {
         payload.selection = presence.selection
       }
+      if (presence.draggingObjectIds !== undefined) {
+        payload.dragging_object_ids = presence.draggingObjectIds
+      }
       if (presence.viewport !== undefined) {
         payload.viewport = presence.viewport
       }
@@ -498,7 +540,10 @@ class SpatialWebSocketSyncAdapter implements ISpatialSyncAdapter {
     try {
       const base = resolveWebGatewayBase()
       const storageId = sessionStorageId(this.opts.sessionId, this.opts.endpoint)
-      const rawPath = `/api/v1/sessions/${encodeURIComponent(this.opts.sessionId)}/spatial-board`
+      const useBoardRoute = Boolean(this.opts.boardId?.trim())
+      const rawPath = useBoardRoute
+        ? `/api/v1/spatial-boards/${encodeURIComponent(this.opts.boardId!.trim())}`
+        : `/api/v1/sessions/${encodeURIComponent(this.opts.sessionId)}/spatial-board`
       const response = await fetcher(
         `${base}${rewriteApiPathForEndpoint(rawPath, this.opts.endpoint, { gatewayBase: base })}`,
         {
@@ -540,6 +585,7 @@ class SpatialWebSocketSyncAdapter implements ISpatialSyncAdapter {
 
     const wsUrl = resolveEndpointSpatialBoardWsUrl({
       sessionId: this.opts.sessionId,
+      boardId: this.opts.boardId,
       endpoint: this.opts.endpoint,
       gatewayBase: base,
       query: params,
@@ -786,6 +832,12 @@ export function useSpatialBoardSync(options: UseSpatialBoardSyncOptions) {
   const followingClientId = ref<string | null>(null)
 
   let currentSessionKey = ''
+  let currentBoardId: string | null = null
+  const effectiveBoardId = ref<string>(
+    (options.boardId ? toValue(options.boardId) : null)?.trim()
+    || (toValue(options.sessionKey) || 'draft:free').trim()
+    || 'draft:free',
+  )
   let activeAdapter: ISpatialSyncAdapter | null = null
   let activeWsAdapter: SpatialWebSocketSyncAdapter | null = null
   let unsubscribeDoc: (() => void) | null = null
@@ -911,33 +963,43 @@ export function useSpatialBoardSync(options: UseSpatialBoardSyncOptions) {
 
   function bindSession(sessionKey: string, force = false): void {
     const normalized = (sessionKey || 'draft:free').trim() || 'draft:free'
+    const explicitBoardId = (options.boardId ? toValue(options.boardId) : null)?.trim() || null
+    const nextEffectiveBoardId = explicitBoardId || normalized
     // A peer switch with the same session id must tear down the old socket and
     // rebuild it against the newly selected device. Without the endpoint in
     // this identity, the UI silently keeps editing whichever device was active
     // when the Spatial page first mounted.
-    if (!force && normalized === currentSessionKey && unsubscribeDoc && toEndpointId(endpointScope) === toEndpointId(currentEndpointScope(
-      typeof options.endpoint === 'function' ? options.endpoint() : options.endpoint,
-    ))) return
+    if (
+      !force
+      && normalized === currentSessionKey
+      && explicitBoardId === currentBoardId
+      && unsubscribeDoc
+      && toEndpointId(endpointScope) === toEndpointId(currentEndpointScope(
+        typeof options.endpoint === 'function' ? options.endpoint() : options.endpoint,
+      ))
+    ) return
 
     teardownConnection()
     currentSessionKey = normalized
+    currentBoardId = explicitBoardId
+    effectiveBoardId.value = nextEffectiveBoardId
     followingClientId.value = null
     lastFollowedViewportKey = ''
     activeGuides.value = []
     collaborators.value = []
 
     const nextDoc = new SpatialMultiplayerDocument({
-      sessionId: normalized,
+      sessionId: nextEffectiveBoardId,
       writerId: clientId,
     })
-    comments.value = restoreLocal(normalized, nextDoc)
+    comments.value = restoreLocal(nextEffectiveBoardId, nextDoc)
     doc.value = nextDoc
     revision.value++
 
     unsubscribeDoc = nextDoc.subscribe(() => {
       collaborators.value = nextDoc.getCollaborators()
       revision.value++
-      persistLocal(currentSessionKey)
+      persistLocal(effectiveBoardId.value)
     })
 
     if (options.adapter) {
@@ -948,9 +1010,10 @@ export function useSpatialBoardSync(options: UseSpatialBoardSyncOptions) {
       return
     }
 
-    if (isRemoteSessionKey(normalized)) {
+    if (isRemoteBoardId(explicitBoardId) || isRemoteSessionKey(normalized)) {
       const wsAdapter = new SpatialWebSocketSyncAdapter({
         sessionId: normalized,
+        boardId: isRemoteBoardId(explicitBoardId) ? explicitBoardId : null,
         endpoint: endpointScope,
         clientId,
         displayName: resolvedDisplayName(),
@@ -959,7 +1022,7 @@ export function useSpatialBoardSync(options: UseSpatialBoardSyncOptions) {
         webSocketFactory: options.webSocketFactory,
         onCommentsSnapshot: (pins) => {
           comments.value = pins
-          persistLocal(currentSessionKey)
+          persistLocal(effectiveBoardId.value)
         },
         onCommentEvent: applyCommentEvent,
         onStatusChange: (status) => {
@@ -978,11 +1041,12 @@ export function useSpatialBoardSync(options: UseSpatialBoardSyncOptions) {
   watch(
     [
       () => toValue(options.sessionKey),
+      () => (options.boardId ? toValue(options.boardId) : null),
       () => toEndpointId(currentEndpointScope(
         typeof options.endpoint === 'function' ? options.endpoint() : options.endpoint,
       )),
     ],
-    ([key, endpointId]) => {
+    ([key, _boardId, endpointId]) => {
       const nextEndpoint = currentEndpointScope(endpointId)
       const endpointChanged = toEndpointId(endpointScope) !== toEndpointId(nextEndpoint)
       endpointScope = nextEndpoint
@@ -1800,6 +1864,83 @@ export function useSpatialBoardSync(options: UseSpatialBoardSyncOptions) {
     }
   }
 
+  const humanLockedObjects = computed<Record<string, SpatialHumanLockInfo>>(() => {
+    const locks: Record<string, SpatialHumanLockInfo> = {}
+    for (const collab of collaborators.value) {
+      if (collab.clientId === clientId || collab.role === 'ai') continue
+      const draggingIds = (collab as SpatialCollaboratorPresence & { draggingObjectIds?: string[] }).draggingObjectIds ?? []
+      for (const id of draggingIds) {
+        locks[id] = {
+          clientId: collab.clientId,
+          displayName: collab.displayName,
+          color: collab.color,
+        }
+      }
+    }
+    return locks
+  })
+
+  const pendingProposals = computed<SpatialDocObject[]>(() =>
+    sortedObjects.value.filter((obj) => !obj.deleted && isPendingAiProposalProps(obj.props)),
+  )
+
+  function acceptProposal(objectId: string): void {
+    const target = objectsById.value[objectId]
+    if (!target) return
+    updateObjectProps(objectId, {
+      proposal: false,
+      proposal_layer: false,
+      proposal_status: 'accepted',
+    })
+  }
+
+  function dismissProposal(objectId: string): void {
+    const target = objectsById.value[objectId]
+    if (!target) return
+    deleteObjects([objectId])
+  }
+
+  async function publishToDenvChannel(
+    input: PublishSpatialBoardToDenvInput,
+  ): Promise<PublishSpatialBoardToDenvResult> {
+    const boardKey = effectiveBoardId.value
+    const fetcher = resolveFetcher()
+    if (!fetcher) {
+      return { ok: false, boardId: boardKey, message: 'Fetch unavailable' }
+    }
+    const base = resolveWebGatewayBase()
+    const storageId = sessionStorageId(currentSessionKey, endpointScope)
+    const rawPath = `/api/v1/spatial-boards/${encodeURIComponent(boardKey)}/publish`
+    const response = await fetcher(
+      `${base}${rewriteApiPathForEndpoint(rawPath, endpointScope, { gatewayBase: base })}`,
+      {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/json',
+          ...Object.fromEntries(storageHeaders(rawPath, { storageId, endpointId: endpointScope }).entries()),
+        },
+        body: JSON.stringify({
+          board_id: boardKey,
+          binding_id: input.bindingId,
+          ...(input.channelId?.trim() ? { channel_id: input.channelId.trim() } : {}),
+          ...(input.title?.trim() ? { title: input.title.trim() } : {}),
+        }),
+      },
+    )
+    if (!response.ok) {
+      const errText = await response.text().catch(() => response.statusText)
+      return { ok: false, boardId: boardKey, message: errText || response.statusText }
+    }
+    const data = (await response.json().catch(() => ({}))) as Record<string, unknown>
+    return {
+      ok: true,
+      boardId: boardKey,
+      remoteBoardId: typeof data.remote_board_id === 'string' ? data.remote_board_id : null,
+    }
+  }
+
   async function refreshFromServer(): Promise<void> {
     if (!activeWsAdapter) return
     await activeWsAdapter.fetchSnapshotRest()
@@ -1816,11 +1957,14 @@ export function useSpatialBoardSync(options: UseSpatialBoardSyncOptions) {
   return {
     doc,
     clientId,
+    effectiveBoardId,
     objectsByKind,
     sortedObjects,
     objectsById,
     comments,
     collaborators,
+    humanLockedObjects,
+    pendingProposals,
     activeGuides,
     syncStatus,
     followingClientId,
@@ -1838,6 +1982,9 @@ export function useSpatialBoardSync(options: UseSpatialBoardSyncOptions) {
     createMediaTile,
     createConnector,
     updateObjectProps,
+    acceptProposal,
+    dismissProposal,
+    publishToDenvChannel,
     moveObjectsWithSnap,
     clearActiveGuides,
     reparentObject,

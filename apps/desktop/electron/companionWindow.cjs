@@ -24,6 +24,7 @@ const BLUR_SETTLE_MS = 120;
 const PERSIST_DELAY_MS = 200;
 
 let win = null;
+let controlWin = null;
 let side = 'right';
 let centerY = null;
 let displayId = null;
@@ -42,6 +43,47 @@ function companionWindowUrl() {
   const hash = '/companion';
   if (isDev) return `${process.env.VITE_DEV_SERVER_URL}?splash=0#${hash}`;
   return appBundleUrl({ hash, query: { splash: '0' } });
+}
+
+function companionControlWindowUrl(options = {}) {
+  const params = new URLSearchParams({ mode: 'overview' });
+  if (typeof options.companionId === 'string' && options.companionId.trim()) {
+    params.set('companionId', options.companionId.trim());
+  }
+  if (typeof options.tab === 'string' && options.tab.trim()) {
+    params.set('tab', options.tab.trim());
+  }
+  const hash = `/companion?${params.toString()}`;
+  if (isDev) return `${process.env.VITE_DEV_SERVER_URL}?splash=0#${hash}`;
+  return appBundleUrl({ hash, query: { splash: '0' } });
+}
+
+function buildCompanionControlWindowOptions(bounds, platform = process.platform) {
+  const options = {
+    ...bounds,
+    minWidth: geometry.CONTROL_WINDOW.minWidth,
+    minHeight: geometry.CONTROL_WINDOW.minHeight,
+    title: 'Tinadec Companion Control Window',
+    frame: true,
+    resizable: true,
+    maximizable: true,
+    minimizable: true,
+    fullscreenable: true,
+    skipTaskbar: false,
+    alwaysOnTop: false,
+    show: false,
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  };
+  if (platform !== 'darwin') {
+    options.icon = path.join(__dirname, '..', isDev ? 'public' : 'dist', 'tinadec.ico');
+  }
+  return options;
 }
 
 function buildCompanionWindowOptions(bounds, platform = process.platform) {
@@ -333,6 +375,52 @@ async function createCompanionWindow() {
   return snapshot();
 }
 
+function controlWindowSnapshot() {
+  return {
+    open: Boolean(controlWin && !controlWin.isDestroyed()),
+    mode: 'overview',
+  };
+}
+
+/**
+ * Open or focus the independent Pop-out Companion Control Window (`#/companion?mode=overview`),
+ * inspired by Cursor's independent agent window. Shares live backend & BroadcastChannel state
+ * with the main project workspace.
+ */
+async function openCompanionControlWindow(options = {}) {
+  if (controlWin && !controlWin.isDestroyed()) {
+    if (controlWin.isMinimized()) controlWin.restore();
+    controlWin.show();
+    controlWin.focus();
+    if (options && (options.companionId || options.tab)) {
+      await controlWin.loadURL(companionControlWindowUrl(options));
+    }
+    return controlWindowSnapshot();
+  }
+  const area = displayFor().workArea;
+  const bounds = geometry.controlWindowBounds(area);
+  const created = new BrowserWindow(buildCompanionControlWindowOptions(bounds, process.platform));
+  controlWin = created;
+  attachExternalLinkGuards(created.webContents);
+  created.on('closed', () => {
+    if (controlWin === created) controlWin = null;
+  });
+  created.once('ready-to-show', () => {
+    if (!created.isDestroyed()) {
+      created.show();
+      created.focus();
+    }
+  });
+  await created.loadURL(companionControlWindowUrl(options));
+  return controlWindowSnapshot();
+}
+
+function closeCompanionControlWindow() {
+  if (controlWin && !controlWin.isDestroyed()) controlWin.close();
+  controlWin = null;
+  return true;
+}
+
 function closeCompanionWindow() {
   clearTimeout(blurTimer);
   clearTimeout(saveTimer);
@@ -342,6 +430,7 @@ function closeCompanionWindow() {
   mode = 'capsule';
   if (win && !win.isDestroyed()) win.close();
   win = null;
+  closeCompanionControlWindow();
 }
 
 /** Show or hide the whole companion when the settings switch flips. */
@@ -352,7 +441,9 @@ async function applyCompanionMode(enabled) {
 }
 
 function isCompanionWindowSender(sender) {
-  return Boolean(win && !win.isDestroyed() && win.webContents.id === sender.id);
+  const isCapsuleOrPanel = Boolean(win && !win.isDestroyed() && win.webContents.id === sender.id);
+  const isControl = Boolean(controlWin && !controlWin.isDestroyed() && controlWin.webContents.id === sender.id);
+  return isCapsuleOrPanel || isControl;
 }
 
 function expandCompanionWindow() {
@@ -365,9 +456,12 @@ function collapseCompanionWindow() {
 
 module.exports = {
   applyCompanionMode,
+  buildCompanionControlWindowOptions,
   buildCompanionWindowOptions,
+  closeCompanionControlWindow,
   closeCompanionWindow,
   collapseCompanionWindow,
+  controlWindowSnapshot,
   createCompanionWindow,
   dragEnd,
   dragMove,
@@ -375,6 +469,7 @@ module.exports = {
   flushPersistence,
   isCompanionWindowSender,
   moveTo,
+  openCompanionControlWindow,
   saveAnchor,
   scheduleCollapseCheck,
   setCapsuleReveal,

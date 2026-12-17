@@ -209,11 +209,11 @@ function changeView(mode: 'flat' | 'space') {
   viewMenuTrigger?.focus({ preventScroll: true })
   emit('change-view', mode)
 }
-/** The observing page is a third destination, not a third session view. */
-function openCompanionCenter() {
+/** Switch directly to the project Board view from the workspace view menu. */
+function openBoardView() {
   viewMenu.value?.hidePopover()
   viewMenuTrigger?.focus({ preventScroll: true })
-  emit('go-companion-center')
+  emit('go-board')
 }
 
 function handleOpenInterconnectNetwork() {
@@ -592,6 +592,7 @@ try {
 
 const currentRoutePath = computed(() => injectedRoute?.path ?? '')
 const isGlobalBoardActive = computed(() => currentRoutePath.value === '/board')
+const isBoardRoute = computed(() => isGlobalBoardActive.value || currentRoutePath.value.startsWith('/projects/'))
 
 function isProjectHubActive(project: ProjectDto | null): boolean {
   if (!project) return false
@@ -1271,7 +1272,7 @@ watch([displayName, () => props.collapsed], async () => {
           popovertargetaction="toggle"
           @click="openViewMenu"
         >
-          <Users v-if="companionCenterActive" :size="16" /><Waypoints v-else-if="spaceActive" :size="16" /><LayoutGrid v-else :size="16" />
+          <Waypoints v-if="spaceActive" :size="16" /><LayoutGrid v-else :size="16" />
         </UiButton>
         <UiButton
           variant="ghost"
@@ -1323,9 +1324,9 @@ watch([displayName, () => props.collapsed], async () => {
       @close="menuTarget = null"
     />
     <div :id="viewMenuId" ref="viewMenu" popover class="sidebar-view-menu" :style="viewMenuStyle" role="dialog" :aria-label="t('space.switchView')" @beforetoggle="updateViewMenuState">
-      <button :aria-pressed="!spaceActive && !companionCenterActive" :autofocus="!spaceActive && !companionCenterActive" @click="changeView('flat')"><LayoutGrid :size="18" />{{ t('space.flat') }}</button>
-      <button :aria-pressed="!!spaceActive" :autofocus="!!spaceActive" @click="changeView('space')"><Waypoints :size="18" />{{ t('space.title') }}</button>
-      <button type="button" :aria-pressed="!!companionCenterActive" :autofocus="!!companionCenterActive" @click="openCompanionCenter"><Users :size="18" />{{ t('space.companionCenter') }}</button>
+      <button type="button" :aria-pressed="!spaceActive && !isBoardRoute" :autofocus="!spaceActive && !isBoardRoute" data-testid="sidebar-view-chat" @click="changeView('flat')"><MessageSquare :size="18" />{{ t('workspaceAxis.chatView') }}</button>
+      <button type="button" :aria-pressed="!!spaceActive" :autofocus="!!spaceActive" data-testid="sidebar-view-canvas" @click="changeView('space')"><Waypoints :size="18" />{{ t('workspaceAxis.canvasView') }}</button>
+      <button type="button" :aria-pressed="isBoardRoute" :autofocus="isBoardRoute" data-testid="sidebar-view-board" @click="openBoardView"><LayoutGrid :size="18" />{{ t('workspaceAxis.boardView') }}</button>
     </div>
     <div
       :id="optionsMenuId"

@@ -2,13 +2,14 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { Handle, Position } from '@vue-flow/core'
 import { NodeResizer } from '@vue-flow/node-resizer'
-import { Bot } from '@lucide/vue'
+import { Bot, Check, Sparkles, X } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import type { ProjectBoardTaskDto } from '@/api'
 import SpatialTaskStatusCapsule from './SpatialTaskStatusCapsule.vue'
 import {
   SPATIAL_STICKY_PALETTE,
   SPATIAL_STICKY_TONES,
+  isPendingAiProposalProps,
   isStickyTone,
   type SpatialStickyProps,
   type SpatialStickyTone,
@@ -37,6 +38,8 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   'update:text': [text: string]
   'update:tone': [tone: SpatialStickyTone]
+  'accept-proposal': [id: string]
+  'dismiss-proposal': [id: string]
   'open-board-task': [
     payload: {
       taskId: string | null
@@ -57,6 +60,7 @@ const resolvedTone = computed<SpatialStickyTone>(() => {
 })
 const resolvedAuthorName = computed(() => props.authorName ?? props.data?.authorName ?? '')
 const resolvedAuthorKind = computed<'human' | 'ai'>(() => props.authorKind ?? props.data?.authorKind ?? 'human')
+const isPendingProposal = computed(() => isPendingAiProposalProps(props.data))
 const resolvedBoardTaskId = computed(() => props.board_task_id ?? props.data?.board_task_id ?? null)
 const resolvedBoardTaskKey = computed(() => props.board_task_key ?? props.data?.board_task_key ?? null)
 const resolvedLinkedTask = computed(() => props.linkedTask ?? props.data?.linkedTask ?? null)
@@ -102,9 +106,10 @@ function selectTone(tone: SpatialStickyTone) {
 <template>
   <article
     class="spatial-sticky-node"
-    :class="{ 'is-selected': selected, 'is-editing': editing }"
+    :class="{ 'is-selected': selected, 'is-editing': editing, 'is-ai-proposal': isPendingProposal }"
     :data-sticky-id="id"
     :data-sticky-tone="resolvedTone"
+    :data-ai-proposal="isPendingProposal ? 'pending' : undefined"
     :style="{
       '--sticky-bg': palette.bg,
       '--sticky-border': palette.border,
@@ -145,6 +150,33 @@ function selectTone(tone: SpatialStickyTone) {
         :data-sticky-tone-btn="toneOption"
         @click.stop="selectTone(toneOption)"
       />
+    </div>
+
+    <div v-if="isPendingProposal" class="spatial-proposal-bar nodrag nopan" data-testid="spatial-ai-proposal-badge">
+      <span class="spatial-proposal-label">
+        <Sparkles :size="11" aria-hidden="true" />
+        {{ t('space.unified.aiProposalBadge') }}
+      </span>
+      <div class="spatial-proposal-actions">
+        <button
+          type="button"
+          class="spatial-proposal-btn is-accept"
+          data-testid="spatial-proposal-accept-btn"
+          @click.stop="emit('accept-proposal', id)"
+        >
+          <Check :size="11" aria-hidden="true" />
+          {{ t('space.unified.acceptProposal') }}
+        </button>
+        <button
+          type="button"
+          class="spatial-proposal-btn is-dismiss"
+          data-testid="spatial-proposal-dismiss-btn"
+          @click.stop="emit('dismiss-proposal', id)"
+        >
+          <X :size="11" aria-hidden="true" />
+          {{ t('space.unified.dismissProposal') }}
+        </button>
+      </div>
     </div>
 
     <div v-if="hasBoardTaskLink" class="spatial-sticky-badge-row">
@@ -211,6 +243,60 @@ function selectTone(tone: SpatialStickyTone) {
   box-shadow:
     0 0 0 2px var(--accent-primary, #7c3aed),
     0 12px 28px rgba(15, 23, 42, 0.14);
+}
+
+.spatial-sticky-node.is-ai-proposal {
+  border-style: dashed;
+  border-width: 1.5px;
+  border-color: color-mix(in srgb, var(--accent-primary, #7c3aed) 72%, var(--sticky-border));
+}
+
+.spatial-proposal-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 6px;
+  padding: 3px 6px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--accent-primary, #7c3aed) 14%, var(--sticky-bg));
+  font-size: 10.5px;
+}
+
+.spatial-proposal-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+  color: var(--accent-primary, #6d28d9);
+}
+
+.spatial-proposal-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.spatial-proposal-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: 0;
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.spatial-proposal-btn.is-accept {
+  background: #10b981;
+  color: #ffffff;
+}
+
+.spatial-proposal-btn.is-dismiss {
+  background: rgba(100, 116, 139, 0.22);
+  color: var(--sticky-text);
 }
 
 .spatial-sticky-palette {

@@ -86,6 +86,7 @@ public sealed class ToolDispatcher : ILeaseFencedToolDispatcher
     private readonly ILifecycleHookService? _lifecycleHooks;
     private readonly WorkspaceDiagnosticsCollector _diagnostics;
     private readonly IContextMemoryService? _contextMemory;
+    private readonly ISpatialCanvasToolGateway? _spatialCanvas;
 
     public ToolDispatcher(
         IToolProvider provider,
@@ -118,7 +119,8 @@ public sealed class ToolDispatcher : ILeaseFencedToolDispatcher
         ITinadecConfigToolGateway? tinadecConfig = null,
         ILifecycleHookService? lifecycleHooks = null,
         WorkspaceDiagnosticsCollector? diagnostics = null,
-        IContextMemoryService? contextMemory = null)
+        IContextMemoryService? contextMemory = null,
+        ISpatialCanvasToolGateway? spatialCanvas = null)
     {
         _provider = provider;
         _scopeResolver = scopeResolver;
@@ -151,6 +153,7 @@ public sealed class ToolDispatcher : ILeaseFencedToolDispatcher
         _lifecycleHooks = lifecycleHooks;
         _diagnostics = diagnostics ?? WorkspaceDiagnosticsCollector.Default;
         _contextMemory = contextMemory;
+        _spatialCanvas = spatialCanvas;
     }
 
     public Task<ToolDispatchResultDto> ExecuteAsync(ToolDispatchRequestDto request, CancellationToken cancellationToken = default) =>
@@ -1042,6 +1045,11 @@ public sealed class ToolDispatcher : ILeaseFencedToolDispatcher
             return _tinadecConfig is null
                 ? new ToolWireResponseDto { CallId = wire.ToolCallId, IsSuccess = false, Error = "Workbench configuration tools are not available in this host." }
                 : await _tinadecConfig.ExecuteAsync(wire.ToolId, scope, wire, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (CoreVirtualToolPolicy.IsCanvasTool(wire.ToolId))
+        {
+            return await CoreSpatialCanvasTools.ExecuteAsync(_spatialCanvas, scope, wire, cancellationToken).ConfigureAwait(false);
         }
 
         if (CoreVirtualToolPolicy.IsReadAttachment(wire.ToolId))

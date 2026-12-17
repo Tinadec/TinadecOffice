@@ -1,0 +1,201 @@
+name: CI — Unified Gates (Core & Office UI)
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tinadec-office-unified-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1"
+
+jobs:
+  office-core-ci:
+    name: Office Core CI (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Bun 1.3.14
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.14"
+
+      - name: Setup .NET 11.0.100 SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "11.0.100"
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/*.fsproj', 'Directory.Build.props', 'global.json') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-
+
+      - name: Cache pinned ripgrep
+        uses: actions/cache@v6
+        with:
+          path: native/rg
+          key: ripgrep-${{ runner.os }}-${{ hashFiles('scripts/ripgrep-pin.mjs') }}
+
+      - name: Stage pinned ripgrep
+        run: bun scripts/setup-ripgrep.mjs
+
+      - name: Restore & Build TinadecCore (.NET 11, POSIX)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet restore TinadecCore/TinadecCore.slnx
+          dotnet build TinadecCore/TinadecCore.slnx --no-restore
+
+      - name: Restore & Build TinadecCore (.NET 11, Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          Remove-Item Env:Version, Env:Ice-Version -ErrorAction SilentlyContinue
+          dotnet restore TinadecCore/TinadecCore.slnx
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet build TinadecCore/TinadecCore.slnx --no-restore
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run TinadecCore.Architecture.Tests (POSIX)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: >-
+          dotnet test TinadecCore/tests/TinadecCore.Architecture.Tests/TinadecCore.Architecture.Tests.csproj
+          --no-build
+          --verbosity normal
+
+      - name: Run TinadecCore.Architecture.Tests (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          Remove-Item Env:Version, Env:Ice-Version -ErrorAction SilentlyContinue
+          dotnet test TinadecCore/tests/TinadecCore.Architecture.Tests/TinadecCore.Architecture.Tests.csproj `
+            --no-build `
+            --verbosity normal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run DenvBridge, SpatialBoard & OpenAPI Snapshot Tests (POSIX)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet test TinadecCore/tests/TinadecCore.Api.Tests/TinadecCore.Api.Tests.csproj \
+            --no-build \
+            --verbosity normal \
+            --filter "FullyQualifiedName~DenvBridge|FullyQualifiedName~SpatialBoard|FullyQualifiedName~CoreOpenApiSnapshot"
+          dotnet test TinadecCore/tests/TinadecCore.Harness.Tests/TinadecCore.Harness.Tests.csproj \
+            --no-build \
+            --verbosity normal \
+            --filter "FullyQualifiedName~PeerProviderProxy|FullyQualifiedName~RemoteTool|FullyQualifiedName~DenvBridge|FullyQualifiedName~Spatial"
+
+      - name: Run DenvBridge, SpatialBoard & OpenAPI Snapshot Tests (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          Remove-Item Env:Version, Env:Ice-Version -ErrorAction SilentlyContinue
+          dotnet test TinadecCore/tests/TinadecCore.Api.Tests/TinadecCore.Api.Tests.csproj `
+            --no-build `
+            --verbosity normal `
+            --filter "FullyQualifiedName~DenvBridge|FullyQualifiedName~SpatialBoard|FullyQualifiedName~CoreOpenApiSnapshot"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet test TinadecCore/tests/TinadecCore.Harness.Tests/TinadecCore.Harness.Tests.csproj `
+            --no-build `
+            --verbosity normal `
+            --filter "FullyQualifiedName~PeerProviderProxy|FullyQualifiedName~RemoteTool|FullyQualifiedName~DenvBridge|FullyQualifiedName~Spatial"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify Core OpenAPI snapshots unchanged
+        run: git diff --exit-code -- TinadecCore/tests/TinadecCore.Api.Tests/
+
+  office-ui-ci:
+    name: Office UI & Gateway CI
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - name: Setup Bun 1.3.14
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.14"
+
+      - name: Cache Bun dependencies
+        uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            bun-${{ runner.os }}-
+
+      - name: Install workspace dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build & test TinadecGateway
+        shell: bash
+        run: |
+          set -euo pipefail
+          bun run --cwd TinadecGateway build
+          bun run --cwd TinadecGateway test
+          git diff --exit-code -- TinadecGateway/tests/__snapshots__/
+
+      - name: Check Desktop OpenAPI client contract drift
+        run: bun run --cwd apps/desktop check:drift
+
+      - name: Typecheck apps/desktop (vue-tsc)
+        run: bun run --cwd apps/desktop typecheck
+
+      - name: Run apps/TinadecUI Vitest suite
+        run: bun run --cwd apps/TinadecUI test
+
+      - name: Run Desktop i18nParity & UIE registry Vitest gate
+        working-directory: apps/desktop
+        shell: bash
+        run: |
+          set -euo pipefail
+          TARGETS=("src/locales/i18nParity.test.ts")
+          while IFS= read -r file; do
+            TARGETS+=("${file#./}")
+          done < <(find src -type f \( -iname '*uieCardRegistry*.test.ts' -o -iname '*projectBoardUieScenario*.test.ts' \) | sort)
+          bunx vitest run "${TARGETS[@]}"
+
+      - name: Run full apps/desktop Vitest & script test suite
+        run: bun run --cwd apps/desktop test
+
+      - name: Build apps/desktop production Vite bundle
+        run: bun run --cwd apps/desktop build:vite
