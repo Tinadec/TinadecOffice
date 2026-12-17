@@ -7,12 +7,13 @@ import en from '@/locales/en'
 import zhCN from '@/locales/zh-CN'
 import { appRoutes } from '@/router'
 import ChatHeader from '@/components/ChatHeader.vue'
-import CompanionFastDrawer from '@/components/companion/CompanionFastDrawer.vue'
+import WelcomeScreen from '@/components/WelcomeScreen.vue'
+import AppSidebar from '@/components/AppSidebar.vue'
 import CompanionMinimalWorkspace from '@/components/companion/CompanionMinimalWorkspace.vue'
 import {
-  closeCompanionDrawer,
-  companionDrawerOpen,
-} from '@/composables/useCompanionDrawer'
+  resetWelcomeIntent,
+  useWelcomeIntent,
+} from '@/composables/useWelcomeIntent'
 import {
   resetWorkspaceCanvasState,
   useWorkspaceCanvas,
@@ -31,7 +32,7 @@ import {
   selectedConversationId,
 } from '@/lib/companionStore'
 import { companionApi, type CompanionConversation, type CompanionSummary } from '@/lib/companionApi'
-import { resetHostAccessForTests, setHostAccessStatus } from '@/lib/hostAccess'
+import { resetHostAccessForTests, setGatewayConnectionLiveness, setHostAccessStatus } from '@/lib/hostAccess'
 
 function makeI18n(locale: 'en' | 'zh-CN' = 'en') {
   return createI18n({
@@ -82,12 +83,13 @@ function track<T extends VueWrapper>(wrapper: T): T {
 
 beforeEach(() => {
   localStorage.clear()
-  closeCompanionDrawer()
+  resetWelcomeIntent()
   resetWorkspaceCanvasState()
   resetCompanionStore()
   delete (window as unknown as { tinadec?: unknown }).tinadec
   resetHostAccessForTests()
   setHostAccessStatus({ state: 'ready', managed: true })
+  setGatewayConnectionLiveness(true, true)
   homeController.projects.value = [
     {
       id: 'proj-alpha',
@@ -113,7 +115,7 @@ afterEach(() => {
     w.unmount()
   }
   mountedWrappers = []
-  closeCompanionDrawer()
+  resetWelcomeIntent()
   resetWorkspaceCanvasState()
   resetCompanionStore()
   delete (window as unknown as { tinadec?: unknown }).tinadec
@@ -121,7 +123,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('Unified Workspace Stage & /space Compatibility Redirect', () => {
+describe('Unified Workspace Stage, Segmented [ Stream | Canvas ] & /space Redirect', () => {
   it('redirects /space to /?canvas=expanded preserving sessionId and boardId, and redirects /companion-center', async () => {
     const stubbedRoutes: RouteRecordRaw[] = appRoutes.map((route) => {
       if ('redirect' in route && route.redirect) return route
@@ -155,12 +157,8 @@ describe('Unified Workspace Stage & /space Compatibility Redirect', () => {
     expect(router.currentRoute.value.query.companion).toBe('drawer')
   })
 
-  it('toggles Spatial Canvas in-place from ChatHeader and inline SpatialSlice without leaving /', async () => {
+  it('switches cleanly between Stream and Canvas via persistent ChatHeader segmented control with zero mystery icons', async () => {
     const canvas = useWorkspaceCanvas()
-    const popoutSpy = vi.fn(async () => ({ open: true, mode: 'overview' }))
-    ;(window as unknown as { tinadec?: Record<string, unknown> }).tinadec = {
-      openCompanionControlWindow: popoutSpy,
-    }
 
     const wrapper = track(mount(ChatHeader, {
       props: { currentSession: homeController.sessions.value[0] ?? null },
@@ -168,12 +166,17 @@ describe('Unified Workspace Stage & /space Compatibility Redirect', () => {
     }))
     await flushPromises()
 
+    // Mystery drawer & popout icons are completely gone from ChatHeader
+    expect(wrapper.find('[data-testid="workspace-companion-drawer-btn"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="workspace-companion-popout-btn"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="workspace-stage-switcher"]').exists()).toBe(true)
+
     expect(canvas.expanded.value).toBe(false)
     await wrapper.get('[data-testid="workspace-canvas-toggle"]').trigger('click')
     expect(canvas.expanded.value).toBe(true)
     expect(canvas.boardId.value).toBe('prj:proj-alpha')
 
-    await wrapper.get('[data-testid="workspace-canvas-toggle"]').trigger('click')
+    await wrapper.get('[data-testid="workspace-stream-tab"]').trigger('click')
     expect(canvas.expanded.value).toBe(false)
 
     // Inline SpatialSlice expansion expands in-place with focusObjectId preserved
@@ -184,14 +187,6 @@ describe('Unified Workspace Stage & /space Compatibility Redirect', () => {
     expect(canvas.expanded.value).toBe(true)
     expect(canvas.boardId.value).toBe('prj:proj-alpha')
     expect(canvas.focusObjectId.value).toBe('node-arch-1')
-
-    // Companion quick toggle & popout
-    expect(companionDrawerOpen.value).toBe(false)
-    await wrapper.get('[data-testid="workspace-companion-drawer-btn"]').trigger('click')
-    expect(companionDrawerOpen.value).toBe(true)
-
-    await wrapper.get('[data-testid="workspace-companion-popout-btn"]').trigger('click')
-    expect(popoutSpy).toHaveBeenCalledTimes(1)
 
     // ui.action formatting helper
     expect(formatUiActionMessage({
@@ -205,47 +200,128 @@ describe('Unified Workspace Stage & /space Compatibility Redirect', () => {
   })
 })
 
-describe('Minimal 2-Pane Cursor + Grok Companion Window & Fast Drawer', () => {
-  it('summons CompanionFastDrawer in-place, sends fast-path messages, and promotes to Codex composer', async () => {
-    companions.value = [makeBot({ id: 'bot-alpha', name: 'Alpha' })]
-    selectedCompanionId.value = 'bot-alpha'
+describe('Welcome Launchpad, Sidebar Companion Live Bar & Minimal 2-Pane Companion Window', () => {
+  it('switches WelcomeScreen between Project and Companion intent via pill popover and toggle button', async () => {
+    companions.value = [makeBot({ id: 'bot-nova', name: 'Nova', tagline: 'Design & architecture' })]
+    const welcomeIntent = useWelcomeIntent()
+    const popoutSpy = vi.fn(async () => ({ open: true, mode: 'overview' }))
+    ;(window as unknown as { tinadec?: Record<string, unknown> }).tinadec = {
+      isWebShim: true,
+      openCompanionControlWindow: popoutSpy,
+      onHostStatusChanged: () => () => {},
+    }
 
-    vi.spyOn(companionApi, 'listCompanions').mockResolvedValue(companions.value)
-    vi.spyOn(companionApi, 'listActivity').mockResolvedValue([])
-    vi.spyOn(companionApi, 'listAllConversations').mockResolvedValue([])
-    vi.spyOn(companionApi, 'listConnectionsOverview').mockResolvedValue([])
-    vi.spyOn(companionApi, 'getSettings').mockResolvedValue({ main_companion_id: 'bot-alpha' } as never)
-    vi.spyOn(companionApi, 'ensurePrivateConversation').mockResolvedValue({ id: 'dm-alpha', kind: 'private' } as never)
-    vi.spyOn(companionApi, 'listMessages').mockResolvedValue([
-      { id: 'm1', author_kind: 'companion', body: 'Refactor the mutex lock into a channel.' } as never,
-    ])
-    const sendSpy = vi.spyOn(companionApi, 'sendMessage').mockResolvedValue({} as never)
-
-    companionDrawerOpen.value = true
-    const wrapper = track(mount(CompanionFastDrawer, {
-      props: { boardId: 'prj:proj-alpha' },
-      global: { plugins: [makeI18n('en')] },
+    const wrapper = track(mount(WelcomeScreen, {
+      attachTo: document.body,
+      props: {
+        projects: homeController.projects.value,
+        selectedProjectId: 'proj-alpha',
+      },
+      global: {
+        plugins: [makeI18n('en')],
+        stubs: { Teleport: true },
+      },
     }))
     await flushPromises()
 
-    expect(wrapper.find('[data-testid="companion-fast-drawer"]').exists()).toBe(true)
-    expect(wrapper.get('[data-testid="companion-drawer-context"]').text()).toContain('Alpha Repo')
+    expect(welcomeIntent.mode.value).toBe('project')
+    expect(wrapper.get('[data-testid="welcome-target-pill"]').text()).toContain('Alpha Repo')
 
-    await wrapper.get('[data-testid="companion-drawer-input"]').setValue('Quick check on locks')
-    await wrapper.find('form.drawer-composer').trigger('submit')
+    // Open target popover and pick Companion
+    await wrapper.get('[data-testid="welcome-target-pill"]').trigger('click')
     await flushPromises()
-    expect(sendSpy).toHaveBeenCalledWith('dm-alpha', { body: 'Quick check on locks' })
+    expect(wrapper.find('[data-testid="welcome-target-popover"]').exists()).toBe(true)
 
-    const steerEvents: string[] = []
-    const onSteer = (e: Event) => {
-      steerEvents.push((e as CustomEvent<{ prompt: string }>).detail.prompt)
+    await wrapper.get('[data-testid="welcome-pick-companion-bot-nova"]').trigger('click')
+    await flushPromises()
+    expect(welcomeIntent.mode.value).toBe('companion')
+    expect(selectedCompanionId.value).toBe('bot-nova')
+    expect(wrapper.get('[data-testid="welcome-target-pill"]').text()).toContain('Nova')
+
+    // Toggle button flips smoothly back to project
+    await wrapper.get('[data-testid="welcome-intent-toggle"]').trigger('click')
+    expect(welcomeIntent.mode.value).toBe('project')
+
+    // Popout Companion Window from popover
+    await wrapper.get('[data-testid="welcome-target-pill"]').trigger('click')
+    await wrapper.get('[data-testid="welcome-open-companion-window"]').trigger('click')
+    expect(popoutSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows calm Companions live bar above AppSidebar footer with zero mystery view-switcher button', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString()
+      if (url.includes('board/summary')) {
+        return new Response(JSON.stringify({ needs_action_count: 0 }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })
+      }
+      if (url.includes('peers') || url.includes('peer-devices')) {
+        return new Response(JSON.stringify({ devices: [], mounts: [] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })
+      }
+      if (url.includes('orchestration')) {
+        return new Response(JSON.stringify({ nodes: [], edges: [] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })
+      }
+      return new Response(JSON.stringify([]), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    })
+    companions.value = [makeBot({ id: 'bot-alpha', name: 'Alpha' })]
+    liveProposals.value = [
+      {
+        proposalId: 'prop-sidebar-1',
+        companionId: 'bot-alpha',
+        conversationId: null,
+        kind: 'mandate',
+        action: 'Check PR',
+        summary: 'Ready for review',
+        status: 'proposed',
+        payload: null,
+      },
+    ]
+    const popoutSpy = vi.fn(async () => ({ open: true, mode: 'overview' }))
+    ;(window as unknown as { tinadec?: Record<string, unknown> }).tinadec = {
+      isWebShim: true,
+      openCompanionControlWindow: popoutSpy,
+      onHostStatusChanged: () => () => {},
     }
-    window.addEventListener('tinadec:live-digest-fill-steer', onSteer)
-    await wrapper.get('[data-testid="companion-drawer-promote-btn"]').trigger('click')
-    window.removeEventListener('tinadec:live-digest-fill-steer', onSteer)
 
-    expect(steerEvents).toEqual(['Refactor the mutex lock into a channel.'])
-    expect(companionDrawerOpen.value).toBe(false)
+    const wrapper = track(mount(AppSidebar, {
+      props: {
+        projects: homeController.projects.value,
+        sessions: homeController.sessions.value,
+        collapsed: false,
+      },
+      global: {
+        plugins: [makeI18n('en')],
+        stubs: {
+          BrandLogo: true,
+          TinadecCalligraphy: true,
+          PersonalAvatar: true,
+        },
+      },
+    }))
+    await flushPromises()
+
+    // Mystery 4th bottom-left view-switcher button & popover are completely removed
+    expect(wrapper.find('.sidebar-view-menu').exists()).toBe(false)
+    expect(wrapper.findAll('.sidebar-footer-action')).toHaveLength(3)
+    expect(wrapper.find('[data-testid="sidebar-denv-live-dot"]').exists()).toBe(true)
+
+    // Companions live bar sits above footer with subtle amber dot for pending proposal & launches window
+    const bar = wrapper.get('[data-testid="sidebar-companion-bar"]')
+    expect(bar.text()).toContain('Companions')
+    expect(bar.find('[data-testid="sidebar-companion-pending-dot"]').exists()).toBe(true)
+    await bar.trigger('click')
+    expect(popoutSpy).toHaveBeenCalledTimes(1)
   })
 
   it('renders minimal 2-pane Companion workspace with zero 5-tab chrome, status dots, inline proposals, and hidden-by-default info drawer', async () => {

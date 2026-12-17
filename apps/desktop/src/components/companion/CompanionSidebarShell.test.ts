@@ -168,28 +168,20 @@ describe('AppSidebar unified shell in Companion domain', () => {
     expect(slotHost.text()).toContain('Middle')
     expect(slotHost.html()).toContain('data-collapsed="false"')
 
-    // Unified footer: profile entry + 4 shell actions (view switcher popover, Denv window, settings, collapse)
+    // Unified footer: profile entry + 3 crystal-clear shell actions (Denv network, settings, collapse)
     expect(wrapper.find('.sidebar-footer').exists()).toBe(true)
     expect(wrapper.find('.sidebar-profile').exists()).toBe(true)
     const footerActions = wrapper.findAll('.sidebar-footer-action')
-    expect(footerActions).toHaveLength(4)
+    expect(footerActions).toHaveLength(3)
     expect(wrapper.find('[data-testid="sidebar-denv-btn"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="sidebar-settings-btn"]').exists()).toBe(true)
+    expect(wrapper.find('.sidebar-view-menu').exists()).toBe(false)
 
-    // 3-view workspace switcher popover exposes Chat, Spatial Canvas, and Board (no isolated Companion Center primary tab)
-    const viewButtons = wrapper.findAll('.sidebar-view-menu button')
-    expect(viewButtons).toHaveLength(3)
-    expect(viewButtons[0]!.attributes('data-testid')).toBe('sidebar-view-chat')
-    expect(viewButtons[1]!.attributes('data-testid')).toBe('sidebar-view-canvas')
-    expect(viewButtons[2]!.attributes('data-testid')).toBe('sidebar-view-board')
-
-    // Emits toggle-collapse, go-settings, and change-view cleanly
+    // Emits toggle-collapse and go-settings cleanly
     await wrapper.get('[data-testid="sidebar-settings-btn"]').trigger('click')
     expect(wrapper.emitted('go-settings')).toHaveLength(1)
-    await footerActions[3]!.trigger('click')
+    await wrapper.get('[data-testid="sidebar-collapse-btn"]').trigger('click')
     expect(wrapper.emitted('toggle-collapse')).toHaveLength(1)
-    await viewButtons[0]!.trigger('click')
-    expect(wrapper.emitted('change-view')?.[0]).toEqual(['flat'])
 
     // Saved work-domain workspace order must NOT be clobbered by companionDomain mount
     const saved = JSON.parse(localStorage.getItem(workspaceListStorageKey) ?? '{}')
@@ -411,8 +403,8 @@ describe('CompanionCenterPage unified AppSidebar integration', () => {
 
     // Click collapse button in AppSidebar footer
     const footerActions = wrapper.findAll('.sidebar-footer-action')
-    expect(footerActions).toHaveLength(4)
-    await footerActions[3]!.trigger('click')
+    expect(footerActions).toHaveLength(3)
+    await wrapper.get('[data-testid="sidebar-collapse-btn"]').trigger('click')
     await flushPromises()
 
     expect(shell.classes()).toContain('companion-center-shell--collapsed')

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowUp, ChevronDown, FileText, Folder, FolderOpen, FolderPlus, Image, Layers, Pencil, Plus, Settings, Sparkles, Square, TriangleAlert, X } from '@lucide/vue'
+import { ArrowUp, ArrowUpRight, ChevronDown, FileText, Folder, FolderOpen, FolderPlus, Image, Layers, Pencil, Plus, Settings, Sparkles, Square, TriangleAlert, X } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import { useStatusLabels } from '@/lib/statusLabels'
 import { errorCodeMessage } from '@/lib/apiError'
@@ -12,6 +12,16 @@ const ComposerTransitionGroup = {
 import { useRouter } from 'vue-router'
 import { UiButton, UiSelectField } from '@/components/ui'
 import ComposerCommandPanel from './ComposerCommandPanel.vue'
+import CompanionAvatar from './companion/CompanionAvatar.vue'
+import {
+  ComposerPetRail,
+  SessionPartnerWhisper,
+  type ComposerPetActivityState,
+  type ComposerWhisperMessage,
+} from './composerPet'
+import type { AvatarKind } from '@/pets/avatarKind'
+import type { CompanionSummary } from '@/lib/companionApi'
+import type { ExpandSpatialEvent, UiActionEvent } from '@/lib/intelligentUi'
 import ImageLightbox, { type LightboxImageItem } from './chat/ImageLightbox.vue'
 import { Attachment, AttachmentAction, AttachmentActions, AttachmentContent, AttachmentDescription, AttachmentGroup, AttachmentMedia, AttachmentTitle } from '@/components/ui/attachment'
 import { Spinner } from '@/components/ui/spinner'
@@ -85,6 +95,22 @@ const props = defineProps<{
    * place the user was already looking.
    */
   canStop?: boolean
+  /** Welcome launchpad intent: `'project'` (full coding toolbar) or `'companion'` (calm Grok Bot toolbar). */
+  welcomeIntent?: 'project' | 'companion'
+  /** Active Autonomous Companion when `welcomeIntent === 'companion'`. */
+  activeCompanion?: CompanionSummary | null
+  /** Mounts the living ComposerPetRail + inline SessionPartnerWhisper on top of the composer ridge. */
+  petEnabled?: boolean
+  petName?: string
+  petAvatarKind?: AvatarKind
+  petAvatarSrc?: string | null
+  petSlug?: string | null
+  petActivityState?: ComposerPetActivityState
+  petStatusHint?: string | null
+  leapingToCanvas?: boolean
+  whisperOpen?: boolean
+  whisperMessages?: ComposerWhisperMessage[]
+  whisperSending?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -96,13 +122,40 @@ const emit = defineEmits<{
   'select-mode': [payload: { mode_version_id: string | null; space_options: SpaceOptionsDto }]
   'submit': [payload: { dispatch_mode: 'parallel' | 'queued' | 'insert'; target_run_id?: string | null; mode_version_id?: string | null; meeting_model_override?: MeetingModelOverrideDto | null; space_options?: SpaceOptionsDto | null }]
   'welcome-submit': [payload: { content: string; permission_mode: PermissionLevel; mode_version_id: string | null; meeting_model_override?: MeetingModelOverrideDto | null; space_options?: SpaceOptionsDto | null }]
+  'companion-submit': [content: string]
+  'upgrade-to-project': []
+  'open-companion-window': []
+  'toggle-whisper': []
+  'close-whisper': []
+  'whisper-send': [text: string]
+  'whisper-ui-action': [event: UiActionEvent]
+  'whisper-expand-spatial': [event: ExpandSpatialEvent]
   'create-project': []
   'select-project': [id: string | null]
   'stop': []
 }>()
 
+const isCompanionHero = computed(() => Boolean(props.hero && props.welcomeIntent === 'companion'))
+const showPetRail = computed(() => Boolean(props.petEnabled && !props.spatial && !isCompanionHero.value))
+const companionDisplayName = computed(() =>
+  props.activeCompanion?.name || t('welcomeLaunchpad.companionFallback'),
+)
+const composerPlaceholder = computed(() => {
+  if (isActivePeerOfflineReadonly.value) return t('peers.shadowBanner.composerDisabledPlaceholder')
+  if (isCompanionHero.value) {
+    return t('welcomeLaunchpad.companionPlaceholder', { name: companionDisplayName.value })
+  }
+  return t('chat.whatToDo')
+})
+const whisperSuggestions = computed(() => [
+  t('whisper.suggestExplain'),
+  t('whisper.suggestSummarize'),
+  t('whisper.suggestNote'),
+])
+
 const textareaRef = ref<HTMLTextAreaElement | null>(null)
 const composerBoxRef = ref<HTMLElement | null>(null)
+const petRailRef = ref<InstanceType<typeof ComposerPetRail> | null>(null)
 const commandPanelRef = ref<InstanceType<typeof ComposerCommandPanel> | null>(null)
 const commandPage = ref<ComposerPage>('root')
 const modeLabel = ref(t('commandPanel.mode'))
@@ -972,9 +1025,14 @@ function submit(pref?: DispatchPref, asText = false) {
   if (!content && !canSend.value) return
   if (commandPanelOpen.value) closeCommandPanel()
   if (props.hero) {
-    // Start-page send: full welcome payload, no dispatch menu.
+    // Start-page send: route either to Autonomous Companion or full Project welcome payload.
     clearComposerErrorNotifications()
     resetTextareaHeight()
+    if (isCompanionHero.value) {
+      if (!content) return
+      emit('companion-submit', content)
+      return
+    }
     emit('welcome-submit', {
       content,
       permission_mode: props.permission,
@@ -1066,9 +1124,57 @@ function confirmSteer(id: string, interrupt = false) {
       <button v-for="label in enabledSpaceLabels.slice(0, 2)" :key="label" @click="openCommandPanel()">{{ label }}</button>
       <button v-if="enabledSpaceLabels.length > 2" @click="openCommandPanel()">+{{ enabledSpaceLabels.length - 2 }}</button>
     </div>
+    <div class="composer-stage-anchor">
+      <!-- Living Session Partner Pet perched flush on top border ridge of ComposerBar -->
+      <ComposerPetRail
+        v-if="showPetRail"
+        ref="petRailRef"
+        :avatar-kind="petAvatarKind ?? 'pet'"
+        :avatar-src="petAvatarSrc ?? null"
+        :pet-slug="petSlug ?? null"
+        :name="petName || t('whisper.partnerName')"
+        :activity-state="petActivityState ?? 'idle'"
+        :status-hint="petStatusHint ?? null"
+        :leaping-to-canvas="Boolean(leapingToCanvas)"
+        :whisper-open="Boolean(whisperOpen)"
+        :on-canvas-label="t('whisper.onCanvas')"
+        :hide-label="t('whisper.hidePartner')"
+        :show-label="t('whisper.showPartner')"
+        :open-window-label="t('welcomeLaunchpad.openCompanionWindow')"
+        @toggle-whisper="emit('toggle-whisper')"
+        @open-companion-window="emit('open-companion-window')"
+      />
+
+      <!-- Feather-light inline Side-Whisper Bubble popped directly above the pet -->
+      <SessionPartnerWhisper
+        v-if="showPetRail"
+        :open="Boolean(whisperOpen)"
+        :name="petName || t('whisper.partnerName')"
+        :subtitle="t('whisper.subtitle')"
+        :avatar-kind="petAvatarKind ?? 'pet'"
+        :avatar-src="petAvatarSrc ?? null"
+        :pet-slug="petSlug ?? null"
+        :activity-state="petActivityState ?? 'idle'"
+        :messages="whisperMessages ?? []"
+        :suggestions="whisperSuggestions"
+        :sending="Boolean(whisperSending)"
+        :placeholder="t('whisper.placeholder')"
+        :empty-hint="t('whisper.emptyHint')"
+        :close-label="t('whisper.closeLabel')"
+        :popout-label="t('welcomeLaunchpad.openCompanionWindow')"
+        :leaping-to-canvas="Boolean(leapingToCanvas)"
+        :anchor-percent="petRailRef?.patrolPercent ?? null"
+        @send="emit('whisper-send', $event)"
+        @ui-action="emit('whisper-ui-action', $event)"
+        @expand-spatial="emit('whisper-expand-spatial', $event)"
+        @close="emit('close-whisper')"
+        @open-companion-window="emit('open-companion-window')"
+      />
+
     <div
       ref="composerBoxRef"
       class="composer-box welcome-dialog"
+      :class="{ 'composer-box--companion': isCompanionHero }"
       :data-composer-active="modelValue.trim() ? 'true' : 'false'"
       :data-dragging="isDraggingFiles ? 'true' : 'false'"
       :style="panelStyle"
@@ -1239,7 +1345,7 @@ function confirmSteer(id: string, interrupt = false) {
           class="welcome-dialog-input"
           :disabled="isActivePeerOfflineReadonly"
           :title="isActivePeerOfflineReadonly ? t('peers.shadowBanner.composerDisabledHint') : undefined"
-          :placeholder="isActivePeerOfflineReadonly ? t('peers.shadowBanner.composerDisabledPlaceholder') : t('chat.whatToDo')"
+          :placeholder="composerPlaceholder"
           rows="1"
           @input="onDraftInput"
           @click="onCaretMove"
@@ -1277,7 +1383,43 @@ function confirmSteer(id: string, interrupt = false) {
         </div>
       </div>
 
-      <div v-if="!spatial || hero" class="welcome-dialog-toolbar">
+      <!-- Calm, distraction-free Autonomous Companion toolbar when Welcome Launchpad is in Companion intent -->
+      <div
+        v-if="isCompanionHero"
+        class="welcome-dialog-toolbar welcome-dialog-toolbar--companion"
+        data-testid="composer-companion-toolbar"
+      >
+        <div class="toolbar-left">
+          <span class="composer-companion-pill" data-testid="composer-active-companion-pill">
+            <CompanionAvatar v-if="activeCompanion" :companion="activeCompanion" :size="16" />
+            <Sparkles v-else :size="13" aria-hidden="true" />
+            <span>{{ companionDisplayName }}</span>
+            <span class="composer-companion-live-dot" aria-hidden="true" />
+          </span>
+        </div>
+        <div class="toolbar-right composer-companion-actions">
+          <button
+            type="button"
+            class="composer-companion-action"
+            data-testid="composer-upgrade-project-btn"
+            @click="emit('upgrade-to-project')"
+          >
+            <FolderOpen :size="12" aria-hidden="true" />
+            <span>{{ t('welcomeLaunchpad.upgradeToProject') }}</span>
+          </button>
+          <button
+            type="button"
+            class="composer-companion-action"
+            data-testid="composer-open-companion-window-btn"
+            @click="emit('open-companion-window')"
+          >
+            <span>{{ t('welcomeLaunchpad.openWindowShort') }}</span>
+            <ArrowUpRight :size="12" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+
+      <div v-else-if="!spatial || hero" class="welcome-dialog-toolbar">
         <div class="toolbar-left">
           <!-- THE one mode selector: the installed packs' published versions. -->
           <button
@@ -1322,6 +1464,7 @@ function confirmSteer(id: string, interrupt = false) {
           </button>
         </div>
       </div>
+    </div>
     </div>
 
     <ComposerCommandPanel
@@ -1440,6 +1583,63 @@ function confirmSteer(id: string, interrupt = false) {
   min-width: 0;
   box-sizing: border-box;
   overflow: visible;
+}
+.composer-stage-anchor {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  max-width: min(820px, 100%);
+  margin: 0 auto;
+  overflow: visible;
+}
+.composer-box--companion {
+  border-color: color-mix(in srgb, var(--accent-primary) 26%, var(--border-default));
+}
+.welcome-dialog-toolbar--companion {
+  align-items: center;
+  justify-content: space-between;
+}
+.composer-companion-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px 3px 6px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent-primary) 28%, var(--border-muted));
+  background: color-mix(in srgb, var(--accent-primary) 8%, var(--surface-raised));
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 500;
+}
+.composer-companion-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #10b981;
+}
+.composer-companion-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.composer-companion-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+.composer-companion-action:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
 }
 /* Floating composer capsule: 1px border, subtle resting elevation, focus ring.
    NEVER apply transform here — .composer-drop-hint inside uses backdrop-filter. */

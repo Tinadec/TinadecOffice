@@ -117,6 +117,31 @@ describe('Spatial Canvas boardId, human drag locks, AI proposals, and Denv publi
     expect(wrapper.get('[data-testid="spatial-human-lock-badge"]').text()).toContain('Locked by Alice')
   })
 
+  it('renders animated AI pixel-pet collaborator badge on AI canvas cursors', () => {
+    const wrapper = track(mount(SpatialPresenceLayer, {
+      props: {
+        localClientId: 'client-me',
+        viewport: { x: 0, y: 0, zoom: 1 },
+        collaborators: [
+          {
+            clientId: 'ai:pet-proposal:sticky-1',
+            displayName: 'Session Partner',
+            color: '#6366f1',
+            role: 'ai',
+            isPetPartner: true,
+            status: 'working',
+            thought: 'Drafted a canvas proposal for review',
+            cursor: { x: 260, y: 120 },
+          },
+        ],
+      },
+      global: { plugins: [makeI18n('en')] },
+    }))
+
+    expect(wrapper.find('[data-testid="spatial-ai-pet-cursor"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="spatial-ai-cursor-pill"]').text()).toContain('Session Partner')
+  })
+
   it('renders AI polite proposal badge with Accept / Dismiss buttons on SpatialStickyNode', async () => {
     const wrapper = track(mount(SpatialStickyNode, {
       props: {

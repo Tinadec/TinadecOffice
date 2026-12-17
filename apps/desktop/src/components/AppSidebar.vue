@@ -15,6 +15,7 @@ import { filterOrdinarySidebarSessions } from '@/components/board/boardSessionFi
 import {
   Archive,
   ArrowRightLeft,
+  ArrowUpRight,
   ChevronRight,
   FolderOpen,
   Globe,
@@ -30,8 +31,6 @@ import {
   Plus,
   Settings,
   SlidersHorizontal,
-  LayoutGrid,
-  Waypoints,
   Sparkles,
   Trash2,
   TriangleAlert,
@@ -47,6 +46,7 @@ import SidebarActivityCard from '@/components/SidebarActivityCard.vue'
 import TinadecCalligraphy from '@/components/TinadecCalligraphy.vue'
 import PersonalAvatar from '@/components/personal/PersonalAvatar.vue'
 import PeerDeviceBadge from '@/components/peers/PeerDeviceBadge.vue'
+import CompanionAvatar from '@/components/companion/CompanionAvatar.vue'
 import InlineRenameInput from '@/components/InlineRenameInput.vue'
 import RowContextMenu, { type RowMenuItem } from '@/components/RowContextMenu.vue'
 import { UiButton, UiCheckbox, UiSelectField } from '@/components/ui'
@@ -54,7 +54,13 @@ import InfoTip from '@/components/ui/InfoTip.vue'
 import { useNotifications } from '@/composables/useNotifications'
 import { usePlatform } from '@/composables/usePlatform'
 import { usePeerDevices, type PeerMountedWorkspaceDto } from '@/composables/usePeerDevices'
-import { useWorkspaceCanvas } from '@/composables/useWorkspaceCanvas'
+import { openCompanionPopoutWindow } from '@/composables/useCompanionDrawer'
+import {
+  activeCompanions,
+  liveProposals,
+  refreshCompanionCenter,
+  selectedCompanionId as activeCompanionStoreId,
+} from '@/lib/companionStore'
 import { homeController } from '@/controllers/HomeController'
 import { requestSettingsSection } from '@/lib/pageRequests'
 import { errorCodeMessage } from '@/lib/apiError'
@@ -66,8 +72,6 @@ import { hasOfficeUpdate } from '@/lib/updateReminderState'
 const { t, te, locale } = useI18n()
 const { confirm } = useNotifications()
 const { isElectronMac, isFullScreen } = usePlatform()
-const workspaceCanvas = useWorkspaceCanvas()
-const effectiveSpaceActive = computed(() => Boolean(props.spaceActive || workspaceCanvas.expanded.value))
 
 const props = withDefaults(defineProps<{
   projects?: ProjectDto[]
@@ -192,42 +196,13 @@ function reorderSectionWithKeyboard(event: KeyboardEvent, section: SidebarSectio
   event.preventDefault()
   list.stepSection(section, event.key === 'ArrowUp' ? -1 : 1)
 }
-const viewMenu = ref<HTMLDivElement | null>(null)
-const viewMenuId = `sidebar-view-${useId()}`
-const viewMenuOpen = ref(false)
-let viewMenuTrigger: HTMLButtonElement | null = null
-const viewMenuStyle = ref({ left: '0px', top: '0px' })
-function openViewMenu(event: MouseEvent) {
-  viewMenuTrigger = event.currentTarget as HTMLButtonElement
-  const rect = viewMenuTrigger.getBoundingClientRect()
-  viewMenuStyle.value = { left: `${Math.max(8, Math.min(rect.left, window.innerWidth - 210))}px`, top: `${Math.max(8, rect.top - 116)}px` }
-  // The native invoker performs the toggle after this positioning handler;
-  // it also owns Escape/light-dismiss and restores focus when the menu closes.
-}
-function updateViewMenuState(event: Event) {
-  viewMenuOpen.value = (event as ToggleEvent).newState === 'open'
-}
-function changeView(mode: 'flat' | 'space') {
-  viewMenu.value?.hidePopover()
-  viewMenuTrigger?.focus({ preventScroll: true })
-  if (currentRoutePath.value === '/') {
-    if (mode === 'space') {
-      workspaceCanvas.expand({
-        boardId: homeController.currentProject.value?.id ? `prj:${homeController.currentProject.value.id}` : null,
-        sessionId: homeController.currentSession.value?.id ?? null,
-      })
-    } else {
-      workspaceCanvas.collapse()
-    }
-    return
-  }
-  emit('change-view', mode)
-}
-/** Switch directly to the project Board view from the workspace view menu. */
-function openBoardView() {
-  viewMenu.value?.hidePopover()
-  viewMenuTrigger?.focus({ preventScroll: true })
-  emit('go-board')
+const sidebarCompanions = computed(() => activeCompanions.value.slice(0, 3))
+const hasPendingCompanionProposal = computed(() =>
+  liveProposals.value.some((item) => item.status === 'proposed'),
+)
+
+function handleOpenCompanionWindow() {
+  void openCompanionPopoutWindow({ companionId: activeCompanionStoreId.value })
 }
 
 function handleOpenInterconnectNetwork() {
@@ -606,7 +581,6 @@ try {
 
 const currentRoutePath = computed(() => injectedRoute?.path ?? '')
 const isGlobalBoardActive = computed(() => currentRoutePath.value === '/board')
-const isBoardRoute = computed(() => isGlobalBoardActive.value || currentRoutePath.value.startsWith('/projects/'))
 
 function isProjectHubActive(project: ProjectDto | null): boolean {
   if (!project) return false
@@ -633,6 +607,8 @@ const {
   refreshAll: refreshPeerDevices,
   switchEndpoint: switchPeerEndpoint,
 } = usePeerDevices()
+
+const denvLiveConnected = computed(() => canAccessBackend.value && !isActivePeerOfflineReadonly.value)
 
 const sidebarReconnectingPeer = ref(false)
 
@@ -741,6 +717,9 @@ watch(
       void refreshGlobalBoardBadge()
       connectGlobalBoardBadgeStream()
       void refreshPeerDevices().catch(() => {})
+      if (activeCompanions.value.length === 0) {
+        void refreshCompanionCenter().catch(() => {})
+      }
     } else {
       boardSummaryStream?.close()
       boardSummaryStream = null
@@ -1246,8 +1225,44 @@ watch([displayName, () => props.collapsed], async () => {
       </div>
     </div>
 
+    <!-- Calm, unmistakable Autonomous Companions live entry bar directly above the footer -->
+    <div v-if="!companionDomain" class="sidebar-companion-bar-wrap">
+      <button
+        type="button"
+        class="sidebar-companion-bar"
+        :class="{ 'is-collapsed': collapsed }"
+        :title="t('sidebar.myCompanionsHint')"
+        :aria-label="t('sidebar.myCompanions')"
+        data-testid="sidebar-companion-bar"
+        @click="handleOpenCompanionWindow"
+      >
+        <span class="sidebar-companion-avatars" aria-hidden="true">
+          <template v-if="sidebarCompanions.length > 0">
+            <span
+              v-for="bot in sidebarCompanions"
+              :key="bot.id"
+              class="sidebar-companion-avatar-slot"
+            >
+              <CompanionAvatar :companion="bot" :size="20" />
+            </span>
+          </template>
+          <span v-else class="sidebar-companion-fallback-avatar">
+            <Sparkles :size="12" />
+          </span>
+        </span>
+        <span class="sidebar-companion-label sidebar-label">{{ t('sidebar.myCompanions') }}</span>
+        <span
+          v-if="hasPendingCompanionProposal"
+          class="sidebar-companion-dot"
+          data-testid="sidebar-companion-pending-dot"
+          aria-hidden="true"
+        />
+        <ArrowUpRight :size="13" class="sidebar-companion-arrow sidebar-extra" aria-hidden="true" />
+      </button>
+    </div>
+
     <div ref="footerEl" class="sidebar-footer">
-      <!-- Identity sits at the far left; the three shell actions stay right-aligned.
+      <!-- Identity sits at the far left; the three crystal-clear shell actions stay right-aligned.
            The nickname rides beside the portrait only while the row can hold it whole. -->
       <button
         type="button"
@@ -1276,21 +1291,6 @@ watch([displayName, () => props.collapsed], async () => {
         <UiButton
           variant="ghost"
           size="icon"
-          class="sidebar-footer-action"
-          :title="t('space.switchView')"
-          :aria-label="t('space.switchView')"
-          :aria-expanded="viewMenuOpen"
-          :aria-controls="viewMenuId"
-          aria-haspopup="dialog"
-          :popovertarget="viewMenuId"
-          popovertargetaction="toggle"
-          @click="openViewMenu"
-        >
-          <Waypoints v-if="effectiveSpaceActive" :size="16" /><LayoutGrid v-else :size="16" />
-        </UiButton>
-        <UiButton
-          variant="ghost"
-          size="icon"
           class="sidebar-footer-action sidebar-footer-action--denv"
           :title="t('sidebar.openDenv')"
           :aria-label="t('sidebar.openDenv')"
@@ -1298,6 +1298,12 @@ watch([displayName, () => props.collapsed], async () => {
           @click="handleOpenInterconnectNetwork"
         >
           <Globe :size="16" aria-hidden="true" />
+          <span
+            v-if="denvLiveConnected"
+            class="sidebar-action-dot sidebar-action-dot--live"
+            data-testid="sidebar-denv-live-dot"
+            aria-hidden="true"
+          />
         </UiButton>
         <UiButton
           variant="ghost"
@@ -1322,6 +1328,7 @@ watch([displayName, () => props.collapsed], async () => {
           class="sidebar-footer-action"
           :title="collapsed ? t('sidebar.expand') : t('sidebar.collapse')"
           :aria-label="collapsed ? t('sidebar.expand') : t('sidebar.collapse')"
+          data-testid="sidebar-collapse-btn"
           @click="emit('toggle-collapse')"
         >
           <component :is="collapsed ? PanelLeftOpen : PanelLeftClose" :size="16" />
@@ -1337,11 +1344,6 @@ watch([displayName, () => props.collapsed], async () => {
       @select="handleMenuSelect"
       @close="menuTarget = null"
     />
-    <div :id="viewMenuId" ref="viewMenu" popover class="sidebar-view-menu" :style="viewMenuStyle" role="dialog" :aria-label="t('space.switchView')" @beforetoggle="updateViewMenuState">
-      <button type="button" :aria-pressed="!effectiveSpaceActive && !isBoardRoute" :autofocus="!effectiveSpaceActive && !isBoardRoute" data-testid="sidebar-view-chat" @click="changeView('flat')"><MessageSquare :size="18" />{{ t('workspaceAxis.chatView') }}</button>
-      <button type="button" :aria-pressed="effectiveSpaceActive" :autofocus="effectiveSpaceActive" data-testid="sidebar-view-canvas" @click="changeView('space')"><Waypoints :size="18" />{{ t('workspaceAxis.canvasView') }}</button>
-      <button type="button" :aria-pressed="isBoardRoute" :autofocus="isBoardRoute" data-testid="sidebar-view-board" @click="openBoardView"><LayoutGrid :size="18" />{{ t('workspaceAxis.boardView') }}</button>
-    </div>
     <div
       :id="optionsMenuId"
       popover
@@ -1405,7 +1407,112 @@ watch([displayName, () => props.collapsed], async () => {
 /* Native popovers/dialogs live in the top layer, where the panel root's
    backdrop-filter and material background do not reach. They inherit the
    surface tokens but must apply the raised filter themselves. */
-.sidebar-view-menu, .sidebar-workspace-options, .sidebar-migration-dialog { backdrop-filter: var(--material-filter-raised, none); -webkit-backdrop-filter: var(--material-filter-raised, none); }
+.sidebar-workspace-options, .sidebar-migration-dialog { backdrop-filter: var(--material-filter-raised, none); -webkit-backdrop-filter: var(--material-filter-raised, none); }
+
+/* Calm, unmistakable Autonomous Companions live bar directly above the sidebar footer */
+.sidebar-companion-bar-wrap {
+  padding: 6px 8px 2px;
+  flex-shrink: 0;
+}
+.sidebar-collapsed .sidebar-companion-bar-wrap {
+  padding: 6px 6px 2px;
+  display: flex;
+  justify-content: center;
+}
+.sidebar-companion-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 36px;
+  padding: 0 9px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle, var(--border-muted));
+  background: color-mix(in srgb, var(--surface-raised, var(--surface-section)) 72%, transparent);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-tap, 120ms) var(--ease-snappy, cubic-bezier(0.2, 0, 0, 1)),
+    border-color var(--duration-tap, 120ms) var(--ease-snappy, cubic-bezier(0.2, 0, 0, 1)),
+    transform var(--duration-tap, 120ms) var(--ease-spring-soft, cubic-bezier(0.16, 1, 0.3, 1));
+}
+.sidebar-companion-bar:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-default, var(--border-muted));
+}
+.sidebar-companion-bar:active {
+  transform: scale(0.98);
+}
+.sidebar-companion-bar.is-collapsed {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  justify-content: center;
+  border-radius: 9px;
+}
+.sidebar-companion-avatars {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+.sidebar-companion-avatar-slot {
+  display: inline-flex;
+  border-radius: 999px;
+  box-shadow: 0 0 0 1.5px var(--bg-sidebar, var(--surface-base, #ffffff));
+}
+.sidebar-companion-avatar-slot + .sidebar-companion-avatar-slot {
+  margin-left: -6px;
+}
+.sidebar-companion-bar.is-collapsed .sidebar-companion-avatar-slot + .sidebar-companion-avatar-slot {
+  display: none;
+}
+.sidebar-companion-fallback-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent-primary) 14%, transparent);
+  color: var(--accent-primary);
+}
+.sidebar-companion-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-primary);
+}
+.sidebar-companion-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: #f59e0b;
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.18);
+}
+.sidebar-companion-bar.is-collapsed .sidebar-companion-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+}
+.sidebar-companion-arrow {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  opacity: 0.7;
+  transition: transform 140ms ease, opacity 140ms ease, color 140ms ease;
+}
+.sidebar-companion-bar:hover .sidebar-companion-arrow {
+  opacity: 1;
+  color: var(--text-primary);
+  transform: translate(1px, -1px);
+}
 
 /* Monochrome active row pills & smooth action icon hover micro-motion */
 .sidebar-nav-item,
@@ -1439,6 +1546,9 @@ watch([displayName, () => props.collapsed], async () => {
 }
 .sidebar-action-dot--update {
   background: var(--text-primary, #18181b);
+}
+.sidebar-action-dot--live {
+  background: #10b981;
 }
 .sidebar-nav-board.active {
   background: var(--surface-selected);
@@ -1559,15 +1669,7 @@ watch([displayName, () => props.collapsed], async () => {
   transform: scale(0.94);
 }
 
-.sidebar-view-menu { position: fixed; inset: auto; margin: 0; width: 200px; padding: 6px; border: 1px solid var(--border-default, var(--border-muted)); border-radius: 12px; background: var(--surface-raised); color: var(--text-primary); box-shadow: var(--shadow-panel, var(--shadow-card-subtle)); opacity: 0; transform: translateY(6px) scale(0.98); transform-origin: bottom left; pointer-events: none; transition: opacity var(--duration-pop, 180ms) var(--ease-spring-soft, cubic-bezier(0.16, 1, 0.3, 1)), transform var(--duration-pop, 180ms) var(--ease-spring-soft, cubic-bezier(0.16, 1, 0.3, 1)), display var(--duration-pop, 180ms) allow-discrete, overlay var(--duration-pop, 180ms) allow-discrete; }
-.sidebar-view-menu:popover-open { opacity: 1; transform: none; pointer-events: auto; }
-@starting-style {
-  .sidebar-view-menu:popover-open { opacity: 0; transform: translateY(6px) scale(0.98); }
-}
-.sidebar-view-menu button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: inherit; cursor: pointer; transition: background-color var(--duration-tap, 120ms) var(--ease-snappy, cubic-bezier(0.2, 0, 0, 1)), border-color var(--duration-tap, 120ms) var(--ease-snappy, cubic-bezier(0.2, 0, 0, 1)); }
-.sidebar-view-menu button:hover { background: var(--surface-hover); }
-.sidebar-view-menu button[aria-pressed="true"] { background: var(--surface-selected); border-color: var(--border-card-active, var(--border-muted)); font-weight: 500; }
-/* Section options mirror the view chooser: a native popover anchored by the invoker, so
+/* Section options: a native popover anchored by the invoker, so
    Escape, light dismiss and focus restore stay browser behaviour instead of hand-rolled. */
 .sidebar-workspace-options { position: fixed; inset: auto; margin: 0; width: 236px; padding: 6px; border: 1px solid var(--border-default, var(--border-muted)); border-radius: 12px; background: var(--surface-raised); color: var(--text-primary); box-shadow: var(--shadow-panel, var(--shadow-card-subtle)); opacity: 0; transform: translateY(-6px) scale(0.98); transform-origin: top right; pointer-events: none; transition: opacity var(--duration-pop, 180ms) var(--ease-spring-soft, cubic-bezier(0.16, 1, 0.3, 1)), transform var(--duration-pop, 180ms) var(--ease-spring-soft, cubic-bezier(0.16, 1, 0.3, 1)), display var(--duration-pop, 180ms) allow-discrete, overlay var(--duration-pop, 180ms) allow-discrete; }
 .sidebar-workspace-options:popover-open { opacity: 1; transform: none; pointer-events: auto; }
@@ -1694,8 +1796,7 @@ watch([displayName, () => props.collapsed], async () => {
   .project-row-action,
   .session-more,
   .workspace-section .workspace-section-action,
-  .sidebar-view-menu,
-  .sidebar-view-menu button,
+  .sidebar-companion-bar,
   .sidebar-workspace-options,
   .sidebar-option,
   .sidebar-option-grip,

@@ -256,7 +256,24 @@ const status = (s?: string) => s && te('space.status.' + s) ? t('space.status.' 
 const approvalSessionId = computed(() => c.selectedSessionId.value && object.value?.id === `approval:${c.selectedSessionId.value}` ? c.selectedSessionId.value : null)
 const approvals = computed(() => approvalSessionId.value ? c.approvals.value.filter(a => a.session_id === approvalSessionId.value) : [])
 const approvalRules = computed(() => approvalSessionId.value ? c.approvalRules.value.filter(r => r.session_id === approvalSessionId.value) : [])
-const summary = computed(() => object.value?.body || object.value?.tool?.argsSummary || object.value?.queue?.at(-1)?.content || (object.value?.kind === 'approval' ? approvals.value.map(a => a.summary).join('\n') : ''))
+function stripCompactMarkdown(raw: string): string {
+  return raw
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/__([^_]+)__/g, '$1')
+    .replace(/(^|\s)[*_]([^*_]+)[*_](?=\s|$|[.,!?;:])/g, '$1$2')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/^\s*>\s?/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+const summary = computed(() => {
+  const raw = object.value?.body || object.value?.tool?.argsSummary || object.value?.queue?.at(-1)?.content || (object.value?.kind === 'approval' ? approvals.value.map(a => a.summary).join('\n') : '')
+  return raw ? stripCompactMarkdown(raw) : ''
+})
 const turn = computed(() => props.detail && object.value?.kind === 'run' && runId.value ? c.agentTurnActivities.value[runId.value] : undefined)
 const related = computed(() => props.detail && object.value?.kind === 'run' && runId.value
   ? Object.values(objects?.value ?? {}).filter(item => ['plan', 'tool'].includes(item.kind) && (item.runId ?? item.groupId) === runId.value)

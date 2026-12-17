@@ -68,7 +68,6 @@ import {
   type SpatialSeed,
 } from '@tinadec/ui'
 import ComposerBar from '@/components/ComposerBar.vue'
-import CompanionFastDrawer from '@/components/companion/CompanionFastDrawer.vue'
 import SpatialFloatingConversationCard from '@/components/spatial/SpatialFloatingConversationCard.vue'
 import SessionPlanPanel from '@/components/plan/SessionPlanPanel.vue'
 import SpatialWorkCard from '@/components/spatial/SpatialWorkCard.vue'
@@ -165,6 +164,7 @@ import { usePeerDevices } from '@/composables/usePeerDevices'
 import { selectPrimaryRunId, useLiveDigest, type LiveDigestTeammateThoughtDto } from '@/composables/useLiveDigest'
 import { usePanelStyles } from '@/composables/usePanelStyles'
 import { usePageTransition } from '@/composables/usePageTransition'
+import { useWorkspaceCanvas } from '@/composables/useWorkspaceCanvas'
 
 const { t, te, locale } = useI18n()
 const { canAccessBackend } = useHostAccess()
@@ -202,18 +202,26 @@ function tr(key: string, fallback: string, params?: Record<string, unknown>): st
   return fallback.replace(/\{(\w+)\}/g, (_, k: string) => String(params[k] ?? ''))
 }
 const props = withDefaults(defineProps<{
-  /** When true, mounts directly inside HomePage's unified stage without a nested UieShell or viewMode switch. */
+  /** When true, mounts directly inside ChatPanel's unified 1D<->2D stage without a nested UieShell. */
   embedded?: boolean
+  /** When true, ChatPanel keeps its persistent bottom ComposerBar mounted so SpatialPage omits its own duplicate dock. */
+  hideComposer?: boolean
+  /** When true, omits the standalone top-left replacement bar and renders a refined compact corner utility pill. */
+  hideTopBar?: boolean
   boardId?: string | null
   focusObjectId?: string | null
 }>(), {
   embedded: false,
+  hideComposer: false,
+  hideTopBar: false,
   boardId: null,
   focusObjectId: null,
 })
 
 const emit = defineEmits<{ ready: []; 'collapse-canvas': [] }>()
 const uie = ensureProductionUie()
+const workspaceCanvas = useWorkspaceCanvas()
+const useCompactCornerChrome = computed(() => Boolean(props.embedded || props.hideTopBar))
 
 const SpatialStageHost = defineComponent({
   name: 'SpatialStageHost',
@@ -1030,7 +1038,57 @@ const presenceCollaborators = computed<SpatialCollaboratorLike[]>(() => {
     })
   })
 
+  // Pet-to-Canvas Leap: whenever AI proposals exist on the board and no AI cursor is already
+  // hovering on a proposal sticky, render the Session Partner AI Pet collaborator cursor right
+  // next to the active proposal sticky so the leap from the Composer ridge is unmistakably visible!
+  const firstPendingProposal = board.pendingProposals.value[0]
+  if (firstPendingProposal && !merged.some((item) => item.role === 'ai' && item.cursor)) {
+    const authorName =
+      typeof firstPendingProposal.props.authorName === 'string' && firstPendingProposal.props.authorName.trim()
+        ? firstPendingProposal.props.authorName.trim()
+        : t('space.whiteboard.aiTeammateBadge')
+    merged.push({
+      clientId: `ai:pet-proposal:${firstPendingProposal.id}`,
+      displayName: authorName,
+      color: '#6366f1',
+      role: 'ai',
+      isPetPartner: true,
+      handle: authorName,
+      runId: digestRunId,
+      status: 'working',
+      paused: false,
+      thought: tr('space.unified.petProposalThought', 'Drafted a canvas proposal for review'),
+      cursor: {
+        x: firstPendingProposal.x + firstPendingProposal.width - 14,
+        y: firstPendingProposal.y - 8,
+      },
+      selection: [firstPendingProposal.id],
+    })
+  }
+
   return merged
+})
+
+const hasAiCanvasPresence = computed(() =>
+  board.pendingProposals.value.length > 0
+  || presenceCollaborators.value.some((item) => item.role === 'ai')
+  || Boolean(c.working.value || c.stoppableRunId.value),
+)
+
+watch(
+  hasAiCanvasPresence,
+  (active) => {
+    if (props.embedded) {
+      workspaceCanvas.setPetOnCanvas(active)
+    }
+  },
+  { immediate: true },
+)
+
+onBeforeUnmount(() => {
+  if (props.embedded) {
+    workspaceCanvas.setPetOnCanvas(false)
+  }
 })
 
 const panModeActive = computed(() => activeTool.value === 'pan' || spacePressed.value)
@@ -1136,7 +1194,33 @@ function enterSession() {
   steerOpen.value = false
   steerTarget.value = null
   pausedTeammates.value = {}
+  const prevLeftCollapsed = Boolean(uie.snapshot.value.columns?.left?.collapsed)
+  const prevRightCollapsed = Boolean(uie.snapshot.value.columns?.right?.collapsed)
   uie.showSpace(sessionKey.value)
+  if (prevLeftCollapsed && uie.snapshot.value.columns?.left && !uie.snapshot.value.columns.left.collapsed) {
+    uie.dispatch({
+      command: {
+        type: 'collapseColumn',
+        scope: uie.scope.value,
+        slotId: 'left',
+        collapsed: true,
+      },
+      source: 'user',
+      expectedRevision: uie.snapshot.value.revision,
+    })
+  }
+  if ((props.embedded || prevRightCollapsed) && uie.snapshot.value.columns?.right && !uie.snapshot.value.columns.right.collapsed) {
+    uie.dispatch({
+      command: {
+        type: 'collapseColumn',
+        scope: uie.scope.value,
+        slotId: 'right',
+        collapsed: true,
+      },
+      source: 'user',
+      expectedRevision: uie.snapshot.value.revision,
+    })
+  }
   syncObjects()
   void loadTopology()
   void nextTick(restoreViewport)
@@ -3063,8 +3147,180 @@ function collaboratorInitial(name: string): string {
             </div>
           </div>
 
-          <!-- Floating Top-Left Island: Collapse-to-Stream + Session / Run Selector + Layers Toggle + Sync -->
-          <div class="space-island space-island-top-left" data-testid="space-island-top-left">
+          <!-- Compact Floating Corner Utility Pill (Embedded Unified Stage: NO duplicate white top bar!) -->
+          <div
+            v-if="useCompactCornerChrome"
+            class="space-island space-corner-utility-pill"
+            data-testid="space-embedded-utility-pill"
+          >
+            <button
+              type="button"
+              class="space-island-icon-btn"
+              :class="{ 'is-active': layersOpen }"
+              :aria-expanded="layersOpen"
+              :aria-label="t('space.figma.layersTitle')"
+              :title="t('space.figma.layersTitle')"
+              data-testid="space-layers-toggle"
+              @click="layersOpen = !layersOpen"
+            >
+              <Layers :size="14" aria-hidden="true" />
+            </button>
+
+            <span class="space-island-sep" aria-hidden="true" />
+
+            <UiButton
+              variant="ghost"
+              size="icon"
+              class="space-island-icon-btn"
+              :aria-label="t('space.undo')"
+              :title="t('space.undo')"
+              :disabled="!uie.canUndo.value"
+              @click="uie.undo()"
+            >
+              <Undo2 :size="13" />
+            </UiButton>
+            <UiButton
+              variant="ghost"
+              size="icon"
+              class="space-island-icon-btn"
+              :aria-label="t('space.redo')"
+              :title="t('space.redo')"
+              :disabled="!uie.canRedo.value"
+              @click="uie.redo()"
+            >
+              <Redo2 :size="13" />
+            </UiButton>
+
+            <span class="space-island-sep" aria-hidden="true" />
+
+            <!-- Compact Zoom Dropdown -->
+            <div class="space-zoom-wrap">
+              <button
+                type="button"
+                class="space-zoom-trigger"
+                :aria-expanded="zoomMenuOpen"
+                :aria-label="t('space.figma.zoomMenu')"
+                data-testid="space-zoom-trigger"
+                @click.stop="zoomMenuOpen = !zoomMenuOpen"
+              >
+                <span class="space-zoom-value">{{ zoomPercent }}%</span>
+                <ChevronDown :size="12" aria-hidden="true" />
+              </button>
+
+              <div
+                v-if="zoomMenuOpen"
+                class="space-zoom-menu space-zoom-menu--left"
+                role="menu"
+                data-testid="space-zoom-menu"
+                @click.stop
+              >
+                <div class="space-zoom-step-row">
+                  <button type="button" class="space-zoom-step-btn" :aria-label="t('space.zoomOut')" @click="zoomOut()">
+                    <Minus :size="13" />
+                  </button>
+                  <button type="button" class="space-zoom-preset" @click="setZoomPreset(0.5)">50%</button>
+                  <button type="button" class="space-zoom-preset" @click="setZoomPreset(1)">100%</button>
+                  <button type="button" class="space-zoom-preset" @click="setZoomPreset(1.5)">150%</button>
+                  <button type="button" class="space-zoom-step-btn" :aria-label="t('space.zoomIn')" @click="zoomIn()">
+                    <Plus :size="13" />
+                  </button>
+                </div>
+                <div class="space-menu-divider" />
+                <button type="button" class="space-menu-item" data-testid="space-menu-fit" @click="overview">
+                  <Maximize :size="13" aria-hidden="true" />
+                  <span>{{ t('space.figma.fitOverview') }}</span>
+                </button>
+                <button
+                  type="button"
+                  class="space-menu-item"
+                  data-testid="space-menu-minimap"
+                  @click="showMinimap = !showMinimap"
+                >
+                  <MapIcon :size="13" aria-hidden="true" />
+                  <span>{{ t('space.figma.toggleMinimap') }}</span>
+                  <span class="space-menu-check">{{ showMinimap ? '✓' : '' }}</span>
+                </button>
+              </div>
+            </div>
+
+            <span class="space-island-sep" aria-hidden="true" />
+
+            <div class="space-denv-publish-wrap">
+              <button
+                type="button"
+                class="space-denv-publish-btn"
+                :title="t('space.unified.publishTitle')"
+                data-testid="space-publish-denv-btn"
+                @click="openDenvPublishPopover"
+              >
+                <Globe :size="12" aria-hidden="true" />
+                <span>{{ t('space.unified.publishToDenv') }}</span>
+              </button>
+              <div
+                v-if="denvPublishOpen"
+                class="space-denv-publish-popover"
+                role="dialog"
+                :aria-label="t('space.unified.publishTitle')"
+                data-testid="space-publish-denv-popover"
+              >
+                <p class="space-denv-publish-title">{{ t('space.unified.publishTitle') }}</p>
+                <template v-if="denvBindings.length > 0">
+                  <label class="space-denv-publish-field">
+                    <span>{{ t('space.unified.publishSelectBinding') }}</span>
+                    <select v-model="denvPublishBindingId" data-testid="space-publish-binding-select">
+                      <option v-for="b in denvBindings" :key="b.id" :value="b.id">
+                        {{ b.space_name }} ({{ b.status }})
+                      </option>
+                    </select>
+                  </label>
+                  <label class="space-denv-publish-field">
+                    <span>{{ t('space.unified.publishChannelId') }}</span>
+                    <input
+                      v-model="denvPublishChannelId"
+                      type="text"
+                      placeholder="ch_..."
+                      data-testid="space-publish-channel-input"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    class="space-denv-publish-submit"
+                    :disabled="denvPublishing || !denvPublishBindingId"
+                    data-testid="space-publish-denv-submit"
+                    @click="handlePublishToDenv"
+                  >
+                    {{ t('space.unified.publishNow') }}
+                  </button>
+                </template>
+                <p v-else class="space-denv-publish-empty" data-testid="space-publish-no-bindings">
+                  {{ t('space.unified.publishNoBindings') }}
+                </p>
+              </div>
+            </div>
+
+            <span
+              v-if="board.pendingProposals.value.length > 0"
+              class="space-proposal-count-pill"
+              data-testid="space-pending-proposals-badge"
+            >
+              <Sparkles :size="11" aria-hidden="true" />
+              {{ t('space.unified.pendingProposalsCount', { count: board.pendingProposals.value.length }) }}
+            </span>
+
+            <span class="space-sync-pill" :data-sync="board.syncStatus.value" data-testid="space-sync-badge">
+              <span class="space-sync-dot" aria-hidden="true" />
+              {{
+                board.syncStatus.value === 'live'
+                  ? t('space.figma.syncLive')
+                  : board.syncStatus.value === 'syncing'
+                    ? t('space.figma.syncSyncing')
+                    : t('space.figma.syncLocal')
+              }}
+            </span>
+          </div>
+
+          <!-- Standalone Floating Top-Left Island (only when mounted outside unified ChatPanel) -->
+          <div v-else class="space-island space-island-top-left" data-testid="space-island-top-left">
             <button
               v-if="embedded"
               type="button"
@@ -3341,10 +3597,14 @@ function collaboratorInitial(name: string): string {
             </div>
           </aside>
 
-          <!-- Floating Top-Right Island: Presence Avatars + Zoom/View Menu + Inspector Toggle -->
-          <div class="space-island space-island-top-right" data-testid="space-island-top-right">
+          <!-- Floating Top-Right Island (Standalone only; in embedded mode, Inspector/Digest tuck into bottom-right so Top-Right belongs cleanly to Floating Conversation Card) -->
+          <div
+            class="space-island"
+            :class="useCompactCornerChrome ? 'space-corner-inspector-pill' : 'space-island-top-right'"
+            data-testid="space-island-top-right"
+          >
             <div
-              v-if="presenceCollaborators.length"
+              v-if="!useCompactCornerChrome && presenceCollaborators.length"
               class="space-presence-strip"
               data-testid="space-presence-avatars"
             >
@@ -3369,10 +3629,10 @@ function collaboratorInitial(name: string): string {
               </button>
             </div>
 
-            <span v-if="presenceCollaborators.length" class="space-island-sep" aria-hidden="true" />
+            <span v-if="!useCompactCornerChrome && presenceCollaborators.length" class="space-island-sep" aria-hidden="true" />
 
-            <!-- Zoom & View Dropdown -->
-            <div class="space-zoom-wrap">
+            <!-- Zoom & View Dropdown (Standalone only; embedded mode puts Zoom in compact top-left corner pill) -->
+            <div v-if="!useCompactCornerChrome" class="space-zoom-wrap">
               <button
                 type="button"
                 class="space-zoom-trigger"
@@ -3463,7 +3723,7 @@ function collaboratorInitial(name: string): string {
               </div>
             </div>
 
-            <span class="space-island-sep" aria-hidden="true" />
+            <span v-if="!useCompactCornerChrome" class="space-island-sep" aria-hidden="true" />
 
             <button
               type="button"
@@ -3892,8 +4152,39 @@ function collaboratorInitial(name: string): string {
             @return-to-stream="emit('collapse-canvas')"
           />
 
-          <!-- Resident Collapsible Bottom ComposerBar (Expanded & bottom-centered by default!) -->
+          <!-- Floating Selection Context Chip Strip when persistent ComposerBar lives in ChatPanel -->
           <div
+            v-if="hideComposer && selectedIds.length > 0"
+            class="space-selected-context-strip space-selected-context-strip--embedded"
+            data-testid="space-selected-context-strip"
+          >
+            <span class="space-context-count">
+              {{ t('space.figma.selectedContextCount', { count: selectedIds.length }) }}
+            </span>
+            <button
+              type="button"
+              class="space-context-dispatch"
+              data-testid="space-composer-dispatch"
+              @click="dispatchSelectionToTeam(selectedIds)"
+            >
+              <Sparkles :size="12" aria-hidden="true" />
+              <span>{{ t('space.whiteboard.dispatchToTeam') }}</span>
+            </button>
+            <button
+              type="button"
+              class="space-context-clear"
+              :aria-label="t('space.figma.clearSelection')"
+              :title="t('space.figma.clearSelection')"
+              data-testid="space-clear-selection"
+              @click="clearSelection"
+            >
+              <X :size="12" aria-hidden="true" />
+            </button>
+          </div>
+
+          <!-- Resident Collapsible Bottom ComposerBar (Standalone only; embedded mode reuses ChatPanel's persistent ComposerBar!) -->
+          <div
+            v-if="!hideComposer"
             ref="composerDock"
             class="space-composer-dock"
             :class="{ 'is-collapsed': composerCollapsed }"
@@ -3992,7 +4283,6 @@ function collaboratorInitial(name: string): string {
           </div>
         </div>
     </SpatialStageHost>
-    <CompanionFastDrawer v-if="!embedded" :board-id="board.effectiveBoardId.value" />
   </div>
 </template>
 
@@ -5231,7 +5521,41 @@ function collaboratorInitial(name: string): string {
 }
 
 .spatial-page--embedded .space-island {
-  top: 16px;
+  top: 14px;
+}
+
+.spatial-page--embedded .space-corner-utility-pill {
+  left: 14px;
+  top: 14px;
+  min-height: 32px;
+  padding: 3px 6px;
+  border-radius: 10px;
+  gap: 4px;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
+}
+
+.spatial-page--embedded .space-corner-inspector-pill {
+  top: auto;
+  bottom: 18px;
+  right: 16px;
+  min-height: 32px;
+  padding: 3px 5px;
+  border-radius: 10px;
+  gap: 2px;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
+}
+
+.space-zoom-menu--left {
+  right: auto;
+  left: 0;
+}
+
+.space-selected-context-strip--embedded {
+  position: absolute;
+  left: 50%;
+  bottom: 126px;
+  transform: translateX(-50%);
+  z-index: 16;
 }
 
 .spatial-page--embedded .space-data-status {

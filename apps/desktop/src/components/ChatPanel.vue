@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, nextTick, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import ChatHeader from './ChatHeader.vue'
 import ConversationView from './conversation/ConversationView.vue'
 import ComposerBar from './ComposerBar.vue'
@@ -7,6 +8,14 @@ import WelcomeScreen from './WelcomeScreen.vue'
 import PeerOfflineShadowBanner from './peers/PeerOfflineShadowBanner.vue'
 import { useChatResponsiveMode } from '@/composables/useElementSize'
 import { usePeerDevices } from '@/composables/usePeerDevices'
+import { useWorkspaceCanvas } from '@/composables/useWorkspaceCanvas'
+import { useWelcomeIntent } from '@/composables/useWelcomeIntent'
+import { openCompanionPopoutWindow } from '@/composables/useCompanionDrawer'
+import { useNotifications } from '@/composables/useNotifications'
+import { useHostAccess } from '@/lib/hostAccess'
+import { companionApi } from '@/lib/companionApi'
+import { dispatchInlineSpatialExpand, formatUiActionMessage } from '@/lib/intelligentUiActionBridge'
+import { selectionIdentity } from '@/lib/storageScope'
 import { usePeerSubmissionReconcile } from '@/lib/peerSubmissionReconcile'
 import { homeController } from '@/controllers/HomeController'
 import type { ComposerSubmitOptions, SessionSettingsUpdate, SpaceOptionsDto, MessageDto, SessionDto, ProjectDto, OrchestrationSnapshotDto } from '../api'
@@ -15,6 +24,10 @@ import type { PermissionLevel } from '@/types/mode'
 import type { ConversationFeed } from '@/composables/useConversationFeed'
 import type { ApprovalDto } from '../api'
 import type { TurnRunInput } from '@/lib/conversation/turns'
+import type { ComposerPetActivityState, ComposerWhisperMessage } from '@/components/composerPet'
+import type { ExpandSpatialEvent, UiActionEvent } from '@/lib/intelligentUi'
+
+const EmbeddedSpatialStage = defineAsyncComponent(() => import('@/pages/SpatialPage.vue'))
 
 const props = defineProps<{
   messages: MessageDto[]
@@ -70,6 +83,12 @@ const emit = defineEmits<{
   'stop': []
 }>()
 
+const { t } = useI18n()
+const { canAccessBackend } = useHostAccess()
+const { notify } = useNotifications()
+const canvas = useWorkspaceCanvas()
+const welcomeIntent = useWelcomeIntent()
+
 // meeting_model_override 原样透传。此前这里把它读成 `payload.meeting_model`（字符串）
 // 再以 `meeting_model` 键 emit，`as never` 压掉了类型错误，HomeController 读
 // `meeting_model_override` 于是永远拿到 undefined —— 会话级会议模型覆写一路被丢。
@@ -79,6 +98,30 @@ function onComposerSubmit(payload: ComposerSubmitOptions) {
 
 function onWelcomeSubmit(payload: ComposerSubmitOptions & { content: string }) {
   emit('welcome-send', payload)
+}
+
+async function onCompanionSubmit(content: string) {
+  const trimmed = content.trim()
+  if (!trimmed) return
+  const targetBot = welcomeIntent.activeCompanion.value
+  emit('update:draft', '')
+  if (targetBot && canAccessBackend.value) {
+    try {
+      const dm = await companionApi.ensurePrivateConversation(targetBot.id)
+      await companionApi.sendMessage(dm.id, { body: trimmed })
+      await openCompanionPopoutWindow({ companionId: targetBot.id })
+      return
+    } catch (error) {
+      notify.error(error, { title: targetBot.name })
+    }
+  }
+  await openCompanionPopoutWindow({ companionId: targetBot?.id ?? null })
+}
+
+function handleOpenCompanionWindow() {
+  void openCompanionPopoutWindow({
+    companionId: welcomeIntent.activeCompanion.value?.id ?? null,
+  })
 }
 
 // ---- Responsive mode detection for chat area ----
@@ -127,9 +170,137 @@ async function handleClearShadowPeerCache(deviceId: string) {
   }
 }
 
+// Unified 1D <-> 2D stage state inside ChatPanel:
+// When expanded to 2D Canvas, ChatHeader and ComposerBar remain continuously mounted.
+const isCanvasExpanded = computed(() => !props.compactPip && canvas.expanded.value)
+
+const resolvedCanvasBoardId = computed<string | null>(() => {
+  if (canvas.boardId.value) return canvas.boardId.value
+  if (props.currentProject?.id) return `prj:${props.currentProject.id}`
+  if (props.currentSession?.id) return selectionIdentity(props.currentSession.id).id
+  return null
+})
+
 const hero = computed(
-  () => props.messages.length === 0 && uncertainSessionRecords.value.length === 0 && !props.loading,
+  () =>
+    !isCanvasExpanded.value
+    && props.messages.length === 0
+    && uncertainSessionRecords.value.length === 0
+    && !props.loading,
 )
+
+// ---- Session Partner Pet & Inline Whisper Bubble state ----
+const whisperOpen = ref(false)
+const whisperSending = ref(false)
+const whisperMessages = ref<ComposerWhisperMessage[]>([])
+
+const pendingApprovalCount = computed(() =>
+  (props.conversation.approvals ?? []).filter((item) => item.status === 'pending').length,
+)
+
+const petActivityState = computed<ComposerPetActivityState>(() => {
+  if (pendingApprovalCount.value > 0) return 'approval'
+  if (props.busy || props.canStop || homeController.working.value) return 'working'
+  return 'idle'
+})
+
+const petStatusHint = computed<string | null>(() => {
+  if (pendingApprovalCount.value > 0) {
+    return t('whisper.statusApproval', { count: pendingApprovalCount.value })
+  }
+  if (props.busy || props.canStop || homeController.working.value) {
+    return t('whisper.statusWorking')
+  }
+  return null
+})
+
+const leapingToCanvas = computed(() =>
+  isCanvasExpanded.value
+  && (canvas.petOnCanvas.value || props.busy || Boolean(props.canStop) || homeController.working.value),
+)
+
+async function handleWhisperSend(text: string) {
+  const trimmed = text.trim()
+  if (!trimmed || whisperSending.value) return
+  const userMsg: ComposerWhisperMessage = {
+    id: `w-user-${Date.now()}`,
+    role: 'user',
+    content: trimmed,
+    createdAt: Date.now(),
+  }
+  whisperMessages.value = [...whisperMessages.value, userMsg]
+  whisperSending.value = true
+  try {
+    const bot = welcomeIntent.activeCompanion.value
+    if (bot && canAccessBackend.value) {
+      const dm = await companionApi.ensurePrivateConversation(bot.id)
+      await companionApi.sendMessage(dm.id, { body: trimmed })
+      const latest = await companionApi.listMessages(dm.id, undefined, 10)
+      const latestReply = [...latest].reverse().find((m) => m.author_kind === 'companion' && m.body?.trim())
+      if (latestReply) {
+        whisperMessages.value = [
+          ...whisperMessages.value,
+          {
+            id: latestReply.id,
+            role: 'assistant',
+            content: latestReply.body,
+            createdAt: latestReply.created_at ?? Date.now(),
+          },
+        ]
+        return
+      }
+    }
+    const contextLabel = props.currentSession?.title || props.currentProject?.name || t('workspaceAxis.freeWorkspace')
+    whisperMessages.value = [
+      ...whisperMessages.value,
+      {
+        id: `w-reply-${Date.now()}`,
+        role: 'assistant',
+        content: t('whisper.localReply', { context: contextLabel }),
+        createdAt: Date.now(),
+      },
+    ]
+  } catch {
+    const contextLabel = props.currentSession?.title || props.currentProject?.name || t('workspaceAxis.freeWorkspace')
+    whisperMessages.value = [
+      ...whisperMessages.value,
+      {
+        id: `w-fallback-${Date.now()}`,
+        role: 'assistant',
+        content: t('whisper.localReply', { context: contextLabel }),
+        createdAt: Date.now(),
+      },
+    ]
+  } finally {
+    whisperSending.value = false
+  }
+}
+
+function handleWhisperUiAction(event: UiActionEvent) {
+  const formatted = formatUiActionMessage(event)
+  void handleWhisperSend(formatted)
+}
+
+function handleWhisperExpandSpatial(event: ExpandSpatialEvent) {
+  whisperOpen.value = false
+  dispatchInlineSpatialExpand(event)
+}
+
+function onOpenWhisperEvent(event: Event) {
+  const detail = (event as CustomEvent<{ open?: boolean; messages?: ComposerWhisperMessage[] }>).detail
+  if (Array.isArray(detail?.messages)) {
+    whisperMessages.value = [...detail.messages]
+  }
+  whisperOpen.value = typeof detail?.open === 'boolean' ? detail.open : true
+}
+
+onMounted(() => {
+  window.addEventListener('tinadec:open-session-whisper', onOpenWhisperEvent)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('tinadec:open-session-whisper', onOpenWhisperEvent)
+})
 
 const modeVersionId = ref<string | null>(null)
 const spaceOptions = ref<SpaceOptionsDto | null>(null)
@@ -159,6 +330,7 @@ const conversationClass = computed(() => ({
   'chat-narrow': props.compactPip ? true : (chatMode.value === 'narrow' || chatMode.value === 'ultra'),
   'chat-ultra': props.compactPip ? false : chatMode.value === 'ultra',
   'composer-hero': hero.value,
+  'is-canvas-mode': isCanvasExpanded.value,
 }))
 
 // Immersive dock: the composer box is one persistent element. When the first
@@ -184,7 +356,6 @@ watch(hero, async () => {
     { duration: 350, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' },
   )
 })
-
 </script>
 
 <template>
@@ -200,17 +371,43 @@ watch(hero, async () => {
       @reconnect="handleReconnectShadowPeer"
       @clear-cache="handleClearShadowPeerCache"
     />
-    <!-- Immersive chat zone: transparent background so page background shows through.
-         User's global material setting controls backdrop-filter on inner objects (composer, welcome dialog, bubbles).
-         NO border or shadow here — the card frame and parent stack own the visual boundary. -->
+
+    <!-- Persistent ChatHeader stays rock-steady across BOTH 1D Stream & 2D Canvas -->
+    <ChatHeader v-if="!hero" :current-session="currentSession" />
+
+    <!-- Unified Stage Body: Welcome Launchpad OR 1D Stream OR In-Place 2D Canvas -->
     <Transition name="chat-panel">
       <WelcomeScreen
         v-if="hero"
         key="welcome"
+        :projects="projects"
+        :selected-project-id="selectedProjectId"
+        @select-project="emit('select-project', $event)"
+        @create-project="emit('create-project')"
       />
-      <!-- Active chat panel: transparent so background layer shows through -->
-      <div v-else key="chat-active" class="chat-active-panel" style="background: transparent !important; border: none !important; box-shadow: none !important;">
-        <ChatHeader :current-session="currentSession" />
+
+      <div
+        v-else-if="isCanvasExpanded"
+        key="canvas-active"
+        class="chat-canvas-stage"
+        data-testid="home-spatial-stage"
+      >
+        <EmbeddedSpatialStage
+          embedded
+          hide-composer
+          hide-top-bar
+          :board-id="resolvedCanvasBoardId"
+          :focus-object-id="canvas.focusObjectId.value"
+          @collapse-canvas="canvas.collapse()"
+        />
+      </div>
+
+      <div
+        v-else
+        key="chat-active"
+        class="chat-active-panel"
+        style="background: transparent !important; border: none !important; box-shadow: none !important;"
+      >
         <ConversationView
           :session-id="currentSession?.id ?? null"
           :messages="messages"
@@ -225,35 +422,95 @@ watch(hero, async () => {
       </div>
     </Transition>
 
-    <!-- Persistent composer: mounted once for both hero and docked states so
-         sending the first message sinks the SAME box instead of swapping it. -->
-    <ComposerBar
-      :hero="hero"
-      :busy="busy"
-      :can-stop="canStop"
-      :model-value="draft"
-      :permission="permission"
-      :projects="projects"
-      :selected-project-id="selectedProjectId"
-      :session-id="currentSession?.id ?? null"
-      :mode-version-id="composerSettings ? composerSettings.mode_version_id : modeVersionId"
-      :meeting-model-override="composerSettings ? composerSettings.meeting_model_override : currentSession?.meeting_model_override ?? null"
-      :space-options="composerSettings ? composerSettings.space_options : spaceOptions"
-      :settings-saving="settingsSaving"
-      :settings-error="settingsError"
-      :runs="runsForComposer"
-      :panel-style="panelStyle"
-      :panel-data-attrs="panelDataAttrs"
-      @update:model-value="emit('update:draft', $event)"
-      @update:permission="emit('update:permission', $event)"
-      @select-mode="selectModePreset"
-      @update:space-options="updateSpaceOptions"
-      @update:meeting-model-override="emit('update:settings', $event ? { meeting_model_override: $event } : { clear_meeting_model_override: true })"
-      @welcome-submit="onWelcomeSubmit"
-      @submit="onComposerSubmit"
-      @stop="emit('stop')"
-      @create-project="emit('create-project')"
-      @select-project="emit('select-project', $event)"
-    />
+    <!-- THE ONE Persistent ComposerBar: NEVER remounts across Welcome <-> 1D Stream <-> 2D Canvas!
+         In 2D Canvas mode it floats cleanly at bottom-center with full toolbar + leaping pet. -->
+    <div class="composer-dock-layer" :class="{ 'is-canvas-floating': isCanvasExpanded }">
+      <ComposerBar
+        :hero="hero"
+        :busy="busy"
+        :can-stop="canStop"
+        :model-value="draft"
+        :permission="permission"
+        :projects="projects"
+        :selected-project-id="selectedProjectId"
+        :session-id="currentSession?.id ?? null"
+        :mode-version-id="composerSettings ? composerSettings.mode_version_id : modeVersionId"
+        :meeting-model-override="composerSettings ? composerSettings.meeting_model_override : currentSession?.meeting_model_override ?? null"
+        :space-options="composerSettings ? composerSettings.space_options : spaceOptions"
+        :settings-saving="settingsSaving"
+        :settings-error="settingsError"
+        :runs="runsForComposer"
+        :panel-style="panelStyle"
+        :panel-data-attrs="panelDataAttrs"
+        :welcome-intent="hero ? welcomeIntent.mode.value : 'project'"
+        :active-companion="welcomeIntent.activeCompanion.value"
+        :pet-enabled="!compactPip"
+        :pet-name="t('whisper.partnerName')"
+        :pet-activity-state="petActivityState"
+        :pet-status-hint="petStatusHint"
+        :leaping-to-canvas="leapingToCanvas"
+        :whisper-open="whisperOpen"
+        :whisper-messages="whisperMessages"
+        :whisper-sending="whisperSending"
+        @update:model-value="emit('update:draft', $event)"
+        @update:permission="emit('update:permission', $event)"
+        @select-mode="selectModePreset"
+        @update:space-options="updateSpaceOptions"
+        @update:meeting-model-override="emit('update:settings', $event ? { meeting_model_override: $event } : { clear_meeting_model_override: true })"
+        @welcome-submit="onWelcomeSubmit"
+        @companion-submit="onCompanionSubmit"
+        @upgrade-to-project="welcomeIntent.setMode('project')"
+        @open-companion-window="handleOpenCompanionWindow"
+        @toggle-whisper="whisperOpen = !whisperOpen"
+        @close-whisper="whisperOpen = false"
+        @whisper-send="handleWhisperSend"
+        @whisper-ui-action="handleWhisperUiAction"
+        @whisper-expand-spatial="handleWhisperExpandSpatial"
+        @submit="onComposerSubmit"
+        @stop="emit('stop')"
+        @create-project="emit('create-project')"
+        @select-project="emit('select-project', $event)"
+      />
+    </div>
   </section>
 </template>
+
+<style scoped>
+.conversation.is-canvas-mode {
+  position: relative;
+}
+
+.chat-canvas-stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  overflow: hidden;
+  background: var(--bg-canvas, var(--bg-primary));
+}
+
+.composer-dock-layer {
+  width: 100%;
+  flex-shrink: 0;
+  z-index: 20;
+  overflow: visible;
+}
+
+.composer-dock-layer.is-canvas-floating {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding-bottom: 4px;
+  pointer-events: none;
+}
+
+.composer-dock-layer.is-canvas-floating :deep(.composer) {
+  pointer-events: auto;
+}
+
+.composer-dock-layer.is-canvas-floating :deep(.composer-box) {
+  box-shadow: 0 12px 34px rgba(15, 23, 42, 0.16), var(--shadow-card-subtle);
+}
+</style>

@@ -10,6 +10,11 @@ const canvasExpanded = ref(false)
 const expandedBoardId = ref<string | null>(null)
 const expandedFocusObjectId = ref<string | null>(null)
 const expandedSessionId = ref<string | null>(null)
+const petOnCanvas = ref(false)
+
+export function setWorkspaceCanvasPetActive(active: boolean): void {
+  petOnCanvas.value = active
+}
 
 export function expandWorkspaceCanvas(options: ExpandCanvasOptions = {}): void {
   if (typeof options.boardId === 'string' && options.boardId.trim()) {
@@ -27,6 +32,7 @@ export function expandWorkspaceCanvas(options: ExpandCanvasOptions = {}): void {
 export function collapseWorkspaceCanvas(): void {
   canvasExpanded.value = false
   expandedFocusObjectId.value = null
+  petOnCanvas.value = false
 }
 
 export function toggleWorkspaceCanvas(options: ExpandCanvasOptions = {}): void {
@@ -42,6 +48,7 @@ export function resetWorkspaceCanvasState(): void {
   expandedBoardId.value = null
   expandedFocusObjectId.value = null
   expandedSessionId.value = null
+  petOnCanvas.value = false
 }
 
 export function useWorkspaceCanvas() {
@@ -50,6 +57,8 @@ export function useWorkspaceCanvas() {
     boardId: readonly(expandedBoardId),
     focusObjectId: readonly(expandedFocusObjectId),
     sessionId: readonly(expandedSessionId),
+    petOnCanvas: readonly(petOnCanvas),
+    setPetOnCanvas: setWorkspaceCanvasPetActive,
     expand: expandWorkspaceCanvas,
     collapse: collapseWorkspaceCanvas,
     toggle: toggleWorkspaceCanvas,

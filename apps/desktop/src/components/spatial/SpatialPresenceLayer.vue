@@ -11,6 +11,8 @@ export interface SpatialCollaboratorLike {
   displayName: string
   color: string
   role: 'human' | 'ai'
+  /** True when this AI cursor represents the Session Partner pet leaping onto the 2D canvas. */
+  isPetPartner?: boolean
   handle?: string | null
   runId?: string | null
   agentInstanceId?: string | null
@@ -335,6 +337,34 @@ function onCursorPillClick(item: CursorView, event: Event) {
         />
       </svg>
 
+      <!-- Charming animated AI Pixel-Pet Collaborator Badge next to AI cursors / proposal stickies -->
+      <span
+        v-if="item.collaborator.role === 'ai'"
+        class="spatial-ai-pet-badge"
+        :class="{ 'is-working': item.working || item.collaborator.isPetPartner }"
+        data-testid="spatial-ai-pet-cursor"
+        aria-hidden="true"
+      >
+        <svg viewBox="0 0 16 16" width="18" height="18" shape-rendering="crispEdges">
+          <!-- Cute ears -->
+          <rect x="3" y="2" width="2" height="2" :fill="item.collaborator.color" />
+          <rect x="11" y="2" width="2" height="2" :fill="item.collaborator.color" />
+          <!-- Body -->
+          <rect x="2" y="4" width="12" height="8" rx="1" :fill="item.collaborator.color" />
+          <!-- Soft visor/face -->
+          <rect x="4" y="6" width="8" height="4" fill="#ffffff" fill-opacity="0.92" />
+          <!-- Expressive pixel eyes -->
+          <rect x="5" y="7" width="2" height="2" fill="#18181b" />
+          <rect x="9" y="7" width="2" height="2" fill="#18181b" />
+          <!-- Spark cheeks -->
+          <rect x="4" y="9" width="1" height="1" fill="#f59e0b" />
+          <rect x="11" y="9" width="1" height="1" fill="#f59e0b" />
+          <!-- Tiny paws -->
+          <rect x="4" y="12" width="2" height="2" :fill="item.collaborator.color" />
+          <rect x="10" y="12" width="2" height="2" :fill="item.collaborator.color" />
+        </svg>
+      </span>
+
       <div class="spatial-cursor-stack">
         <button
           type="button"
@@ -481,6 +511,35 @@ function onCursorPillClick(item: CursorView, event: Event) {
   display: block;
   filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.24));
   flex-shrink: 0;
+}
+
+.spatial-ai-pet-badge {
+  position: absolute;
+  top: -16px;
+  left: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  border: 1px solid var(--material-floating-border, var(--border-default));
+  background: var(--material-floating-bg, var(--surface-raised));
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
+  pointer-events: none;
+}
+
+.spatial-ai-pet-badge.is-working {
+  animation: spatial-pet-hop 1.4s ease-in-out infinite;
+}
+
+@keyframes spatial-pet-hop {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
 }
 
 .spatial-cursor-stack {
@@ -663,7 +722,8 @@ function onCursorPillClick(item: CursorView, event: Event) {
 
 @media (prefers-reduced-motion: reduce) {
   .spatial-cursor-thought-bubble,
-  .spatial-thought-dot.is-working {
+  .spatial-thought-dot.is-working,
+  .spatial-ai-pet-badge.is-working {
     animation: none;
   }
 }

@@ -248,7 +248,7 @@ function selectTone(tone: SpatialStickyTone) {
 .spatial-sticky-node.is-ai-proposal {
   border-style: dashed;
   border-width: 1.5px;
-  border-color: color-mix(in srgb, var(--accent-primary, #7c3aed) 72%, var(--sticky-border));
+  border-color: color-mix(in srgb, #6d28d9 68%, var(--sticky-border));
 }
 
 .spatial-proposal-bar {
@@ -259,7 +259,7 @@ function selectTone(tone: SpatialStickyTone) {
   margin-bottom: 6px;
   padding: 3px 6px;
   border-radius: 7px;
-  background: color-mix(in srgb, var(--accent-primary, #7c3aed) 14%, var(--sticky-bg));
+  background: rgba(76, 29, 149, 0.14);
   font-size: 10.5px;
 }
 
@@ -268,7 +268,7 @@ function selectTone(tone: SpatialStickyTone) {
   align-items: center;
   gap: 4px;
   font-weight: 600;
-  color: var(--accent-primary, #6d28d9);
+  color: #4c1d95;
 }
 
 .spatial-proposal-actions {

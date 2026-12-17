@@ -114,10 +114,10 @@ function previewText(raw: string): string {
 .spatial-floating-conv {
   position: absolute;
   right: 16px;
-  top: 68px;
+  top: 14px;
   z-index: 13;
   pointer-events: auto;
-  max-width: 332px;
+  max-width: 320px;
 }
 
 .sfc-pill {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { UieShell } from '@tinadec/ui'
@@ -11,8 +11,7 @@ import { usePageTransition } from '@/composables/usePageTransition'
 import { useNotifications } from '@/composables/useNotifications'
 import { useHostAccess } from '@/lib/hostAccess'
 import { selectionIdentity, selectionKey } from '@/lib/storageScope'
-import CompanionFastDrawer from '@/components/companion/CompanionFastDrawer.vue'
-import { openCompanionDrawer } from '@/composables/useCompanionDrawer'
+import { openCompanionPopoutWindow } from '@/composables/useCompanionDrawer'
 import { useWorkspaceCanvas } from '@/composables/useWorkspaceCanvas'
 import {
   activeDockFocus,
@@ -24,11 +23,10 @@ import {
   type HomeDockCardId,
 } from '@/lib/homeDockSync'
 
-const EmbeddedSpatialStage = defineAsyncComponent(() => import('@/pages/SpatialPage.vue'))
-
 // The UIE store is a module singleton shared by every UIE route; HomePage drives
-// page switching across `'home'`, `'board'`, and `'projectHub'` from the active child route,
-// and expands Spatial Canvas in-place over the center stage without leaving `/`.
+// page switching across `'home'`, `'board'`, and `'projectHub'` from the active child route.
+// 1D Stream <-> 2D Canvas switching lives directly inside ChatPanel so Sidebar, ChatHeader,
+// and ComposerBar stay 100% continuous with zero shell swap.
 const uie = ensureProductionUie()
 const router = useRouter()
 const canvas = useWorkspaceCanvas()
@@ -73,13 +71,6 @@ const resolvedCanvasBoardId = computed<string | null>(() => {
   return null
 })
 
-// Align the in-place Spatial Canvas cleanly beside the stable left sidebar.
-const spatialStageLeft = computed(() => {
-  const left = uie.geometry.value?.columns?.left
-  if (!left) return 0
-  return Math.max(0, Math.round(left.x + left.width))
-})
-
 function handleCollapseCanvas(): void {
   canvas.collapse()
   const current = router?.currentRoute?.value
@@ -98,7 +89,7 @@ watch(
     const companionFlag = typeof query.companion === 'string' ? query.companion : ''
     if (companionFlag === 'drawer' || companionFlag === 'open' || companionFlag === '1') {
       const companionId = typeof query.companionId === 'string' ? query.companionId : null
-      openCompanionDrawer(companionId)
+      void openCompanionPopoutWindow({ companionId })
     }
     const canvasFlag = typeof query.canvas === 'string' ? query.canvas : ''
     if (canvasFlag === 'expanded' || canvasFlag === 'open' || canvasFlag === '1') {
@@ -129,6 +120,28 @@ watch(
 )
 
 const { contentReady, phase } = useHomeEntrance(root, uie.ready, () => emit('ready'))
+
+// Keep the right tool rail quiet when expanding into 2D Canvas so the canvas gets
+// generous full-width breathing room without jarring rail overlap or flashes.
+watch(showInPlaceCanvas, (expanded) => {
+  if (!expanded) return
+  if (!uie.bus || typeof uie.bus.dispatch !== 'function' || !uie.snapshot?.value || !uie.scope?.value) {
+    return
+  }
+  const rightCol = uie.snapshot.value.columns?.right
+  if (rightCol && !rightCol.collapsed) {
+    uie.bus.dispatch({
+      command: {
+        type: 'collapseColumn',
+        scope: uie.scope.value,
+        slotId: 'right',
+        collapsed: true,
+      },
+      source: 'user',
+      expectedRevision: uie.snapshot.value.revision,
+    })
+  }
+})
 
 const { isExiting: homeExiting } = usePageTransition({
   skipEnterLifecycle: true,
@@ -401,26 +414,6 @@ watch(
     :data-dock-focused-worker="focusedWorkerAttr"
   >
     <UieShell v-if="contentReady" />
-
-    <!-- In-place Spatial Canvas Stage: expands over the center stage while keeping the left sidebar mounted & interactive -->
-    <Transition name="spatial-stage-expand">
-      <section
-        v-if="showInPlaceCanvas"
-        class="home-spatial-stage"
-        :style="{ left: `${spatialStageLeft}px` }"
-        aria-label="Spatial Canvas"
-        data-testid="home-spatial-stage"
-      >
-        <EmbeddedSpatialStage
-          embedded
-          :board-id="resolvedCanvasBoardId"
-          :focus-object-id="canvas.focusObjectId.value"
-          @collapse-canvas="handleCollapseCanvas"
-        />
-      </section>
-    </Transition>
-
-    <CompanionFastDrawer :board-id="resolvedCanvasBoardId" />
   </div>
 </template>
 
@@ -430,30 +423,6 @@ watch(
   width: 100%;
   height: 100%;
   overflow: hidden;
-}
-
-.home-spatial-stage {
-  position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 24;
-  min-width: 0;
-  overflow: hidden;
-  background: var(--bg-canvas, var(--bg-primary));
-  border-left: 1px solid var(--border-subtle, rgba(127, 127, 127, 0.14));
-  transition: left 180ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.spatial-stage-expand-enter-active,
-.spatial-stage-expand-leave-active {
-  transition: opacity 200ms cubic-bezier(0.22, 1, 0.36, 1), transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.spatial-stage-expand-enter-from,
-.spatial-stage-expand-leave-to {
-  opacity: 0;
-  transform: scale(0.988);
 }
 
 .home-page-container :deep(.uie-card-host.is-dock-focus-highlight),
@@ -475,11 +444,6 @@ watch(
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .home-spatial-stage,
-  .spatial-stage-expand-enter-active,
-  .spatial-stage-expand-leave-active {
-    transition: none;
-  }
   .home-page-container :deep(.uie-card-host.is-dock-focus-highlight),
   .home-page-container :deep([data-dock-highlighted='true']) {
     animation: none;
