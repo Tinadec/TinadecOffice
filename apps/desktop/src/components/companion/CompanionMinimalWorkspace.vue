@@ -7,14 +7,23 @@ import {
   Briefcase,
   CalendarClock,
   Check,
+  ChevronDown,
+  ChevronRight,
   FolderOpen,
+  Hash,
+  Home,
+  Inbox,
   Loader2,
   Minimize2,
+  MoreHorizontal,
+  PanelLeftClose,
+  PanelLeftOpen,
   PanelRight,
   Pause,
   Play,
   Plus,
   Radio,
+  Search,
   Sparkles,
   Users,
   X,
@@ -22,6 +31,7 @@ import {
 import { api, type ProjectDto } from '@/api'
 import AppHeader from '@/components/AppHeader.vue'
 import BrandLogo from '@/components/BrandLogo.vue'
+import TinadecCalligraphy from '@/components/TinadecCalligraphy.vue'
 import CompanionAvatar from '@/components/companion/CompanionAvatar.vue'
 import CompanionSchedulePlanTodoPanel from '@/components/companion/CompanionSchedulePlanTodoPanel.vue'
 import CompanionStage from '@/components/pets/CompanionStage.vue'
@@ -93,16 +103,18 @@ useCompanionCenter()
 const panelStyle = computed(() => getPanelStyle())
 const panelDataAttrs = computed(() => getPanelDataAttributes())
 
-type RightCardTab = 'stage' | 'dispatched' | 'schedules' | 'channels'
+type RightToolTab = 'stage' | 'schedules' | 'channels'
 
 const infoDrawerOpen = ref(false)
-const rightTab = ref<RightCardTab>('stage')
+const rightTab = ref<RightToolTab>('stage')
+const inboxExpanded = ref(true)
 
-// Smooth draggable card-width resizing (persisted cleanly per user, double-click resets)
+// DS Bot-inspired Left Sidebar state (collapsible to 58px avatar rail, searchable, display options)
 const NAV_WIDTH_KEY = 'tinadec.companionDesk.navWidth.v1'
 const RIGHT_WIDTH_KEY = 'tinadec.companionDesk.rightWidth.v1'
-const DEFAULT_NAV_WIDTH = 244
-const DEFAULT_RIGHT_WIDTH = 312
+const NAV_COLLAPSED_KEY = 'tinadec.companionDesk.navCollapsed.v1'
+const DEFAULT_NAV_WIDTH = 260
+const DEFAULT_RIGHT_WIDTH = 320
 
 function readStoredWidth(key: string, fallback: number, min: number, max: number): number {
   if (typeof window === 'undefined' || !window.localStorage) return fallback
@@ -113,20 +125,46 @@ function readStoredWidth(key: string, fallback: number, min: number, max: number
   return fallback
 }
 
-function writeStoredWidth(key: string, value: number): void {
+function writeStoredValue(key: string, value: string): void {
   if (typeof window === 'undefined' || !window.localStorage) return
   try {
-    window.localStorage.setItem(key, String(Math.round(value)))
+    window.localStorage.setItem(key, value)
   } catch { /* ignore */ }
 }
 
-const navCardWidth = ref(readStoredWidth(NAV_WIDTH_KEY, DEFAULT_NAV_WIDTH, 180, 420))
-const rightCardWidth = ref(readStoredWidth(RIGHT_WIDTH_KEY, DEFAULT_RIGHT_WIDTH, 240, 480))
+const navCardWidth = ref(readStoredWidth(NAV_WIDTH_KEY, DEFAULT_NAV_WIDTH, 204, 380))
+const rightCardWidth = ref(readStoredWidth(RIGHT_WIDTH_KEY, DEFAULT_RIGHT_WIDTH, 250, 480))
+const navCollapsed = ref<boolean>((() => {
+  if (typeof window === 'undefined' || !window.localStorage) return false
+  try {
+    return window.localStorage.getItem(NAV_COLLAPSED_KEY) === '1'
+  } catch {
+    return false
+  }
+})())
 const activeResizePane = ref<'nav' | 'right' | null>(null)
 let cardResizeSession: { pane: 'nav' | 'right'; startX: number; startWidth: number } | null = null
 
+const searchOpen = ref(false)
+const searchQuery = ref('')
+const displayMenuOpen = ref(false)
+const displayMenuWrapRef = ref<HTMLElement | null>(null)
+const showPreviews = ref(true)
+const showTimestamps = ref(true)
+
+function toggleNavCollapsed(): void {
+  navCollapsed.value = !navCollapsed.value
+  writeStoredValue(NAV_COLLAPSED_KEY, navCollapsed.value ? '1' : '0')
+  if (navCollapsed.value) {
+    searchOpen.value = false
+    displayMenuOpen.value = false
+    createOpen.value = false
+  }
+}
+
 function startCardResize(pane: 'nav' | 'right', event: PointerEvent): void {
   if (event.button !== 0) return
+  if (pane === 'nav' && navCollapsed.value) return
   event.preventDefault()
   activeResizePane.value = pane
   cardResizeSession = {
@@ -143,18 +181,18 @@ function onCardResizeMove(event: PointerEvent): void {
   if (!cardResizeSession) return
   const dx = event.clientX - cardResizeSession.startX
   if (cardResizeSession.pane === 'nav') {
-    navCardWidth.value = Math.max(180, Math.min(420, Math.round(cardResizeSession.startWidth + dx)))
+    navCardWidth.value = Math.max(204, Math.min(380, Math.round(cardResizeSession.startWidth + dx)))
   } else {
-    rightCardWidth.value = Math.max(240, Math.min(480, Math.round(cardResizeSession.startWidth - dx)))
+    rightCardWidth.value = Math.max(250, Math.min(480, Math.round(cardResizeSession.startWidth - dx)))
   }
 }
 
 function onCardResizeEnd(): void {
   if (!cardResizeSession) return
   if (cardResizeSession.pane === 'nav') {
-    writeStoredWidth(NAV_WIDTH_KEY, navCardWidth.value)
+    writeStoredValue(NAV_WIDTH_KEY, String(Math.round(navCardWidth.value)))
   } else {
-    writeStoredWidth(RIGHT_WIDTH_KEY, rightCardWidth.value)
+    writeStoredValue(RIGHT_WIDTH_KEY, String(Math.round(rightCardWidth.value)))
   }
   cardResizeSession = null
   activeResizePane.value = null
@@ -166,12 +204,20 @@ function onCardResizeEnd(): void {
 function resetCardWidth(pane: 'nav' | 'right'): void {
   if (pane === 'nav') {
     navCardWidth.value = DEFAULT_NAV_WIDTH
-    writeStoredWidth(NAV_WIDTH_KEY, DEFAULT_NAV_WIDTH)
+    writeStoredValue(NAV_WIDTH_KEY, String(DEFAULT_NAV_WIDTH))
   } else {
     rightCardWidth.value = DEFAULT_RIGHT_WIDTH
-    writeStoredWidth(RIGHT_WIDTH_KEY, DEFAULT_RIGHT_WIDTH)
+    writeStoredValue(RIGHT_WIDTH_KEY, String(DEFAULT_RIGHT_WIDTH))
   }
 }
+
+function onDocumentPointerDown(event: PointerEvent): void {
+  if (!displayMenuOpen.value) return
+  const target = event.target as Node | null
+  if (target && displayMenuWrapRef.value?.contains(target)) return
+  displayMenuOpen.value = false
+}
+
 const live2dAvatars = ref<CompanionAvatarAsset[]>([])
 const connections = ref<CompanionConnectionOverview[]>([])
 const projects = ref<ProjectDto[]>([])
@@ -185,7 +231,7 @@ const actionNotice = ref('')
 const streamEl = ref<HTMLElement | null>(null)
 let unsubscribeRelay: (() => void) | undefined
 
-// Lightweight inline "Dispatch Work Session" drawer (Autonomous Companion -> Session Partner)
+// Lightweight inline "Dispatch Work Session" panel (Autonomous Companion -> Session Partner)
 const dispatchOpen = ref(false)
 const dispatchTask = ref('')
 const dispatchProjectId = ref<string>('')
@@ -207,6 +253,7 @@ type MinimalListEntry =
       id: string
       name: string
       preview: string
+      updatedAt: string | null
       status: 'idle' | 'running' | 'pending'
       bot: CompanionSummary
     }
@@ -216,6 +263,7 @@ type MinimalListEntry =
       id: string
       name: string
       preview: string
+      updatedAt: string | null
       status: 'idle' | 'running' | 'pending'
       group: CompanionConversation
     }
@@ -232,16 +280,6 @@ function companionDotStatus(bot: CompanionSummary): 'idle' | 'running' | 'pendin
 }
 
 const listEntries = computed<MinimalListEntry[]>(() => {
-  const bots: MinimalListEntry[] = activeCompanions.value.map((bot) => ({
-    key: `bot:${bot.id}`,
-    kind: 'bot',
-    id: bot.id,
-    name: bot.name,
-    preview: bot.tagline?.trim() || t('workspaceAxis.companionMinimalFallbackPreview'),
-    status: companionDotStatus(bot),
-    bot,
-  }))
-
   const groups: MinimalListEntry[] = groupConversations.value.map((group) => ({
     key: `group:${group.id}`,
     kind: 'group',
@@ -251,11 +289,32 @@ const listEntries = computed<MinimalListEntry[]>(() => {
       .filter((m) => m.member_kind === 'companion')
       .map((m) => m.display_name)
       .join(', '),
+    updatedAt: typeof group.updated_at === 'string'
+      ? group.updated_at
+      : (typeof group.created_at === 'string' ? group.created_at : null),
     status: 'idle',
     group,
   }))
 
-  return [...bots, ...groups]
+  const bots: MinimalListEntry[] = activeCompanions.value.map((bot) => ({
+    key: `bot:${bot.id}`,
+    kind: 'bot',
+    id: bot.id,
+    name: bot.name,
+    preview: bot.tagline?.trim() || t('workspaceAxis.companionMinimalFallbackPreview'),
+    updatedAt: typeof bot.updated_at === 'string'
+      ? bot.updated_at
+      : (typeof bot.created_at === 'string' ? bot.created_at : null),
+    status: companionDotStatus(bot),
+    bot,
+  }))
+
+  const all = [...bots, ...groups]
+  const q = searchQuery.value.trim().toLowerCase()
+  if (!q) return all
+  return all.filter((entry) =>
+    entry.name.toLowerCase().includes(q) || entry.preview.toLowerCase().includes(q),
+  )
 })
 
 const activeGroup = computed<CompanionConversation | null>(() =>
@@ -300,6 +359,10 @@ const companionDispatchedSessions = computed(() => {
   )
 })
 
+const inboxTotalCount = computed(() =>
+  relevantProposals.value.length + companionDispatchedSessions.value.length,
+)
+
 const connectedChannelsCount = computed(() =>
   connections.value.filter((item) => item.runtime_status === 'connected').length,
 )
@@ -316,13 +379,27 @@ const dispatchPartnerChoices = computed<SessionPartnerOption[]>(() => [
   ...sessionPartner.avatarOptions.value.slice(0, 2),
 ])
 
-function openRightCard(tab: RightCardTab): void {
+function formatShortTime(iso: string | null): string {
+  if (!iso) return ''
+  try {
+    return formatClock(iso, locale.value)
+  } catch {
+    return ''
+  }
+}
+
+function openRightTool(tab: RightToolTab): void {
   if (infoDrawerOpen.value && rightTab.value === tab) {
     infoDrawerOpen.value = false
     return
   }
   rightTab.value = tab
   infoDrawerOpen.value = true
+}
+
+function openRightInbox(): void {
+  infoDrawerOpen.value = true
+  inboxExpanded.value = true
 }
 
 function toggleRightCard(): void {
@@ -622,6 +699,7 @@ watch(
 )
 
 onMounted(() => {
+  document.addEventListener('pointerdown', onDocumentPointerDown, true)
   void sessionPartner.refreshCatalog()
   void loadWorkspaceMeta()
   unsubscribeRelay = subscribeCompanionEventRelay((event) => {
@@ -633,6 +711,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   unsubscribeRelay?.()
+  document.removeEventListener('pointerdown', onDocumentPointerDown, true)
   window.removeEventListener('pointermove', onCardResizeMove)
   window.removeEventListener('pointerup', onCardResizeEnd)
   window.removeEventListener('pointercancel', onCardResizeEnd)
@@ -640,45 +719,227 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <!-- Frameless Tinadec Floating Material Card Autonomous Companion Workspace:
-       Custom AppHeader window controls + 3 rounded floating cards (QBot Nav | Grok Bot Stage | Expandable Live Desk). -->
+  <!-- Tinadec Partner Independent Window:
+       1) Left Card (full-height, SINGLE brand lockup [眼镜 Logo + Tinadec SVG + PARTNER], DS Bot sidebar rhythm, collapsible)
+       2) Right Stage Column (36px frameless window chrome strip -> Center Conversation Card + Right Tools & Partner Inbox Card) -->
   <div
     class="companion-desk-shell"
-    :class="{ 'is-macos': isElectronMac }"
+    :class="{ 'is-macos': isElectronMac, 'is-resizing': activeResizePane !== null }"
     v-bind="panelDataAttrs"
     data-testid="companion-minimal-workspace"
   >
-    <!-- Frameless custom window topbar: inset drag zone keeps outer 5px top edge natively resizable on Windows -->
-    <div class="companion-desk-topbar">
-      <div class="companion-desk-drag-zone" aria-hidden="true" />
-      <div class="companion-desk-topbar-brand">
-        <BrandLogo :size="13" class="desk-brand-logo" />
-        <span>{{ t('companionDesk.title') }}</span>
-      </div>
-      <AppHeader :show-search="false" class="companion-desk-header" />
-    </div>
+    <!-- CARD 1: Full-height Left Partner Switching Card (DS Bot rhythm + Tinadec card surface) -->
+    <aside
+      class="desk-card desk-nav-card"
+      :class="{ 'is-collapsed': navCollapsed }"
+      :style="[panelStyle, { width: navCollapsed ? '58px' : `${navCardWidth}px` }]"
+      v-bind="panelDataAttrs"
+      data-testid="companion-minimal-list"
+    >
+      <!-- SINGLE Unified Brand Lockup (ZERO duplicate logo/title anywhere else in the window) -->
+      <div class="desk-brand-bar" :class="{ 'is-macos-spacer': isElectronMac }">
+        <div class="desk-brand-lockup" data-testid="partner-brand-lockup">
+          <BrandLogo :size="15" class="desk-brand-logo" />
+          <template v-if="!navCollapsed">
+            <TinadecCalligraphy :size="14" class="desk-brand-wordmark" />
+            <span class="desk-partner-badge">PARTNER</span>
+          </template>
+        </div>
 
-    <!-- Floating Material Card Deck (8px gutters with smooth drag-resize splitters) -->
-    <div class="companion-card-deck" :class="{ 'is-resizing': activeResizePane !== null }">
-      <!-- CARD 1: Left Navigation Card (QBot structured clarity × Tinadec quiet rows) -->
-      <aside
-        class="desk-card desk-nav-card"
-        :style="[panelStyle, { width: `${navCardWidth}px` }]"
-        v-bind="panelDataAttrs"
-        data-testid="companion-minimal-list"
-      >
-        <div class="desk-nav-head" :class="{ 'is-macos-spacer': isElectronMac }">
-          <span class="desk-nav-title">{{ t('welcomeLaunchpad.sectionCompanions') }}</span>
+        <button
+          v-if="!navCollapsed"
+          type="button"
+          class="desk-icon-btn desk-collapse-btn"
+          :title="t('sidebar.collapse')"
+          :aria-label="t('sidebar.collapse')"
+          data-testid="companion-nav-collapse"
+          @click="toggleNavCollapsed"
+        >
+          <PanelLeftClose :size="15" />
+        </button>
+      </div>
+
+      <!-- Collapsed 58px Avatar-Only Rail -->
+      <template v-if="navCollapsed">
+        <div class="desk-rail-top-actions">
           <button
             type="button"
-            class="desk-icon-btn"
-            :title="t('companionDesk.newCompanion')"
-            :aria-label="t('companionDesk.newCompanion')"
-            data-testid="companion-create-toggle"
-            @click="createOpen = !createOpen"
+            class="desk-rail-btn"
+            :title="t('sidebar.expand')"
+            :aria-label="t('sidebar.expand')"
+            data-testid="companion-nav-expand"
+            @click="toggleNavCollapsed"
           >
-            <Plus :size="14" />
+            <PanelLeftOpen :size="15" />
           </button>
+        </div>
+
+        <div class="desk-nav-scroll desk-nav-scroll--collapsed">
+          <button
+            v-for="entry in listEntries"
+            :key="entry.key"
+            type="button"
+            class="desk-collapsed-item"
+            :class="{ 'is-active': isEntryActive(entry) }"
+            :title="entry.name"
+            data-testid="companion-minimal-item"
+            @click="handleSelectEntry(entry)"
+          >
+            <CompanionAvatar
+              v-if="entry.kind === 'bot'"
+              :companion="entry.bot"
+              :size="32"
+              rounded="rounded"
+            />
+            <span v-else class="desk-group-square desk-group-square--sm">
+              <Hash :size="14" aria-hidden="true" />
+            </span>
+            <span
+              class="desk-avatar-pip"
+              :class="`is-${entry.status}`"
+              :data-status="entry.status"
+              data-testid="companion-status-dot"
+              aria-hidden="true"
+            />
+          </button>
+        </div>
+
+        <div class="desk-nav-footer desk-nav-footer--collapsed">
+          <button
+            type="button"
+            class="desk-rail-btn"
+            :title="t('companionDesk.backToMain')"
+            @click="handleOpenDispatchedInMain(null)"
+          >
+            <Home :size="15" />
+          </button>
+        </div>
+      </template>
+
+      <!-- Expanded DS Bot-Inspired Sidebar -->
+      <template v-else>
+        <!-- Primary Action + Quiet Capability Shortcuts -->
+        <div class="desk-top-actions">
+          <button
+            type="button"
+            class="desk-primary-cta"
+            :class="{ 'is-active': dispatchOpen }"
+            data-testid="companion-sidebar-dispatch-cta"
+            @click="dispatchOpen = !dispatchOpen"
+          >
+            <Plus :size="14" aria-hidden="true" />
+            <span>{{ t('companionDesk.dispatchSession') }}</span>
+          </button>
+
+          <button
+            type="button"
+            class="desk-shortcut-row"
+            :class="{ 'is-active': infoDrawerOpen && rightTab === 'schedules' }"
+            data-testid="companion-nav-schedules"
+            @click="openRightTool('schedules')"
+          >
+            <CalendarClock :size="14" class="desk-shortcut-icon" />
+            <span class="desk-shortcut-label">{{ t('companionDesk.navSchedules') }}</span>
+          </button>
+
+          <button
+            type="button"
+            class="desk-shortcut-row"
+            :class="{ 'is-active': infoDrawerOpen && rightTab === 'channels' }"
+            data-testid="companion-nav-channels"
+            @click="openRightTool('channels')"
+          >
+            <Radio :size="14" class="desk-shortcut-icon" />
+            <span class="desk-shortcut-label">{{ t('companionDesk.navChannels') }}</span>
+            <span v-if="connectedChannelsCount > 0" class="desk-live-pip" aria-hidden="true" />
+          </button>
+        </div>
+
+        <!-- Partners & Messages Section Header with DS Bot inline [ 🔍 ··· + ] tools -->
+        <div class="desk-section-head">
+          <span class="desk-section-title">{{ t('companionDesk.sectionMessages') }}</span>
+          <div class="desk-section-tools">
+            <button
+              type="button"
+              class="desk-tool-btn"
+              :class="{ 'is-active': searchOpen }"
+              :title="t('companionDesk.searchPlaceholder')"
+              :aria-label="t('companionDesk.searchPlaceholder')"
+              data-testid="companion-search-toggle"
+              @click="searchOpen = !searchOpen; if (!searchOpen) searchQuery = ''"
+            >
+              <Search :size="13" />
+            </button>
+
+            <div ref="displayMenuWrapRef" class="desk-display-wrap">
+              <button
+                type="button"
+                class="desk-tool-btn"
+                :class="{ 'is-active': displayMenuOpen }"
+                :title="t('companionDesk.displayOptions')"
+                :aria-label="t('companionDesk.displayOptions')"
+                data-testid="companion-display-toggle"
+                @click="displayMenuOpen = !displayMenuOpen"
+              >
+                <MoreHorizontal :size="13" />
+              </button>
+
+              <div
+                v-if="displayMenuOpen"
+                class="desk-display-popover"
+                role="menu"
+                data-testid="companion-display-popover"
+              >
+                <button
+                  type="button"
+                  role="menuitemcheckbox"
+                  :aria-checked="showPreviews"
+                  class="desk-display-option"
+                  @click="showPreviews = !showPreviews"
+                >
+                  <span class="desk-display-option-label">{{ t('companionDesk.showPreview') }}</span>
+                  <span class="desk-switch" :class="{ 'is-on': showPreviews }" aria-hidden="true">
+                    <span class="desk-switch-thumb" />
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitemcheckbox"
+                  :aria-checked="showTimestamps"
+                  class="desk-display-option"
+                  @click="showTimestamps = !showTimestamps"
+                >
+                  <span class="desk-display-option-label">{{ t('companionDesk.showTimestamp') }}</span>
+                  <span class="desk-switch" :class="{ 'is-on': showTimestamps }" aria-hidden="true">
+                    <span class="desk-switch-thumb" />
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              class="desk-tool-btn"
+              :class="{ 'is-active': createOpen }"
+              :title="t('companionDesk.newCompanion')"
+              :aria-label="t('companionDesk.newCompanion')"
+              data-testid="companion-create-toggle"
+              @click="createOpen = !createOpen"
+            >
+              <Plus :size="14" />
+            </button>
+          </div>
+        </div>
+
+        <!-- Inline Search Input -->
+        <div v-if="searchOpen" class="desk-search-wrap">
+          <input
+            v-model="searchQuery"
+            type="text"
+            class="desk-mini-input"
+            :placeholder="t('companionDesk.searchPlaceholder')"
+            data-testid="companion-search-input"
+          />
         </div>
 
         <!-- Inline Quick Create Companion Form -->
@@ -711,7 +972,7 @@ onBeforeUnmount(() => {
           </div>
         </form>
 
-        <!-- Primary Companions & Groups List -->
+        <!-- DS Bot-Style Companion & Group List (34px rounded-square avatars + time + 1-line preview) -->
         <div class="desk-nav-scroll">
           <button
             v-for="entry in listEntries"
@@ -722,470 +983,257 @@ onBeforeUnmount(() => {
             data-testid="companion-minimal-item"
             @click="handleSelectEntry(entry)"
           >
-            <span class="desk-nav-avatar">
+            <span class="desk-nav-avatar-square">
               <CompanionAvatar
                 v-if="entry.kind === 'bot'"
                 :companion="entry.bot"
-                :size="28"
+                :size="34"
+                rounded="rounded"
               />
-              <span v-else class="desk-group-avatar">
-                <Users :size="13" aria-hidden="true" />
+              <span v-else class="desk-group-square">
+                <Hash :size="15" aria-hidden="true" />
               </span>
+              <span
+                class="desk-avatar-pip"
+                :class="`is-${entry.status}`"
+                :data-status="entry.status"
+                data-testid="companion-status-dot"
+                aria-hidden="true"
+              />
             </span>
 
             <span class="desk-nav-copy">
-              <span class="desk-nav-name">{{ entry.name }}</span>
-              <span class="desk-nav-preview">{{ entry.preview }}</span>
+              <span class="desk-nav-top-line">
+                <span class="desk-nav-name">{{ entry.name }}</span>
+                <span v-if="showTimestamps && entry.updatedAt" class="desk-nav-time">
+                  {{ formatShortTime(entry.updatedAt) }}
+                </span>
+              </span>
+              <span v-if="showPreviews" class="desk-nav-preview">{{ entry.preview }}</span>
             </span>
-
-            <span
-              class="desk-status-dot"
-              :class="`is-${entry.status}`"
-              :data-status="entry.status"
-              data-testid="companion-status-dot"
-              aria-hidden="true"
-            />
           </button>
         </div>
 
-        <!-- QBot-style Quiet Utility Dock (Schedules / Channels / Dispatched) -->
+        <!-- Quiet Single-Row Footer -->
         <div class="desk-nav-footer">
           <button
             type="button"
             class="desk-util-row"
-            :class="{ 'is-active': infoDrawerOpen && rightTab === 'dispatched' }"
-            data-testid="companion-nav-dispatched"
-            @click="openRightCard('dispatched')"
+            @click="handleOpenDispatchedInMain(null)"
           >
-            <Briefcase :size="14" class="desk-util-icon" />
-            <span class="desk-util-label">{{ t('companionDesk.navDispatched') }}</span>
-            <span v-if="companionDispatchedSessions.length > 0" class="desk-util-count">
-              {{ companionDispatchedSessions.length }}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            class="desk-util-row"
-            :class="{ 'is-active': infoDrawerOpen && rightTab === 'schedules' }"
-            data-testid="companion-nav-schedules"
-            @click="openRightCard('schedules')"
-          >
-            <CalendarClock :size="14" class="desk-util-icon" />
-            <span class="desk-util-label">{{ t('companionDesk.navSchedules') }}</span>
-          </button>
-
-          <button
-            type="button"
-            class="desk-util-row"
-            :class="{ 'is-active': infoDrawerOpen && rightTab === 'channels' }"
-            data-testid="companion-nav-channels"
-            @click="openRightCard('channels')"
-          >
-            <Radio :size="14" class="desk-util-icon" />
-            <span class="desk-util-label">{{ t('companionDesk.navChannels') }}</span>
-            <span v-if="connectedChannelsCount > 0" class="desk-live-pip" aria-hidden="true" />
+            <Home :size="14" class="desk-util-icon" />
+            <span class="desk-util-label">{{ t('companionDesk.backToMain') }}</span>
           </button>
 
           <button
             v-if="showBackToCompact"
             type="button"
-            class="desk-util-row"
+            class="desk-icon-btn"
+            :title="t('common.close')"
             @click="emit('back-compact')"
           >
-            <Minimize2 :size="14" class="desk-util-icon" />
-            <span class="desk-util-label">{{ t('common.close') }}</span>
+            <Minimize2 :size="14" />
           </button>
         </div>
-      </aside>
+      </template>
+    </aside>
 
-      <!-- Drag-resize splitter between Left Navigation Card and Center Stage Card -->
-      <div
-        class="desk-card-splitter"
-        :class="{ 'is-active': activeResizePane === 'nav' }"
-        role="separator"
-        aria-orientation="vertical"
-        data-testid="companion-nav-splitter"
-        @pointerdown="startCardResize('nav', $event)"
-        @dblclick="resetCardWidth('nav')"
-      />
+    <!-- Drag-resize splitter between Left Card and Right Stage Column -->
+    <div
+      class="desk-card-splitter"
+      :class="{ 'is-active': activeResizePane === 'nav', 'is-disabled': navCollapsed }"
+      role="separator"
+      aria-orientation="vertical"
+      data-testid="companion-nav-splitter"
+      @pointerdown="startCardResize('nav', $event)"
+      @dblclick="resetCardWidth('nav')"
+    />
 
-      <!-- CARD 2: Center Main Stage Card (Grok Bot serene conversation + inline Work Session dispatch) -->
-      <main
-        class="desk-card desk-stage-card"
-        :style="panelStyle"
-        v-bind="panelDataAttrs"
-      >
-        <header class="desk-stage-header">
-          <div class="desk-stage-identity">
-            <CompanionAvatar
-              v-if="currentCompanion && !activeGroup"
-              :companion="currentCompanion"
-              :size="24"
-            />
-            <span v-else class="desk-group-avatar desk-group-avatar--sm">
-              <Users :size="12" aria-hidden="true" />
-            </span>
-            <h1 class="desk-stage-name">{{ headerName }}</h1>
-            <span class="desk-stage-pill" :class="`is-${headerStatus}`">
-              <span class="desk-stage-pill-dot" />
-              <span>{{ headerStatusLabel }}</span>
-            </span>
-          </div>
+    <!-- RIGHT WORKSPACE COLUMN: Clean 36px window chrome strip -> Center Stage Card + Right Tools/Inbox Card -->
+    <div class="desk-workspace-column">
+      <!-- Frameless drag strip + Tinadec custom window controls ONLY (ZERO duplicate brand/title) -->
+      <div class="companion-desk-windowbar" :class="{ 'is-macos': isElectronMac }">
+        <div class="companion-desk-drag-zone" aria-hidden="true" />
+        <AppHeader v-if="!isElectronMac" :show-search="false" class="companion-desk-header" />
+      </div>
 
-          <div class="desk-stage-actions">
-            <button
-              type="button"
-              class="desk-dispatch-trigger"
-              :class="{ 'is-active': dispatchOpen }"
-              data-testid="companion-dispatch-session-btn"
-              @click="dispatchOpen = !dispatchOpen"
-            >
-              <Briefcase :size="13" aria-hidden="true" />
-              <span>{{ t('companionDesk.dispatchSession') }}</span>
-            </button>
-
-            <button
-              type="button"
-              class="desk-icon-btn"
-              :class="{ 'is-active': infoDrawerOpen }"
-              :title="t('companionDesk.stageCardTitle')"
-              :aria-label="t('companionDesk.stageCardTitle')"
-              :aria-expanded="infoDrawerOpen"
-              data-testid="companion-info-drawer-toggle"
-              @click="toggleRightCard"
-            >
-              <PanelRight :size="15" />
-            </button>
-          </div>
-        </header>
-
-        <!-- Collapsible Inline Work Session Dispatch Card (Autonomous Bot -> Session Partner handoff) -->
-        <form
-          v-if="dispatchOpen"
-          class="desk-dispatch-bar"
-          data-testid="companion-dispatch-panel"
-          @submit.prevent="handleDispatchWorkSession"
+      <div class="desk-stage-row">
+        <!-- CARD 2: Center Main Conversation Card (Grok Bot / DS Bot serene stage) -->
+        <main
+          class="desk-card desk-stage-card"
+          :style="panelStyle"
+          v-bind="panelDataAttrs"
         >
-          <div class="desk-dispatch-row">
-            <label class="desk-dispatch-field">
-              <span class="desk-dispatch-label">{{ t('companionDesk.dispatchTargetProject') }}</span>
-              <select v-model="dispatchProjectId" class="desk-dispatch-select" data-testid="companion-dispatch-project-select">
-                <option value="">{{ t('workspaceAxis.freeWorkspace') }}</option>
-                <option v-for="proj in projects" :key="proj.id" :value="proj.id">
-                  {{ proj.name }}
-                </option>
-              </select>
-            </label>
+          <header class="desk-stage-header">
+            <div class="desk-stage-header-left" />
 
-            <div class="desk-dispatch-field desk-dispatch-field--grow">
-              <span class="desk-dispatch-label">{{ t('companionDesk.dispatchPartnerLabel') }}</span>
-              <div class="desk-dispatch-partners">
-                <button
-                  v-for="opt in dispatchPartnerChoices"
-                  :key="opt.id"
-                  type="button"
-                  class="desk-partner-chip"
-                  :class="{ 'is-active': dispatchPartner.avatarKind === opt.avatarKind && dispatchPartner.slug === opt.slug }"
-                  @click="pickDispatchPartner(opt)"
-                >
-                  <PixelPetSprite v-if="opt.avatarKind === 'pet'" :pet-slug="opt.slug" :sprite-url="opt.avatarSrc ?? null" :size="15" />
-                  <CompanionAvatar v-else-if="opt.avatarKind === 'avatar'" :avatar="opt.slug" :name="opt.name" :size="15" rounded="circle" />
-                  <Sparkles v-else :size="11" />
-                  <span>{{ opt.name }}</span>
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div class="desk-dispatch-input-row">
-            <input
-              v-model="dispatchTask"
-              type="text"
-              class="desk-dispatch-input"
-              :placeholder="t('companionDesk.dispatchPlaceholder')"
-              data-testid="companion-dispatch-task-input"
-            />
-            <button
-              type="submit"
-              class="desk-dispatch-submit"
-              :disabled="!dispatchTask.trim() || dispatching"
-              data-testid="companion-dispatch-submit"
-            >
-              {{ t('companionDesk.dispatchSend') }}
-            </button>
-          </div>
-        </form>
-
-        <!-- Serene Centered Message Stream -->
-        <div ref="streamEl" class="desk-stream">
-          <div class="desk-stream-inner">
-            <div v-if="loadingMessages && messages.length === 0" class="desk-stream-empty">
-              <Loader2 :size="16" class="animate-spin" />
-            </div>
-
-            <div v-if="loadError" class="desk-notice is-error">{{ loadError }}</div>
-            <div v-if="actionNotice" class="desk-notice is-ok">{{ actionNotice }}</div>
-
-            <!-- Inline Proactive Proposal Cards -->
-            <section
-              v-for="proposal in relevantProposals"
-              :key="proposal.proposalId"
-              class="desk-inline-card desk-proposal-card"
-              data-testid="companion-inline-proposal"
-            >
-              <div class="desk-inline-card-head">
-                <span class="desk-inline-pill is-pending">
-                  <Sparkles :size="12" aria-hidden="true" />
-                  <span>{{ t('workspaceAxis.companionProposalLabel') }}</span>
-                </span>
-                <span class="desk-inline-title">{{ proposal.action }}</span>
-              </div>
-              <p v-if="proposal.summary" class="desk-inline-body">{{ proposal.summary }}</p>
-              <div class="desk-inline-actions">
-                <button
-                  type="button"
-                  class="desk-action-btn is-primary"
-                  data-testid="companion-proposal-approve"
-                  @click="handleProposalAction(proposal.proposalId, 'approve')"
-                >
-                  <Check :size="12" aria-hidden="true" />
-                  <span>{{ t('workspaceAxis.approveAction') }}</span>
-                </button>
-                <button
-                  type="button"
-                  class="desk-action-btn"
-                  data-testid="companion-proposal-dismiss"
-                  @click="handleProposalAction(proposal.proposalId, 'dismiss')"
-                >
-                  <X :size="12" aria-hidden="true" />
-                  <span>{{ t('workspaceAxis.dismissAction') }}</span>
-                </button>
-              </div>
-            </section>
-
-            <!-- Inline Dispatched Work Session Cards (recent 2 right in the stream for Grok-style live tracking) -->
-            <section
-              v-for="work in companionDispatchedSessions.slice(0, 2)"
-              :key="work.id"
-              class="desk-inline-card desk-work-card"
-              data-testid="companion-dispatched-card"
-            >
-              <div class="desk-inline-card-head">
-                <span class="desk-work-partner-badge">
-                  <PixelPetSprite v-if="work.partner.avatarKind === 'pet'" :pet-slug="work.partner.slug" :size="16" />
-                  <CompanionAvatar v-else-if="work.partner.avatarKind === 'avatar'" :avatar="work.partner.slug" :name="work.partner.name" :size="16" rounded="circle" />
-                  <Sparkles v-else :size="12" />
-                  <span>{{ work.partner.name }}</span>
-                </span>
-                <span class="desk-work-project">
-                  <FolderOpen :size="11" />
-                  <span>{{ work.projectName }}</span>
-                </span>
-                <button
-                  type="button"
-                  class="desk-work-jump"
-                  @click="handleOpenDispatchedInMain(work.sessionId)"
-                >
-                  <span>{{ t('companionDesk.takeOverInMain') }}</span>
-                  <ArrowUpRight :size="11" />
-                </button>
-              </div>
-              <p class="desk-inline-body">{{ work.title }}</p>
-            </section>
-
-            <!-- Calm Grok-style Empty Welcome -->
-            <div
-              v-if="!loadingMessages && messages.length === 0 && relevantProposals.length === 0"
-              class="desk-empty-welcome"
-            >
+            <!-- Centered floating partner identity capsule (DS Bot inspired) -->
+            <div class="desk-stage-capsule">
               <CompanionAvatar
                 v-if="currentCompanion && !activeGroup"
                 :companion="currentCompanion"
-                :size="40"
+                :size="20"
+                rounded="rounded"
               />
-              <h2 class="desk-empty-title">
-                {{ t('companionDesk.emptyWelcome', { name: headerName }) }}
-              </h2>
-              <p class="desk-empty-hint">{{ t('companionDesk.emptyHint') }}</p>
+              <span v-else class="desk-group-square desk-group-square--xs">
+                <Users :size="11" aria-hidden="true" />
+              </span>
+              <h1 class="desk-stage-name">{{ headerName }}</h1>
+              <span class="desk-stage-dot" :class="`is-${headerStatus}`" :title="headerStatusLabel" />
             </div>
 
-            <!-- Message Stream -->
-            <article
-              v-for="msg in messages"
-              :key="msg.id"
-              class="desk-msg"
-              :class="msg.author_kind === 'user' ? 'is-user' : 'is-assistant'"
-            >
-              <div v-if="msg.author_kind === 'user'" class="desk-user-bubble">
-                {{ msg.body }}
-              </div>
-              <div v-else class="desk-assistant-body">
-                <IntelligentUiStream
-                  :content="msg.body"
-                  :spec-id-prefix="`comp-${msg.id}`"
-                  @ui-action="handleUiAction"
-                  @expand-spatial="handleExpandSpatial"
-                />
-                <span v-if="msg.created_at" class="desk-msg-time">
-                  {{ formatClock(msg.created_at, locale) }}
-                </span>
-              </div>
-            </article>
-          </div>
-        </div>
-
-        <!-- Floating Native Composer Surface -->
-        <footer class="desk-composer-wrap">
-          <div class="desk-composer-box">
-            <textarea
-              v-model="draft"
-              class="desk-composer-input"
-              rows="1"
-              :placeholder="t('welcomeLaunchpad.companionPlaceholder', { name: headerName })"
-              data-testid="companion-minimal-input"
-              @keydown="handleComposerKeydown"
-            />
-            <button
-              type="button"
-              class="desk-composer-send"
-              :disabled="!draft.trim() || sending"
-              :aria-label="t('chat.send')"
-              data-testid="companion-minimal-send"
-              @click="handleSend"
-            >
-              <Loader2 v-if="sending" :size="14" class="animate-spin" />
-              <ArrowUp v-else :size="14" />
-            </button>
-          </div>
-        </footer>
-      </main>
-
-      <!-- Drag-resize splitter between Center Stage Card and Expanded Right Card -->
-      <div
-        v-if="infoDrawerOpen"
-        class="desk-card-splitter"
-        :class="{ 'is-active': activeResizePane === 'right' }"
-        role="separator"
-        aria-orientation="vertical"
-        data-testid="companion-right-splitter"
-        @pointerdown="startCardResize('right', $event)"
-        @dblclick="resetCardWidth('right')"
-      />
-
-      <!-- CARD 3: Right Expandable Live Stage & Activity Card (collapses cleanly into Tinadec thin icon rail) -->
-      <aside
-        v-if="infoDrawerOpen"
-        class="desk-card desk-right-card"
-        :style="[panelStyle, { width: `${rightCardWidth}px` }]"
-        v-bind="panelDataAttrs"
-        data-testid="companion-info-drawer"
-      >
-        <div class="desk-right-head">
-          <div class="desk-right-tabs" role="tablist">
-            <button
-              type="button"
-              role="tab"
-              class="desk-right-tab"
-              :class="{ 'is-active': rightTab === 'stage' }"
-              @click="rightTab = 'stage'"
-            >
-              <Sparkles :size="13" />
-            </button>
-            <button
-              type="button"
-              role="tab"
-              class="desk-right-tab"
-              :class="{ 'is-active': rightTab === 'dispatched' }"
-              @click="rightTab = 'dispatched'"
-            >
-              <Briefcase :size="13" />
-            </button>
-            <button
-              type="button"
-              role="tab"
-              class="desk-right-tab"
-              :class="{ 'is-active': rightTab === 'schedules' }"
-              @click="rightTab = 'schedules'"
-            >
-              <CalendarClock :size="13" />
-            </button>
-            <button
-              type="button"
-              role="tab"
-              class="desk-right-tab"
-              :class="{ 'is-active': rightTab === 'channels' }"
-              @click="rightTab = 'channels'"
-            >
-              <Radio :size="13" />
-            </button>
-          </div>
-          <button
-            type="button"
-            class="desk-icon-btn"
-            :aria-label="t('common.close')"
-            @click="infoDrawerOpen = false"
-          >
-            <X :size="14" />
-          </button>
-        </div>
-
-        <div class="desk-right-body">
-          <!-- Sub-view 1: Live Stage & Autonomy Controls -->
-          <template v-if="rightTab === 'stage'">
-            <div class="desk-stage-showcase">
-              <CompanionStage
-                v-if="stagePetSlug"
-                :pet-slug="stagePetSlug"
-                :state="stageState"
-                :speaking="speaking"
-                :emotion="emotion"
-              />
-              <div v-else-if="currentCompanion" class="desk-stage-portrait">
-                <div class="desk-stage-portrait-ring" :class="`is-${headerStatus}`">
-                  <CompanionAvatar :companion="currentCompanion" :size="60" />
-                </div>
-                <span class="desk-stage-portrait-status">{{ headerStatusLabel }}</span>
-              </div>
-            </div>
-
-            <div v-if="currentCompanion" class="desk-meta-block">
-              <div class="desk-meta-row">
-                <span class="desk-meta-name">{{ currentCompanion.name }}</span>
-                <button
-                  type="button"
-                  class="desk-autonomy-btn"
-                  @click="toggleAutonomyPause"
-                >
-                  <Play v-if="currentCompanion.autonomy_paused" :size="11" />
-                  <Pause v-else :size="11" />
-                  <span>{{ currentCompanion.autonomy_paused ? t('companionDesk.autonomyPaused') : t('companionDesk.autonomyActive') }}</span>
-                </button>
-              </div>
-              <p v-if="currentCompanion.tagline" class="desk-meta-tagline">
-                {{ currentCompanion.tagline }}
-              </p>
-            </div>
-          </template>
-
-          <!-- Sub-view 2: Dispatched Work Sessions -->
-          <template v-else-if="rightTab === 'dispatched'">
-            <div class="desk-sub-title">{{ t('companionDesk.navDispatched') }}</div>
-            <p v-if="companionDispatchedSessions.length === 0" class="desk-sub-empty">
-              {{ t('companionDesk.dispatchedEmpty') }}
-            </p>
-            <div v-else class="desk-sub-list">
-              <div
-                v-for="work in companionDispatchedSessions"
-                :key="work.id"
-                class="desk-sub-item"
+            <div class="desk-stage-actions">
+              <button
+                type="button"
+                :class="[
+                  navCollapsed ? 'desk-dispatch-trigger' : 'desk-icon-btn',
+                  { 'is-active': dispatchOpen },
+                ]"
+                :title="t('companionDesk.dispatchSession')"
+                :aria-label="t('companionDesk.dispatchSession')"
+                data-testid="companion-dispatch-session-btn"
+                @click="dispatchOpen = !dispatchOpen"
               >
-                <div class="desk-sub-item-top">
-                  <span class="desk-work-partner-badge">
-                    <PixelPetSprite v-if="work.partner.avatarKind === 'pet'" :pet-slug="work.partner.slug" :size="15" />
-                    <CompanionAvatar v-else-if="work.partner.avatarKind === 'avatar'" :avatar="work.partner.slug" :name="work.partner.name" :size="15" rounded="circle" />
+                <Briefcase :size="navCollapsed ? 13 : 15" aria-hidden="true" />
+                <span v-if="navCollapsed">{{ t('companionDesk.dispatchSession') }}</span>
+              </button>
+
+              <button
+                type="button"
+                class="desk-icon-btn"
+                :class="{ 'is-active': infoDrawerOpen }"
+                :title="t('companionDesk.stageCardTitle')"
+                :aria-label="t('companionDesk.stageCardTitle')"
+                :aria-expanded="infoDrawerOpen"
+                data-testid="companion-info-drawer-toggle"
+                @click="toggleRightCard"
+              >
+                <PanelRight :size="15" />
+              </button>
+            </div>
+          </header>
+
+          <!-- Collapsible Inline Work Session Dispatch Card (Autonomous Bot -> Session Partner handoff) -->
+          <form
+            v-if="dispatchOpen"
+            class="desk-dispatch-bar"
+            data-testid="companion-dispatch-panel"
+            @submit.prevent="handleDispatchWorkSession"
+          >
+            <div class="desk-dispatch-row">
+              <label class="desk-dispatch-field">
+                <span class="desk-dispatch-label">{{ t('companionDesk.dispatchTargetProject') }}</span>
+                <select v-model="dispatchProjectId" class="desk-dispatch-select" data-testid="companion-dispatch-project-select">
+                  <option value="">{{ t('workspaceAxis.freeWorkspace') }}</option>
+                  <option v-for="proj in projects" :key="proj.id" :value="proj.id">
+                    {{ proj.name }}
+                  </option>
+                </select>
+              </label>
+
+              <div class="desk-dispatch-field desk-dispatch-field--grow">
+                <span class="desk-dispatch-label">{{ t('companionDesk.dispatchPartnerLabel') }}</span>
+                <div class="desk-dispatch-partners">
+                  <button
+                    v-for="opt in dispatchPartnerChoices"
+                    :key="opt.id"
+                    type="button"
+                    class="desk-partner-chip"
+                    :class="{ 'is-active': dispatchPartner.avatarKind === opt.avatarKind && dispatchPartner.slug === opt.slug }"
+                    @click="pickDispatchPartner(opt)"
+                  >
+                    <PixelPetSprite v-if="opt.avatarKind === 'pet'" :pet-slug="opt.slug" :sprite-url="opt.avatarSrc ?? null" :size="15" />
+                    <CompanionAvatar v-else-if="opt.avatarKind === 'avatar'" :avatar="opt.slug" :name="opt.name" :size="15" rounded="circle" />
                     <Sparkles v-else :size="11" />
+                    <span>{{ opt.name }}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="desk-dispatch-input-row">
+              <input
+                v-model="dispatchTask"
+                type="text"
+                class="desk-dispatch-input"
+                :placeholder="t('companionDesk.dispatchPlaceholder')"
+                data-testid="companion-dispatch-task-input"
+              />
+              <button
+                type="submit"
+                class="desk-dispatch-submit"
+                :disabled="!dispatchTask.trim() || dispatching"
+                data-testid="companion-dispatch-submit"
+              >
+                {{ t('companionDesk.dispatchSend') }}
+              </button>
+            </div>
+          </form>
+
+          <!-- Serene Centered Message Stream -->
+          <div ref="streamEl" class="desk-stream">
+            <div class="desk-stream-inner">
+              <div v-if="loadingMessages && messages.length === 0" class="desk-stream-empty">
+                <Loader2 :size="16" class="animate-spin" />
+              </div>
+
+              <div v-if="loadError" class="desk-notice is-error">{{ loadError }}</div>
+              <div v-if="actionNotice" class="desk-notice is-ok">{{ actionNotice }}</div>
+
+              <!-- Inline Proactive Proposal Cards -->
+              <section
+                v-for="proposal in relevantProposals"
+                :key="proposal.proposalId"
+                class="desk-inline-card desk-proposal-card"
+                data-testid="companion-inline-proposal"
+              >
+                <div class="desk-inline-card-head">
+                  <span class="desk-inline-pill is-pending">
+                    <Sparkles :size="12" aria-hidden="true" />
+                    <span>{{ t('workspaceAxis.companionProposalLabel') }}</span>
+                  </span>
+                  <span class="desk-inline-title">{{ proposal.action }}</span>
+                </div>
+                <p v-if="proposal.summary" class="desk-inline-body">{{ proposal.summary }}</p>
+                <div class="desk-inline-actions">
+                  <button
+                    type="button"
+                    class="desk-action-btn is-primary"
+                    data-testid="companion-proposal-approve"
+                    @click="handleProposalAction(proposal.proposalId, 'approve')"
+                  >
+                    <Check :size="12" aria-hidden="true" />
+                    <span>{{ t('workspaceAxis.approveAction') }}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="desk-action-btn"
+                    data-testid="companion-proposal-dismiss"
+                    @click="handleProposalAction(proposal.proposalId, 'dismiss')"
+                  >
+                    <X :size="12" aria-hidden="true" />
+                    <span>{{ t('workspaceAxis.dismissAction') }}</span>
+                  </button>
+                </div>
+              </section>
+
+              <!-- Inline Dispatched Work Session Cards -->
+              <section
+                v-for="work in companionDispatchedSessions.slice(0, 2)"
+                :key="work.id"
+                class="desk-inline-card desk-work-card"
+                data-testid="companion-dispatched-card"
+              >
+                <div class="desk-inline-card-head">
+                  <span class="desk-work-partner-badge">
+                    <PixelPetSprite v-if="work.partner.avatarKind === 'pet'" :pet-slug="work.partner.slug" :size="16" />
+                    <CompanionAvatar v-else-if="work.partner.avatarKind === 'avatar'" :avatar="work.partner.slug" :name="work.partner.name" :size="16" rounded="circle" />
+                    <Sparkles v-else :size="12" />
                     <span>{{ work.partner.name }}</span>
+                  </span>
+                  <span class="desk-work-project">
+                    <FolderOpen :size="11" />
+                    <span>{{ work.projectName }}</span>
                   </span>
                   <button
                     type="button"
@@ -1196,87 +1244,326 @@ onBeforeUnmount(() => {
                     <ArrowUpRight :size="11" />
                   </button>
                 </div>
-                <div class="desk-sub-item-title">{{ work.title }}</div>
-                <div class="desk-sub-item-meta">{{ work.projectName }}</div>
-              </div>
-            </div>
-          </template>
+                <p class="desk-inline-body">{{ work.title }}</p>
+              </section>
 
-          <!-- Sub-view 3: Schedules & Plans -->
-          <template v-else-if="rightTab === 'schedules'">
-            <div class="desk-sub-title">{{ t('companionDesk.schedulesTitle') }}</div>
-            <CompanionSchedulePlanTodoPanel
-              v-if="currentCompanion"
-              :companion="currentCompanion"
-              :active-conversation-id="activeConversationId"
-            />
-          </template>
-
-          <!-- Sub-view 4: Channels & Denv -->
-          <template v-else-if="rightTab === 'channels'">
-            <div class="desk-sub-title">{{ t('companionDesk.channelsTitle') }}</div>
-            <div v-if="connections.length === 0" class="desk-sub-empty">
-              {{ t('companionDesk.channelsStandby') }}
-            </div>
-            <div v-else class="desk-sub-list">
+              <!-- Calm Empty Welcome -->
               <div
-                v-for="conn in connections"
-                :key="conn.id"
-                class="desk-sub-item"
+                v-if="!loadingMessages && messages.length === 0 && relevantProposals.length === 0"
+                class="desk-empty-welcome"
               >
-                <div class="desk-sub-item-top">
-                  <span class="desk-sub-item-title">{{ conn.name || conn.kind }}</span>
-                  <span class="desk-stage-pill" :class="conn.runtime_status === 'connected' ? 'is-running' : 'is-idle'">
-                    <span class="desk-stage-pill-dot" />
-                    <span>{{ conn.runtime_status === 'connected' ? t('companionDesk.channelsConnected') : t('companionDesk.channelsStandby') }}</span>
+                <CompanionAvatar
+                  v-if="currentCompanion && !activeGroup"
+                  :companion="currentCompanion"
+                  :size="42"
+                  rounded="rounded"
+                />
+                <h2 class="desk-empty-title">
+                  {{ t('companionDesk.emptyWelcome', { name: headerName }) }}
+                </h2>
+                <p class="desk-empty-hint">{{ t('companionDesk.emptyHint') }}</p>
+              </div>
+
+              <!-- Message Stream -->
+              <article
+                v-for="msg in messages"
+                :key="msg.id"
+                class="desk-msg"
+                :class="msg.author_kind === 'user' ? 'is-user' : 'is-assistant'"
+              >
+                <div v-if="msg.author_kind === 'user'" class="desk-user-bubble">
+                  {{ msg.body }}
+                </div>
+                <div v-else class="desk-assistant-body">
+                  <IntelligentUiStream
+                    :content="msg.body"
+                    :spec-id-prefix="`comp-${msg.id}`"
+                    @ui-action="handleUiAction"
+                    @expand-spatial="handleExpandSpatial"
+                  />
+                  <span v-if="msg.created_at" class="desk-msg-time">
+                    {{ formatClock(msg.created_at, locale) }}
                   </span>
+                </div>
+              </article>
+            </div>
+          </div>
+
+          <!-- Floating Native Composer Surface -->
+          <footer class="desk-composer-wrap">
+            <div class="desk-composer-box">
+              <textarea
+                v-model="draft"
+                class="desk-composer-input"
+                rows="1"
+                :placeholder="t('welcomeLaunchpad.companionPlaceholder', { name: headerName })"
+                data-testid="companion-minimal-input"
+                @keydown="handleComposerKeydown"
+              />
+              <button
+                type="button"
+                class="desk-composer-send"
+                :disabled="!draft.trim() || sending"
+                :aria-label="t('chat.send')"
+                data-testid="companion-minimal-send"
+                @click="handleSend"
+              >
+                <Loader2 v-if="sending" :size="14" class="animate-spin" />
+                <ArrowUp v-else :size="14" />
+              </button>
+            </div>
+          </footer>
+        </main>
+
+        <!-- Drag-resize splitter between Center Stage Card and Right Tools Card -->
+        <div
+          v-if="infoDrawerOpen"
+          class="desk-card-splitter"
+          :class="{ 'is-active': activeResizePane === 'right' }"
+          role="separator"
+          aria-orientation="vertical"
+          data-testid="companion-right-splitter"
+          @pointerdown="startCardResize('right', $event)"
+          @dblclick="resetCardWidth('right')"
+        />
+
+        <!-- CARD 3: Right Partner Tools & Partner Inbox Card (DS Bot right-pane harmony adapted to Tinadec) -->
+        <aside
+          v-if="infoDrawerOpen"
+          class="desk-card desk-right-card"
+          :style="[panelStyle, { width: `${rightCardWidth}px` }]"
+          v-bind="panelDataAttrs"
+          data-testid="companion-info-drawer"
+        >
+          <div class="desk-right-head">
+            <div class="desk-right-tabs" role="tablist">
+              <button
+                type="button"
+                role="tab"
+                class="desk-right-tab"
+                :class="{ 'is-active': rightTab === 'stage' }"
+                :title="t('companionDesk.stageCardTitle')"
+                @click="rightTab = 'stage'"
+              >
+                <Sparkles :size="13" />
+                <span v-if="rightTab === 'stage'">{{ t('companionDesk.stageCardTitle') }}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                class="desk-right-tab"
+                :class="{ 'is-active': rightTab === 'schedules' }"
+                :title="t('companionDesk.navSchedules')"
+                @click="rightTab = 'schedules'"
+              >
+                <CalendarClock :size="13" />
+                <span v-if="rightTab === 'schedules'">{{ t('companionDesk.navSchedules') }}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                class="desk-right-tab"
+                :class="{ 'is-active': rightTab === 'channels' }"
+                :title="t('companionDesk.navChannels')"
+                @click="rightTab = 'channels'"
+              >
+                <Radio :size="13" />
+                <span v-if="rightTab === 'channels'">{{ t('companionDesk.navChannels') }}</span>
+              </button>
+            </div>
+            <button
+              type="button"
+              class="desk-icon-btn"
+              :aria-label="t('common.close')"
+              @click="infoDrawerOpen = false"
+            >
+              <X :size="14" />
+            </button>
+          </div>
+
+          <!-- Upper Zone: Active Partner Tool (Stage / Schedules / Channels) -->
+          <div class="desk-right-body">
+            <template v-if="rightTab === 'stage'">
+              <div class="desk-stage-showcase">
+                <CompanionStage
+                  v-if="stagePetSlug"
+                  :pet-slug="stagePetSlug"
+                  :state="stageState"
+                  :speaking="speaking"
+                  :emotion="emotion"
+                />
+                <div v-else-if="currentCompanion" class="desk-stage-portrait">
+                  <div class="desk-stage-portrait-ring" :class="`is-${headerStatus}`">
+                    <CompanionAvatar :companion="currentCompanion" :size="58" rounded="rounded" />
+                  </div>
+                  <span class="desk-stage-portrait-status">{{ headerStatusLabel }}</span>
+                </div>
+              </div>
+
+              <div v-if="currentCompanion" class="desk-meta-block">
+                <div class="desk-meta-row">
+                  <span class="desk-meta-name">{{ currentCompanion.name }}</span>
+                  <button
+                    type="button"
+                    class="desk-autonomy-btn"
+                    @click="toggleAutonomyPause"
+                  >
+                    <Play v-if="currentCompanion.autonomy_paused" :size="11" />
+                    <Pause v-else :size="11" />
+                    <span>{{ currentCompanion.autonomy_paused ? t('companionDesk.autonomyPaused') : t('companionDesk.autonomyActive') }}</span>
+                  </button>
+                </div>
+                <p v-if="currentCompanion.tagline" class="desk-meta-tagline">
+                  {{ currentCompanion.tagline }}
+                </p>
+              </div>
+            </template>
+
+            <template v-else-if="rightTab === 'schedules'">
+              <div class="desk-sub-title">{{ t('companionDesk.schedulesTitle') }}</div>
+              <CompanionSchedulePlanTodoPanel
+                v-if="currentCompanion"
+                :companion="currentCompanion"
+                :active-conversation-id="activeConversationId"
+              />
+            </template>
+
+            <template v-else-if="rightTab === 'channels'">
+              <div class="desk-sub-title">{{ t('companionDesk.channelsTitle') }}</div>
+              <div v-if="connections.length === 0" class="desk-sub-empty">
+                {{ t('companionDesk.channelsStandby') }}
+              </div>
+              <div v-else class="desk-sub-list">
+                <div
+                  v-for="conn in connections"
+                  :key="conn.id"
+                  class="desk-sub-item"
+                >
+                  <div class="desk-sub-item-top">
+                    <span class="desk-sub-item-title">{{ conn.name || conn.kind }}</span>
+                    <span class="desk-stage-pill" :class="conn.runtime_status === 'connected' ? 'is-running' : 'is-idle'">
+                      <span class="desk-stage-pill-dot" />
+                      <span>{{ conn.runtime_status === 'connected' ? t('companionDesk.channelsConnected') : t('companionDesk.channelsStandby') }}</span>
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </template>
+          </div>
+
+          <!-- Lower Zone: Collapsible Partner Inbox (organically combines proposals + dispatched sessions) -->
+          <section class="desk-inbox-dock" data-testid="partner-inbox-dock">
+            <button
+              type="button"
+              class="desk-inbox-head"
+              :aria-expanded="inboxExpanded"
+              @click="inboxExpanded = !inboxExpanded"
+            >
+              <component :is="inboxExpanded ? ChevronDown : ChevronRight" :size="13" class="desk-inbox-chevron" />
+              <Inbox :size="13" class="desk-inbox-icon" />
+              <span class="desk-inbox-title">{{ t('companionDesk.inboxTitle') }}</span>
+              <span class="desk-inbox-count">{{ inboxTotalCount }}</span>
+            </button>
+
+            <div v-if="inboxExpanded" class="desk-inbox-body">
+              <p v-if="inboxTotalCount === 0" class="desk-sub-empty">
+                {{ t('companionDesk.inboxEmpty') }}
+              </p>
+
+              <!-- Pending Proposals in Inbox -->
+              <div
+                v-for="prop in relevantProposals"
+                :key="`inb-p-${prop.proposalId}`"
+                class="desk-inbox-row"
+              >
+                <div class="desk-inbox-row-top">
+                  <span class="desk-inbox-dot is-pending" />
+                  <span class="desk-inbox-row-title">{{ prop.action }}</span>
+                </div>
+                <div class="desk-inbox-row-actions">
+                  <button
+                    type="button"
+                    class="desk-inbox-mini-btn is-primary"
+                    @click="handleProposalAction(prop.proposalId, 'approve')"
+                  >{{ t('workspaceAxis.approveAction') }}</button>
+                  <button
+                    type="button"
+                    class="desk-inbox-mini-btn"
+                    @click="handleProposalAction(prop.proposalId, 'dismiss')"
+                  >{{ t('workspaceAxis.dismissAction') }}</button>
+                </div>
+              </div>
+
+              <!-- Dispatched Work Sessions in Inbox -->
+              <div
+                v-for="work in companionDispatchedSessions"
+                :key="`inb-w-${work.id}`"
+                class="desk-inbox-row"
+              >
+                <div class="desk-inbox-row-top">
+                  <PixelPetSprite v-if="work.partner.avatarKind === 'pet'" :pet-slug="work.partner.slug" :size="14" />
+                  <CompanionAvatar v-else-if="work.partner.avatarKind === 'avatar'" :avatar="work.partner.slug" :name="work.partner.name" :size="14" rounded="circle" />
+                  <Sparkles v-else :size="11" />
+                  <span class="desk-inbox-row-title">{{ work.title }}</span>
+                </div>
+                <div class="desk-inbox-row-foot">
+                  <span class="desk-inbox-meta">{{ work.projectName }} · {{ work.partner.name }}</span>
+                  <button
+                    type="button"
+                    class="desk-inbox-jump"
+                    @click="handleOpenDispatchedInMain(work.sessionId)"
+                  >
+                    <span>{{ t('companionDesk.takeOverInMain') }}</span>
+                    <ArrowUpRight :size="11" />
+                  </button>
                 </div>
               </div>
             </div>
-          </template>
-        </div>
-      </aside>
+          </section>
+        </aside>
 
-      <!-- Collapsed Right Floating Thin Icon Rail (matches Tinadec Main Window right rail) -->
-      <aside
-        v-else
-        class="desk-card desk-right-rail"
-        :style="panelStyle"
-        v-bind="panelDataAttrs"
-      >
-        <button
-          type="button"
-          class="desk-rail-btn"
-          :title="t('companionDesk.stageCardTitle')"
-          @click="openRightCard('stage')"
+        <!-- Collapsed Right Floating Thin Rail (matches Tinadec Main Window right rail) -->
+        <aside
+          v-else
+          class="desk-card desk-right-rail"
+          :style="panelStyle"
+          v-bind="panelDataAttrs"
         >
-          <Sparkles :size="15" />
-        </button>
-        <button
-          type="button"
-          class="desk-rail-btn"
-          :title="t('companionDesk.navDispatched')"
-          @click="openRightCard('dispatched')"
-        >
-          <Briefcase :size="15" />
-        </button>
-        <button
-          type="button"
-          class="desk-rail-btn"
-          :title="t('companionDesk.navSchedules')"
-          @click="openRightCard('schedules')"
-        >
-          <CalendarClock :size="15" />
-        </button>
-        <button
-          type="button"
-          class="desk-rail-btn"
-          :title="t('companionDesk.navChannels')"
-          @click="openRightCard('channels')"
-        >
-          <Radio :size="15" />
-        </button>
-      </aside>
+          <button
+            type="button"
+            class="desk-rail-btn"
+            :title="t('companionDesk.stageCardTitle')"
+            @click="openRightTool('stage')"
+          >
+            <Sparkles :size="15" />
+          </button>
+          <button
+            type="button"
+            class="desk-rail-btn"
+            :title="t('companionDesk.navSchedules')"
+            @click="openRightTool('schedules')"
+          >
+            <CalendarClock :size="15" />
+          </button>
+          <button
+            type="button"
+            class="desk-rail-btn"
+            :title="t('companionDesk.navChannels')"
+            @click="openRightTool('channels')"
+          >
+            <Radio :size="15" />
+          </button>
+          <button
+            type="button"
+            class="desk-rail-btn desk-rail-btn--inbox"
+            :title="t('companionDesk.inboxTitle')"
+            @click="openRightInbox"
+          >
+            <Inbox :size="15" />
+            <span v-if="inboxTotalCount > 0" class="desk-rail-badge">{{ inboxTotalCount }}</span>
+          </button>
+        </aside>
+      </div>
     </div>
   </div>
 </template>
@@ -1286,97 +1573,24 @@ onBeforeUnmount(() => {
 .companion-desk-shell {
   position: relative;
   display: flex;
-  flex-direction: column;
   width: 100%;
   height: 100vh;
+  padding: 8px;
+  gap: 0;
+  box-sizing: border-box;
   overflow: hidden;
   background: var(--bg-primary);
   color: var(--text-primary);
   font-family: var(--font-sans, inherit);
 }
 
-/* Clean 38px top clearance with inset drag zone so Windows top-edge resize works smoothly */
-.companion-desk-topbar {
-  position: relative;
-  height: 38px;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 12px;
+:global(:root[data-theme="light"]) .companion-desk-shell {
+  background: var(--bg-tertiary);
 }
 
-.companion-desk-drag-zone {
-  position: absolute;
-  top: 5px;
-  left: 5px;
-  right: 120px;
-  bottom: 0;
-  -webkit-app-region: drag;
-  pointer-events: none;
-}
-
-.companion-desk-topbar-brand {
-  position: relative;
-  z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding-left: 4px;
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 550;
-  letter-spacing: -0.01em;
-  user-select: none;
-  pointer-events: none;
-}
-
-.companion-desk-shell.is-macos .companion-desk-topbar-brand {
-  padding-left: 72px;
-}
-
-/* Floating Material Card Deck */
-.companion-card-deck {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  gap: 0;
-  padding: 0 8px 8px;
-  overflow: hidden;
-}
-
-.companion-card-deck.is-resizing {
+.companion-desk-shell.is-resizing {
   user-select: none;
   cursor: col-resize;
-}
-
-.desk-card-splitter {
-  position: relative;
-  width: 8px;
-  flex-shrink: 0;
-  cursor: col-resize;
-  touch-action: none;
-}
-
-.desk-card-splitter::after {
-  content: '';
-  position: absolute;
-  top: 12px;
-  bottom: 12px;
-  left: 3px;
-  width: 2px;
-  border-radius: 999px;
-  background: transparent;
-  transition: background-color 140ms ease;
-}
-
-.desk-card-splitter:hover::after,
-.desk-card-splitter.is-active::after {
-  background: color-mix(in srgb, var(--text-primary) 26%, transparent);
-}
-
-.desk-right-rail {
-  margin-left: 8px;
 }
 
 .desk-card {
@@ -1384,7 +1598,7 @@ onBeforeUnmount(() => {
   flex-direction: column;
   min-height: 0;
   border-radius: 12px;
-  border: 1px solid var(--border-subtle, var(--border-muted));
+  border: 1px solid var(--border-default);
   background: var(--surface-section, var(--bg-secondary));
   box-shadow: var(--shadow-card-subtle);
   overflow: hidden;
@@ -1392,56 +1606,288 @@ onBeforeUnmount(() => {
   -webkit-backdrop-filter: var(--material-filter-section, none);
 }
 
-/* ── CARD 1: Left Navigation Card ────────────────────────────── */
+/* ── CARD 1: Left Partner Card (Full Height, Single Brand Lockup, DS Bot Rhythm) ── */
 .desk-nav-card {
-  width: 244px;
   flex-shrink: 0;
+  height: 100%;
+  transition: width 160ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.desk-nav-head {
+.companion-desk-shell.is-resizing .desk-nav-card {
+  transition: none;
+}
+
+.desk-brand-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 10px 8px 14px;
+  gap: 8px;
+  padding: 12px 10px 10px 12px;
   flex-shrink: 0;
+  -webkit-app-region: drag;
 }
 
-.desk-nav-head.is-macos-spacer {
-  padding-top: 16px;
+.desk-brand-bar.is-macos-spacer {
+  padding-top: 34px;
 }
 
-.desk-nav-brand {
+.desk-nav-card.is-collapsed .desk-brand-bar {
+  justify-content: center;
+  padding: 12px 6px 6px;
+}
+
+.desk-brand-lockup {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
+  min-width: 0;
 }
 
 .desk-brand-logo {
   color: var(--text-primary);
+  flex-shrink: 0;
 }
 
-.desk-nav-title {
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
+.desk-brand-wordmark {
   color: var(--text-primary);
+  flex-shrink: 0;
+  transform: translateY(0.5px);
+}
+
+/* Crisp monochrome [PARTNER] tag matching DS Bot's [HARNESS] lockup */
+.desk-partner-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--text-primary);
+  color: var(--bg-primary);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.desk-collapse-btn {
+  -webkit-app-region: no-drag;
+}
+
+/* DS Bot Top Action Zone */
+.desk-top-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 2px 10px 8px;
+  flex-shrink: 0;
+}
+
+.desk-primary-cta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1px solid var(--border-default);
+  background: var(--surface-raised, var(--bg-tertiary));
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  margin-bottom: 4px;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.desk-primary-cta:hover,
+.desk-primary-cta.is-active {
+  background: var(--surface-hover);
+  border-color: color-mix(in srgb, var(--text-primary) 26%, var(--border-default));
+}
+
+.desk-shortcut-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 450;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 110ms ease, color 110ms ease;
+}
+
+.desk-shortcut-row:hover,
+.desk-shortcut-row.is-active {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.desk-shortcut-icon {
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+
+.desk-shortcut-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* DS Bot Section Header: [ 伙伴与消息   🔍  ···  + ] */
+.desk-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 10px 4px 14px;
+  flex-shrink: 0;
+}
+
+.desk-section-title {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.desk-section-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.desk-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background-color 110ms ease, color 110ms ease;
+}
+
+.desk-tool-btn:hover,
+.desk-tool-btn.is-active {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.desk-display-wrap {
+  position: relative;
+}
+
+.desk-display-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 60;
+  min-width: 176px;
+  padding: 5px;
+  border-radius: 10px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-overlay, var(--bg-secondary));
+  box-shadow: var(--shadow-elevated, var(--shadow-panel));
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.desk-display-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 450;
+  color: var(--text-primary);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 110ms ease;
+}
+
+.desk-display-option:hover {
+  background: var(--bg-hover, var(--surface-hover));
+}
+
+.desk-display-option-label {
+  white-space: nowrap;
+}
+
+.desk-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 28px;
+  height: 16px;
+  padding: 2px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-muted) 32%, transparent);
+  transition: background-color 150ms ease;
+  flex-shrink: 0;
+}
+
+.desk-switch.is-on {
+  background: var(--text-primary);
+}
+
+.desk-switch-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: var(--bg-primary);
+  transform: translateX(0);
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.desk-switch.is-on .desk-switch-thumb {
+  transform: translateX(12px);
+}
+
+.desk-search-wrap {
+  padding: 2px 10px 6px;
+  flex-shrink: 0;
 }
 
 .desk-inline-create {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin: 0 8px 8px;
+  margin: 0 10px 8px;
   padding: 8px;
   border-radius: 9px;
   border: 1px solid var(--border-default);
-  background: var(--surface-raised);
+  background: var(--bg-overlay, var(--bg-tertiary));
 }
 
 .desk-mini-input {
+  width: 100%;
+  box-sizing: border-box;
   height: 28px;
   padding: 0 8px;
-  border-radius: 6px;
+  border-radius: 7px;
   border: 1px solid var(--border-muted);
   background: var(--surface-input, var(--bg-input));
   color: var(--text-primary);
@@ -1472,6 +1918,7 @@ onBeforeUnmount(() => {
   color: var(--text-on-primary);
 }
 
+/* DS Bot Companion Rows */
 .desk-nav-scroll {
   flex: 1;
   overflow-y: auto;
@@ -1481,14 +1928,20 @@ onBeforeUnmount(() => {
   gap: 2px;
 }
 
+.desk-nav-scroll--collapsed {
+  align-items: center;
+  padding: 6px 4px;
+  gap: 6px;
+}
+
 .desk-nav-item {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
   width: 100%;
   padding: 7px 8px;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: 9px;
   background: transparent;
   color: var(--text-primary);
   text-align: left;
@@ -1502,28 +1955,58 @@ onBeforeUnmount(() => {
 
 .desk-nav-item.is-active {
   background: var(--surface-selected);
-  border-color: var(--border-card-active, var(--border-muted));
+  border-color: var(--border-card-active, var(--border-subtle, transparent));
 }
 
-.desk-nav-avatar {
-  flex-shrink: 0;
+.desk-nav-avatar-square {
+  position: relative;
   display: inline-flex;
+  flex-shrink: 0;
+  border-radius: 9px;
 }
 
-.desk-group-avatar {
+.desk-avatar-pip {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  border: 1.5px solid var(--bg-secondary);
+}
+
+.desk-avatar-pip.is-idle {
+  background: color-mix(in srgb, var(--text-muted) 52%, transparent);
+}
+
+.desk-avatar-pip.is-running {
+  background: #10b981;
+}
+
+.desk-avatar-pip.is-pending {
+  background: #f59e0b;
+}
+
+.desk-group-square {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 999px;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
   background: var(--surface-hover);
   color: var(--text-secondary);
 }
 
-.desk-group-avatar--sm {
-  width: 24px;
-  height: 24px;
+.desk-group-square--sm {
+  width: 32px;
+  height: 32px;
+}
+
+.desk-group-square--xs {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
 }
 
 .desk-nav-copy {
@@ -1531,59 +2014,89 @@ onBeforeUnmount(() => {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
+}
+
+.desk-nav-top-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
 }
 
 .desk-nav-name {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 550;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.desk-nav-time {
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
 .desk-nav-preview {
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.desk-status-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  flex-shrink: 0;
+/* Collapsed Avatar Rail Items */
+.desk-rail-top-actions {
+  display: flex;
+  justify-content: center;
+  padding: 2px 0 4px;
 }
 
-.desk-status-dot.is-idle {
-  background: color-mix(in srgb, var(--text-muted) 42%, transparent);
+.desk-collapsed-item {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
 }
 
-.desk-status-dot.is-running {
-  background: #10b981;
+.desk-collapsed-item:hover {
+  background: var(--surface-hover);
 }
 
-.desk-status-dot.is-pending {
-  background: #f59e0b;
+.desk-collapsed-item.is-active {
+  background: var(--surface-selected);
+  border-color: var(--border-card-active, var(--border-muted));
 }
 
-/* Bottom QBot-style quiet utility dock */
+/* Quiet Single-Row Footer */
 .desk-nav-footer {
-  padding: 6px 8px 8px;
+  padding: 6px 8px;
   border-top: 1px solid var(--border-subtle, var(--border-muted));
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  gap: 4px;
   flex-shrink: 0;
+}
+
+.desk-nav-footer--collapsed {
+  justify-content: center;
 }
 
 .desk-util-row {
   display: flex;
   align-items: center;
   gap: 8px;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   height: 30px;
   padding: 0 8px;
   border: 0;
@@ -1597,8 +2110,7 @@ onBeforeUnmount(() => {
   transition: background-color 110ms ease, color 110ms ease;
 }
 
-.desk-util-row:hover,
-.desk-util-row.is-active {
+.desk-util-row:hover {
   background: var(--surface-hover);
   color: var(--text-primary);
 }
@@ -1616,15 +2128,6 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
-.desk-util-count {
-  font-size: 10.5px;
-  font-weight: 600;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: var(--surface-selected);
-  color: var(--text-primary);
-}
-
 .desk-live-pip {
   width: 6px;
   height: 6px;
@@ -1632,7 +2135,92 @@ onBeforeUnmount(() => {
   background: #10b981;
 }
 
-/* ── CARD 2: Center Main Stage Card ──────────────────────────── */
+/* ── Splitters ───────────────────────────────────────────────── */
+.desk-card-splitter {
+  position: relative;
+  width: 8px;
+  flex-shrink: 0;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.desk-card-splitter.is-disabled {
+  cursor: default;
+  pointer-events: none;
+}
+
+.desk-card-splitter::after {
+  content: '';
+  position: absolute;
+  top: 14px;
+  bottom: 14px;
+  left: 3px;
+  width: 2px;
+  border-radius: 999px;
+  background: transparent;
+  transition: background-color 140ms ease;
+}
+
+.desk-card-splitter:hover::after,
+.desk-card-splitter.is-active::after {
+  background: color-mix(in srgb, var(--text-primary) 26%, transparent);
+}
+
+/* ── RIGHT WORKSPACE COLUMN (Window Chrome Strip + Center/Right Cards) ── */
+.desk-workspace-column {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.companion-desk-windowbar {
+  position: relative;
+  height: 32px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  margin-bottom: 4px;
+}
+
+.companion-desk-windowbar.is-macos {
+  height: 16px;
+}
+
+.companion-desk-drag-zone {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 118px;
+  bottom: 0;
+  -webkit-app-region: drag;
+  pointer-events: none;
+}
+
+/* Override AppHeader's viewport-fixed .topbar cleanly inside our right column bar */
+.companion-desk-windowbar :deep(.topbar) {
+  position: static;
+  top: auto;
+  right: auto;
+  height: 32px;
+  padding: 0;
+  background: transparent;
+}
+
+.companion-desk-windowbar :deep(.topbar-brand) {
+  display: none;
+}
+
+.desk-stage-row {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+/* ── CARD 2: Center Main Conversation Stage Card ─────────────── */
 .desk-stage-card {
   flex: 1;
   min-width: 0;
@@ -1640,63 +2228,58 @@ onBeforeUnmount(() => {
 }
 
 .desk-stage-header {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   height: 48px;
-  padding: 0 16px;
+  padding: 0 14px;
   border-bottom: 1px solid var(--border-subtle, var(--border-muted));
   flex-shrink: 0;
 }
 
-.desk-stage-identity {
-  display: flex;
+.desk-stage-capsule {
+  display: inline-flex;
   align-items: center;
-  gap: 9px;
-  min-width: 0;
+  gap: 7px;
+  height: 30px;
+  padding: 0 10px 0 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle, var(--border-muted));
+  background: color-mix(in srgb, var(--surface-section) 82%, transparent);
+  max-width: 280px;
 }
 
 .desk-stage-name {
   margin: 0;
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 550;
   letter-spacing: -0.01em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.desk-stage-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  color: var(--text-secondary);
-  background: var(--surface-section);
-  border: 1px solid var(--border-subtle, var(--border-muted));
-}
-
-.desk-stage-pill-dot {
-  width: 5px;
-  height: 5px;
+.desk-stage-dot {
+  width: 6px;
+  height: 6px;
   border-radius: 999px;
   background: var(--text-muted);
+  flex-shrink: 0;
 }
 
-.desk-stage-pill.is-running .desk-stage-pill-dot {
+.desk-stage-dot.is-running {
   background: #10b981;
 }
 
-.desk-stage-pill.is-pending .desk-stage-pill-dot {
+.desk-stage-dot.is-pending {
   background: #f59e0b;
 }
 
 .desk-stage-actions {
   display: inline-flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 6px;
   flex-shrink: 0;
 }
@@ -1918,7 +2501,7 @@ onBeforeUnmount(() => {
   color: var(--text-secondary);
 }
 
-/* Inline Cards (Proposals & Dispatched Work Sessions) */
+/* Inline Cards */
 .desk-inline-card {
   padding: 12px 14px;
   border-radius: 11px;
@@ -2127,9 +2710,8 @@ onBeforeUnmount(() => {
   cursor: not-allowed;
 }
 
-/* ── CARD 3: Right Expandable Activity Card & Collapsed Thin Rail ── */
+/* ── CARD 3: Right Partner Tools + Partner Inbox Card ────────── */
 .desk-right-card {
-  width: 312px;
   flex-shrink: 0;
 }
 
@@ -2145,19 +2727,24 @@ onBeforeUnmount(() => {
 .desk-right-tabs {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 3px;
 }
 
 .desk-right-tab {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
+  gap: 5px;
   height: 28px;
+  min-width: 28px;
+  padding: 0 8px;
   border: 0;
   border-radius: 7px;
   background: transparent;
   color: var(--text-muted);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
   cursor: pointer;
 }
 
@@ -2173,6 +2760,7 @@ onBeforeUnmount(() => {
 
 .desk-right-body {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   padding: 12px;
   display: flex;
@@ -2181,7 +2769,7 @@ onBeforeUnmount(() => {
 }
 
 .desk-stage-showcase {
-  height: 184px;
+  height: 176px;
   border-radius: 10px;
   border: 1px solid var(--border-subtle, var(--border-muted));
   background: radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--accent-primary) 8%, var(--bg-primary)), var(--bg-primary) 72%);
@@ -2203,7 +2791,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   padding: 6px;
-  border-radius: 999px;
+  border-radius: 16px;
   border: 1px solid var(--border-subtle, var(--border-muted));
   background: color-mix(in srgb, var(--surface-section) 80%, transparent);
 }
@@ -2276,8 +2864,8 @@ onBeforeUnmount(() => {
 
 .desk-sub-empty {
   margin: 0;
-  font-size: 12px;
-  line-height: 1.55;
+  font-size: 11.5px;
+  line-height: 1.5;
   color: var(--text-muted);
 }
 
@@ -2310,14 +2898,174 @@ onBeforeUnmount(() => {
   color: var(--text-primary);
 }
 
-.desk-sub-item-meta {
+.desk-stage-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
   font-size: 11px;
+  color: var(--text-secondary);
+  background: var(--surface-section);
+  border: 1px solid var(--border-subtle, var(--border-muted));
+}
+
+.desk-stage-pill-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--text-muted);
+}
+
+.desk-stage-pill.is-running .desk-stage-pill-dot {
+  background: #10b981;
+}
+
+/* Lower Zone of Card 3: Collapsible Partner Inbox (DS Bot inspired) */
+.desk-inbox-dock {
+  flex-shrink: 0;
+  border-top: 1px solid var(--border-subtle, var(--border-muted));
+  background: color-mix(in srgb, var(--bg-primary) 42%, var(--surface-section));
+  display: flex;
+  flex-direction: column;
+  max-height: 44%;
+}
+
+.desk-inbox-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.desk-inbox-head:hover {
+  background: var(--surface-hover);
+}
+
+.desk-inbox-chevron,
+.desk-inbox-icon {
   color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.desk-inbox-title {
+  flex: 1;
+  text-align: left;
+}
+
+.desk-inbox-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--surface-selected);
+  color: var(--text-primary);
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.desk-inbox-body {
+  overflow-y: auto;
+  padding: 0 10px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.desk-inbox-row {
+  padding: 8px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle, var(--border-muted));
+  background: var(--bg-primary);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.desk-inbox-row-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.desk-inbox-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.desk-inbox-dot.is-pending {
+  background: #f59e0b;
+}
+
+.desk-inbox-row-title {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.desk-inbox-row-actions,
+.desk-inbox-row-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.desk-inbox-meta {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.desk-inbox-mini-btn,
+.desk-inbox-jump {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: 1px solid var(--border-default);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 10.5px;
+  font-weight: 500;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.desk-inbox-mini-btn.is-primary {
+  border-color: transparent;
+  background: var(--bg-primary-button);
+  color: var(--text-on-primary);
 }
 
 /* Collapsed Right Floating Thin Rail (matches Tinadec Main Window) */
 .desk-right-rail {
   width: 44px;
+  margin-left: 8px;
   flex-shrink: 0;
   align-items: center;
   padding: 8px 0;
@@ -2325,6 +3073,7 @@ onBeforeUnmount(() => {
 }
 
 .desk-rail-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2341,5 +3090,22 @@ onBeforeUnmount(() => {
 .desk-rail-btn:hover {
   background: var(--surface-hover);
   color: var(--text-primary);
+}
+
+.desk-rail-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: var(--bg-primary-button);
+  color: var(--text-on-primary);
+  font-size: 9px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 </style>

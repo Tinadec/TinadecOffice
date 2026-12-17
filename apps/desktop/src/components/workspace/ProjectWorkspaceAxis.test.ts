@@ -392,22 +392,29 @@ describe('Welcome Launchpad, Sidebar Companion Live Bar & Minimal 2-Pane Compani
     }))
     await flushPromises()
 
-    // Zero legacy 5-tab admin panel
+    // Zero legacy 5-tab admin panel, single unified Partner brand lockup
     expect(wrapper.find('[data-testid="control-overview-tabs"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="companion-minimal-workspace"]').exists()).toBe(true)
+    expect(wrapper.findAll('[data-testid="partner-brand-lockup"]')).toHaveLength(1)
 
-    // Left pane lists bots + group with minimal status dots
+    // Left pane lists bots + group with minimal status dots & collapses cleanly to avatar rail
     const items = wrapper.findAll('[data-testid="companion-minimal-item"]')
     expect(items.length).toBe(3)
     const dots = wrapper.findAll('[data-testid="companion-status-dot"]')
     expect(dots[0]?.attributes('data-status')).toBe('pending')
 
-    // Info drawer is hidden by default and opens on click
+    await wrapper.get('[data-testid="companion-nav-collapse"]').trigger('click')
+    expect(wrapper.find('[data-testid="companion-nav-expand"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="companion-nav-expand"]').trigger('click')
+    expect(wrapper.find('[data-testid="companion-nav-collapse"]').exists()).toBe(true)
+
+    // Info drawer is hidden by default and opens on click with Partner Inbox dock
     expect(wrapper.find('[data-testid="companion-info-drawer"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="companion-nav-splitter"]').exists()).toBe(true)
     await wrapper.get('[data-testid="companion-info-drawer-toggle"]').trigger('click')
     expect(wrapper.find('[data-testid="companion-info-drawer"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="companion-right-splitter"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="partner-inbox-dock"]').exists()).toBe(true)
 
     // Inline proposal appears in the conversation stream and routes approval back
     expect(wrapper.find('[data-testid="companion-inline-proposal"]').exists()).toBe(true)
