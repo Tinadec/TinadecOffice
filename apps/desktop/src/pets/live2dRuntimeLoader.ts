@@ -488,8 +488,8 @@ function initWebGlResources(
 ): WebGlStageResources | null {
   let gl: WebGLRenderingContext | WebGL2RenderingContext | null = null
   try {
-    gl = (canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true })
-      ?? canvas.getContext('webgl', { alpha: true, premultipliedAlpha: true })) as
+    gl = (canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, preserveDrawingBuffer: true })
+      ?? canvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, preserveDrawingBuffer: true })) as
       | WebGLRenderingContext
       | WebGL2RenderingContext
       | null

@@ -120,7 +120,7 @@ const { t, locale } = useI18n()
 const { canAccessBackend } = useHostAccess()
 const { isElectronMac } = usePlatform()
 const { getPanelStyle, getPanelDataAttributes } = usePanelStyles()
-const { pool: agentPetPool } = useAgentAvatars()
+const { pool: agentPetPool, urlForSlug: petUrlForSlug } = useAgentAvatars()
 const denvBindings = useDenvBindings()
 const channelBridge = useDenvChannelBridge()
 const sessionPartner = useSessionPartnerBinding()
@@ -2087,7 +2087,12 @@ onBeforeUnmount(() => {
               >
                 <div class="desk-inline-card-head">
                   <span class="desk-work-partner-badge">
-                    <PixelPetSprite v-if="work.partner.avatarKind === 'pet'" :pet-slug="work.partner.slug" :size="16" />
+                    <PixelPetSprite
+                      v-if="work.partner.avatarKind === 'pet'"
+                      :pet-slug="work.partner.slug"
+                      :sprite-url="work.partner.avatarSrc ?? (petUrlForSlug(work.partner.slug) || null)"
+                      :size="16"
+                    />
                     <CompanionAvatar v-else-if="work.partner.avatarKind === 'avatar'" :avatar="work.partner.slug" :name="work.partner.name" :size="16" rounded="circle" />
                     <Sparkles v-else :size="12" />
                     <span>{{ work.partner.name }}</span>
@@ -2473,7 +2478,12 @@ onBeforeUnmount(() => {
                 class="desk-inbox-row"
               >
                 <div class="desk-inbox-row-top">
-                  <PixelPetSprite v-if="work.partner.avatarKind === 'pet'" :pet-slug="work.partner.slug" :size="14" />
+                  <PixelPetSprite
+                    v-if="work.partner.avatarKind === 'pet'"
+                    :pet-slug="work.partner.slug"
+                    :sprite-url="work.partner.avatarSrc ?? (petUrlForSlug(work.partner.slug) || null)"
+                    :size="14"
+                  />
                   <CompanionAvatar v-else-if="work.partner.avatarKind === 'avatar'" :avatar="work.partner.slug" :name="work.partner.name" :size="14" rounded="circle" />
                   <Sparkles v-else :size="11" />
                   <span class="desk-inbox-row-title">{{ work.title }}</span>

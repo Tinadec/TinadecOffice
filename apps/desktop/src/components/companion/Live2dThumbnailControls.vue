@@ -77,7 +77,7 @@ async function onFileSelected(event: Event) {
         content_type: file.type || undefined,
         content_base64: dataUrl,
       })
-      store.upsertConfig(props.modelId, { imageValue: uploaded.avatar_value })
+      store.upsertConfig(props.modelId, { imageValue: uploaded?.avatar_value || dataUrl })
     } catch {
       // Fallback to local data URL if offline/mocked so user still gets immediate customization
       store.upsertConfig(props.modelId, { imageValue: dataUrl })
@@ -108,7 +108,7 @@ async function captureFromStage() {
         content_type: 'image/png',
         content_base64: dataUrl,
       })
-      store.upsertConfig(props.modelId, { imageValue: uploaded.avatar_value })
+      store.upsertConfig(props.modelId, { imageValue: uploaded?.avatar_value || dataUrl })
     } catch {
       store.upsertConfig(props.modelId, { imageValue: dataUrl })
     }

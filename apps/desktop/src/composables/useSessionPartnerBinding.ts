@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useAgentAvatars } from '@/composables/useAgentAvatars'
 import { companionApi, type CompanionAvatar as CompanionAvatarAsset } from '@/lib/companionApi'
 import { useHostAccess } from '@/lib/hostAccess'
@@ -291,6 +291,24 @@ export function useSessionPartnerBinding() {
   const { pool, urlForSlug } = useAgentAvatars()
   const { canAccessBackend } = useHostAccess()
 
+  watch(
+    pool,
+    (installedPets) => {
+      if (installedPets.length === 0) return
+      if (draftBinding.value.avatarKind !== 'pet') return
+      const currentSlug = draftBinding.value.slug.toLowerCase()
+      if (installedPets.some((p) => p.slug.toLowerCase() === currentSlug)) return
+      const first = installedPets[0]!
+      draftBinding.value = {
+        avatarKind: 'pet',
+        slug: first.slug,
+        name: first.displayName || first.slug,
+        avatarSrc: urlForSlug(first.slug) || null,
+      }
+    },
+    { immediate: true },
+  )
+
   async function refreshCatalog(): Promise<void> {
     if (!live2dLoaded && canAccessBackend.value) {
       live2dLoaded = true
@@ -313,9 +331,10 @@ export function useSessionPartnerBinding() {
         avatarSrc: urlForSlug(pet.slug) || null,
         subtitle: pet.builtin ? 'Built-in' : 'Installed',
       }))
-    const seen = new Set(installed.map((item) => item.slug.toLowerCase()))
-    const builtins = BUILTIN_PET_OPTIONS.filter((item) => !seen.has(item.slug.toLowerCase()))
-    return [...installed, ...builtins]
+    // When the user already has real downloaded pets in TinadecOffice, use them exclusively
+    // instead of polluting the picker with fake hardcoded placeholder pets.
+    if (installed.length > 0) return installed
+    return [...BUILTIN_PET_OPTIONS]
   })
 
   const live2dOptions = computed<SessionPartnerOption[]>(() => {
@@ -326,9 +345,8 @@ export function useSessionPartnerBinding() {
       name: asset.name || asset.id,
       subtitle: 'Live2D',
     }))
-    const seen = new Set(installed.map((item) => item.slug.toLowerCase()))
-    const builtins = BUILTIN_LIVE2D_OPTIONS.filter((item) => !seen.has(item.slug.toLowerCase()))
-    return [...installed, ...builtins]
+    if (installed.length > 0) return installed
+    return [...BUILTIN_LIVE2D_OPTIONS]
   })
 
   const avatarOptions = computed<SessionPartnerOption[]>(() => [...BUILTIN_AVATAR_OPTIONS])
