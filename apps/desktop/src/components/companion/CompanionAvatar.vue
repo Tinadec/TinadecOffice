@@ -22,6 +22,7 @@ export interface CompanionAvatarIdentity {
  */
 import { computed, ref, watch } from 'vue'
 import { useAgentAvatars } from '@/composables/useAgentAvatars'
+import { useLive2dThumbnailStore } from '@/composables/useLive2dThumbnailStore'
 import {
   COMPANION_CHARACTERS,
   COMPANION_INKS,
@@ -56,6 +57,10 @@ const props = withDefaults(defineProps<{
   alt?: string
   /** Frame corner radius for custom photos: `'rounded'` (soft squircle) or `'circle'`. */
   rounded?: 'rounded' | 'circle'
+  /** Enable subtle live animation for pixel sprite sheets and Live2D avatars. */
+  animated?: boolean
+  /** Optional activity hint so running companions step slightly faster. */
+  activity?: 'idle' | 'running' | 'pending' | null
 }>(), {
   companion: null,
   companionId: null,
@@ -68,14 +73,18 @@ const props = withDefaults(defineProps<{
   size: 32,
   alt: '',
   rounded: 'rounded',
+  animated: true,
+  activity: null,
 })
 
 const { pool, urlForSlug } = useAgentAvatars()
+const live2dThumbs = useLive2dThumbnailStore()
 const maskId = nextAvatarMaskId()
 const gradId = `${maskId}-g`
 
 const brokenImageSrc = ref('')
 const brokenSpriteSlug = ref('')
+const brokenLive2dThumbSrc = ref('')
 
 const resolved = computed(() => resolveCompanionAvatar({
   avatar: props.avatar ?? props.companion?.avatar ?? null,
@@ -135,9 +144,48 @@ const svgFill = computed(() => (
   gradientStops.value ? `url(#${gradId})` : inkCssVar(vectorLook.value.color)
 ))
 
-const renderMode = computed<'image' | 'sprite' | 'vector'>(() => {
+const activeLive2dThumb = computed<{
+  src: string
+  focusX: number
+  focusY: number
+  zoom: number
+  subtleMotion: boolean
+} | null>(() => {
+  if (resolved.value.kind !== 'live2d') return null
+  const modelId = resolved.value.modelId
+  const cfg = live2dThumbs.getConfig(modelId)
+  const src = live2dThumbs.resolveUrl(modelId)
+  if (!cfg || !src || src === brokenLive2dThumbSrc.value) return null
+  return {
+    src,
+    focusX: cfg.focusX,
+    focusY: cfg.focusY,
+    zoom: cfg.zoom,
+    subtleMotion: cfg.subtleMotion,
+  }
+})
+
+watch(
+  () => activeLive2dThumb.value?.src ?? '',
+  (src) => {
+    if (src && src !== brokenLive2dThumbSrc.value) brokenLive2dThumbSrc.value = ''
+  },
+)
+
+const live2dThumbImgStyle = computed(() => {
+  const thumb = activeLive2dThumb.value
+  if (!thumb) return undefined
+  return {
+    objectPosition: `${thumb.focusX}% ${thumb.focusY}%`,
+    transform: `scale(${thumb.zoom})`,
+    transformOrigin: `${thumb.focusX}% ${thumb.focusY}%`,
+  }
+})
+
+const renderMode = computed<'image' | 'sprite' | 'live2d-thumb' | 'vector'>(() => {
   if (activeImageSrc.value) return 'image'
   if (activeSpriteUrl.value) return 'sprite'
+  if (activeLive2dThumb.value) return 'live2d-thumb'
   return 'vector'
 })
 
@@ -156,6 +204,12 @@ function onImageError() {
 function onSpriteError() {
   if (resolved.value.kind === 'sprite') {
     brokenSpriteSlug.value = resolved.value.slug
+  }
+}
+
+function onLive2dThumbError() {
+  if (activeLive2dThumb.value) {
+    brokenLive2dThumbSrc.value = activeLive2dThumb.value.src
   }
 }
 </script>
@@ -185,9 +239,28 @@ function onSpriteError() {
       @error="onImageError"
     />
 
+    <span
+      v-else-if="renderMode === 'live2d-thumb' && activeLive2dThumb"
+      class="companion-avatar-live2d-box"
+      :class="{ 'is-motion': animated && activeLive2dThumb.subtleMotion }"
+    >
+      <img
+        class="companion-avatar-photo companion-avatar-live2d-photo"
+        :src="activeLive2dThumb.src"
+        :style="live2dThumbImgStyle"
+        :alt="alt"
+        draggable="false"
+        @error="onLive2dThumbError"
+      />
+    </span>
+
     <span v-else-if="renderMode === 'sprite' && activeSpriteUrl" class="companion-avatar-sprite-box">
       <img
         class="companion-avatar-sprite"
+        :class="{
+          'is-animated': animated,
+          'is-running': animated && activity === 'running',
+        }"
         :src="activeSpriteUrl"
         :alt="alt"
         draggable="false"
@@ -198,6 +271,7 @@ function onSpriteError() {
     <svg
       v-else
       class="companion-avatar-svg"
+      :class="{ 'is-live2d-motion': animated && resolved.kind === 'live2d' }"
       viewBox="0 0 100 100"
       aria-hidden="true"
     >
@@ -294,14 +368,28 @@ function onSpriteError() {
   --ca-ink-aurora: #2ee6e0;
 }
 
-.companion-avatar--image {
+.companion-avatar--image,
+.companion-avatar--live2d-thumb {
   overflow: hidden;
   border-radius: 26%;
   background: var(--surface-raised, transparent);
 }
 
-.companion-avatar--image.companion-avatar--circle {
+.companion-avatar--image.companion-avatar--circle,
+.companion-avatar--live2d-thumb.companion-avatar--circle {
   border-radius: 9999px;
+}
+
+.companion-avatar-live2d-box {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.companion-avatar-live2d-box.is-motion {
+  animation: companion-live2d-breathe 3.8s ease-in-out infinite;
 }
 
 .companion-avatar-photo {
@@ -318,9 +406,10 @@ function onSpriteError() {
   width: 100%;
   height: 100%;
   overflow: hidden;
+  border-radius: 22%;
 }
 
-/* 8-frame pixel sprite sheet: crop frame (0, 0) cleanly at origin. */
+/* 8-frame pixel sprite sheet: smoothly steps across all 8 idle frames when animated. */
 .companion-avatar-sprite {
   position: absolute;
   top: 0;
@@ -333,11 +422,51 @@ function onSpriteError() {
   pointer-events: none;
 }
 
+.companion-avatar-sprite.is-animated {
+  animation: companion-sprite-step 1.6s steps(8) infinite;
+  will-change: transform;
+}
+
+.companion-avatar-sprite.is-animated.is-running {
+  animation-duration: 0.85s;
+}
+
 .companion-avatar-svg {
   display: block;
   width: 100%;
   height: 100%;
   overflow: visible;
   pointer-events: none;
+}
+
+.companion-avatar-svg.is-live2d-motion {
+  animation: companion-live2d-breathe 3.8s ease-in-out infinite;
+}
+
+@keyframes companion-sprite-step {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-100%, 0, 0);
+  }
+}
+
+@keyframes companion-live2d-breathe {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  50% {
+    transform: translateY(-1px) scale(1.025);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .companion-avatar-sprite.is-animated,
+  .companion-avatar-live2d-box.is-motion,
+  .companion-avatar-svg.is-live2d-motion {
+    animation: none;
+  }
 }
 </style>

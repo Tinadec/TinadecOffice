@@ -36,6 +36,8 @@ import {
   selectedConversationId,
 } from '@/lib/companionStore'
 import { companionApi, type CompanionConversation, type CompanionSummary } from '@/lib/companionApi'
+import { companionTopicApi } from '@/lib/companionTopicApi'
+import { resetDenvChannelBridgeForTests } from '@/composables/useDenvChannelBridge'
 import { resetHostAccessForTests, setGatewayConnectionLiveness, setHostAccessStatus } from '@/lib/hostAccess'
 
 function makeI18n(locale: 'en' | 'zh-CN' = 'en') {
@@ -91,6 +93,7 @@ beforeEach(() => {
   resetSessionPartnerBindingsForTests()
   resetWorkspaceCanvasState()
   resetCompanionStore()
+  resetDenvChannelBridgeForTests()
   delete (window as unknown as { tinadec?: unknown }).tinadec
   resetHostAccessForTests()
   setHostAccessStatus({ state: 'ready', managed: true })
@@ -124,6 +127,7 @@ afterEach(() => {
   resetSessionPartnerBindingsForTests()
   resetWorkspaceCanvasState()
   resetCompanionStore()
+  resetDenvChannelBridgeForTests()
   delete (window as unknown as { tinadec?: unknown }).tinadec
   resetHostAccessForTests()
   vi.restoreAllMocks()
@@ -378,6 +382,23 @@ describe('Welcome Launchpad, Sidebar Companion Live Bar & Minimal 2-Pane Compani
     vi.spyOn(companionApi, 'listMessages').mockResolvedValue([
       { id: 'c1', author_kind: 'companion', body: 'Morning check complete. One proposal awaits review.' } as never,
     ])
+    vi.spyOn(companionApi, 'listConversationRecruitmentEvents').mockResolvedValue([])
+    vi.spyOn(companionTopicApi, 'listTopics').mockResolvedValue([
+      {
+        id: 'topic-release-1',
+        kind: 'topic',
+        title: 'CI Stabilization',
+        parent_conversation_id: 'grp-core',
+        root_message_id: 'm-root',
+        reply_count: 3,
+        participant_companions: [],
+        last_reply_preview: 'All green',
+        last_reply_at: '2026-12-01T01:00:00Z',
+        members: [],
+        created_at: '2026-12-01T00:00:00Z',
+        updated_at: '2026-12-01T01:00:00Z',
+      } as never,
+    ])
     const sendSpy = vi.spyOn(companionApi, 'sendMessage').mockResolvedValue({} as never)
 
     const wrapper = track(mount(CompanionMinimalWorkspace, {
@@ -387,6 +408,9 @@ describe('Welcome Launchpad, Sidebar Companion Live Bar & Minimal 2-Pane Compani
         stubs: {
           AppHeader: true,
           BrandLogo: true,
+          CompanionDenvBridgePanel: true,
+          CompanionConnectionPanel: true,
+          CompanionProfileStudio: true,
         },
       },
     }))
@@ -403,18 +427,41 @@ describe('Welcome Launchpad, Sidebar Companion Live Bar & Minimal 2-Pane Compani
     const dots = wrapper.findAll('[data-testid="companion-status-dot"]')
     expect(dots[0]?.attributes('data-status')).toBe('pending')
 
+    // Unified + menu offers both New Partner & New Group
+    await wrapper.get('[data-testid="companion-create-toggle"]').trigger('click')
+    expect(wrapper.find('[data-testid="companion-create-menu"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="companion-create-group-option"]').trigger('click')
+    expect(wrapper.find('[data-testid="companion-create-group-form"]').exists()).toBe(true)
+
+    // Collapsible Group Sub-Topics tree expands and supports archiving
+    await wrapper.get('[data-testid="companion-group-topics-toggle"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="companion-group-subtopic-tree"]').exists()).toBe(true)
+    expect(wrapper.findAll('[data-testid="companion-subtopic-item"]')).toHaveLength(1)
+    await wrapper.get('[data-testid="companion-subtopic-archive-btn"]').trigger('click')
+    expect(wrapper.findAll('[data-testid="companion-subtopic-item"]')).toHaveLength(0)
+
     await wrapper.get('[data-testid="companion-nav-collapse"]').trigger('click')
     expect(wrapper.find('[data-testid="companion-nav-expand"]').exists()).toBe(true)
     await wrapper.get('[data-testid="companion-nav-expand"]').trigger('click')
     expect(wrapper.find('[data-testid="companion-nav-collapse"]').exists()).toBe(true)
 
-    // Info drawer is hidden by default and opens on click with Partner Inbox dock
+    // Info drawer is hidden by default and opens on click with Partner Inbox dock & inline avatar customizer
     expect(wrapper.find('[data-testid="companion-info-drawer"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="companion-nav-splitter"]').exists()).toBe(true)
     await wrapper.get('[data-testid="companion-info-drawer-toggle"]').trigger('click')
     expect(wrapper.find('[data-testid="companion-info-drawer"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="companion-right-splitter"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="partner-inbox-dock"]').exists()).toBe(true)
+
+    await wrapper.get('[data-testid="companion-edit-avatar-toggle"]').trigger('click')
+    expect(wrapper.find('[data-testid="companion-inline-avatar-editor"]').exists()).toBe(true)
+
+    // Channels & Denv tab embeds real Denv Bridge + Partner Connectors
+    await wrapper.get('[data-testid="companion-nav-channels"]').trigger('click')
+    expect(wrapper.find('[data-testid="companion-denv-bridge-embedded"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="companion-channel-tab-connectors"]').trigger('click')
+    expect(wrapper.find('[data-testid="companion-connectors-embedded"]').exists()).toBe(true)
 
     // Inline proposal appears in the conversation stream and routes approval back
     expect(wrapper.find('[data-testid="companion-inline-proposal"]').exists()).toBe(true)

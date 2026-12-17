@@ -126,6 +126,20 @@ public static class CompanionEndpoints
         app.MapPost("/api/v1/external-agents/probe", ProbeExternalAgents);
         app.MapPost("/api/v1/denv-bridge/external-agents/probe", ProbeExternalAgents);
 
+        // Bidirectional Local Partner Group <-> Denv Channel bridge & opt-in Live2D bundle sync
+        app.MapGet("/api/v1/denv-bridge/channel-bridges", (DenvBridgeConnectionManager mgr, ITenantContextAccessor tenant, CancellationToken ct) =>
+            Run(async () => Ok(new { items = await mgr.ListChannelBridgesAsync(tenant.Current.TenantId, ct).ConfigureAwait(false) })));
+        app.MapPost("/api/v1/denv-bridge/channel-bridges", (DenvChannelBridgeCreateRequest req, DenvBridgeConnectionManager mgr, ITenantContextAccessor tenant, CancellationToken ct) =>
+            Run(async () => Results.Json(await mgr.CreateChannelBridgeAsync(tenant.Current.TenantId, req, ct).ConfigureAwait(false), JsonOptions, statusCode: 201)));
+        app.MapDelete("/api/v1/denv-bridge/channel-bridges/{bridgeId}", (string bridgeId, DenvBridgeConnectionManager mgr, ITenantContextAccessor tenant, CancellationToken ct) =>
+            Run(async () => await mgr.DeleteChannelBridgeAsync(tenant.Current.TenantId, bridgeId, ct).ConfigureAwait(false)
+                ? Ok(new { ok = true, bridge_id = bridgeId })
+                : NotFound("denv_channel_bridge_not_found", "Denv channel bridge not found.")));
+        app.MapPost("/api/v1/denv-bridge/channel-bridges/messages", (DenvChannelBridgeMessageRequest req, DenvBridgeConnectionManager mgr, ITenantContextAccessor tenant, CancellationToken ct) =>
+            Run(async () => Ok(await mgr.SendChannelBridgeMessageAsync(tenant.Current.TenantId, req, ct).ConfigureAwait(false))));
+        app.MapPost("/api/v1/companions/{companionId:guid}/denv-live2d-sync", (Guid companionId, CompanionLive2dSyncRequest req, DenvBridgeConnectionManager mgr, ITenantContextAccessor tenant, CancellationToken ct) =>
+            Run(async () => Ok(await mgr.SyncCompanionLive2dBundleAsync(tenant.Current.TenantId, companionId, req, ct).ConfigureAwait(false))));
+
         return app;
     }
 

@@ -910,6 +910,7 @@ public sealed class DenvBridgeConnectionManager : BackgroundService
                         session.HeartbeatInterval = TimeSpan.FromMilliseconds(hbMs);
                     }
                 }
+                _ = Task.Run(() => FlushChannelOutboxAsync(session.Binding.Id, session.Token));
                 break;
 
             case "node.paused":
@@ -993,8 +994,392 @@ public sealed class DenvBridgeConnectionManager : BackgroundService
             case DenvNodeBusFrameTypes.P2pIce:
                 _ = Task.Run(() => HandleP2pSignalAsync(session, env, session.Token));
                 break;
+
+            case "channel.bridge.opened":
+                HandleChannelBridgeOpened(session, env);
+                break;
+
+            case "channel.bridge.message":
+                _ = Task.Run(() => HandleInboundChannelBridgeMessageAsync(session, env, session.Token));
+                break;
+
+            case "channel.bridge.close":
+                HandleInboundChannelBridgeClose(session, env);
+                break;
         }
     }
+
+    // ── Bidirectional Local Partner Group <-> Denv Channel Bridge & Opt-in Live2D Bundle Sync ──
+
+    public Task<IReadOnlyList<DenvChannelBridgeDto>> ListChannelBridgesAsync(Guid tenantId, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        var items = _store.ListChannelBridgesForTenant(tenantId).Select(ToBridgeDto).ToList();
+        return Task.FromResult<IReadOnlyList<DenvChannelBridgeDto>>(items);
+    }
+
+    public async Task<DenvChannelBridgeDto> CreateChannelBridgeAsync(
+        Guid tenantId,
+        DenvChannelBridgeCreateRequest req,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(req.LocalConversationId))
+            throw new ArgumentException("local_conversation_id is required.", nameof(req));
+        if (string.IsNullOrWhiteSpace(req.BindingId))
+            throw new ArgumentException("binding_id is required.", nameof(req));
+
+        var binding = _store.GetForTenant(tenantId, req.BindingId)
+            ?? throw new KeyNotFoundException($"Denv binding '{req.BindingId}' not found.");
+
+        var historyMode = string.Equals(req.HistoryMode, "recent_summary", StringComparison.OrdinalIgnoreCase)
+            ? "recent_summary"
+            : "from_now";
+        var channelName = string.IsNullOrWhiteSpace(req.ChannelName) ? "partner-group" : req.ChannelName.Trim();
+        var now = DateTimeOffset.UtcNow;
+        var bridgeId = Guid.NewGuid().ToString("N");
+        var denvChannelId = $"bridge-ch-{bridgeId[..12]}";
+
+        var isLive = _sessions.TryGetValue(binding.Id, out var session) && session is not null && session.IsConnected;
+        var record = new DenvChannelBridgeRecord
+        {
+            Id = bridgeId,
+            TenantId = tenantId,
+            LocalConversationId = req.LocalConversationId.Trim(),
+            BindingId = binding.Id,
+            SpaceId = string.IsNullOrWhiteSpace(req.SpaceId) ? binding.SpaceId : req.SpaceId.Trim(),
+            SpaceName = string.IsNullOrWhiteSpace(binding.SpaceName) ? binding.SpaceId : binding.SpaceName,
+            DenvChannelId = denvChannelId,
+            DenvChannelName = channelName,
+            HistoryMode = historyMode,
+            SyncStatus = isLive ? "live" : "offline_queued",
+            LastSyncedAt = isLive ? now : null,
+            CreatedAt = now,
+        };
+
+        var saved = _store.UpsertChannelBridge(record);
+        if (isLive && session is not null)
+        {
+            try
+            {
+                await session.SendFrameAsync(
+                    "channel.bridge.open",
+                    saved.Id,
+                    new
+                    {
+                        bridge_id = saved.Id,
+                        local_conversation_id = saved.LocalConversationId,
+                        space_id = saved.SpaceId,
+                        denv_channel_id = saved.DenvChannelId,
+                        denv_channel_name = saved.DenvChannelName,
+                        history_mode = saved.HistoryMode,
+                        recent_summary_text = req.RecentSummaryText,
+                    },
+                    ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "Denv channel.bridge.open send failed for bridge {BridgeId}; keeping offline_queued state.", saved.Id);
+                saved.SyncStatus = "offline_queued";
+                saved = _store.UpsertChannelBridge(saved);
+            }
+        }
+
+        return ToBridgeDto(saved);
+    }
+
+    public async Task<bool> DeleteChannelBridgeAsync(Guid tenantId, string bridgeId, CancellationToken ct = default)
+    {
+        var existing = _store.GetChannelBridgeById(bridgeId);
+        if (existing is null || existing.TenantId != tenantId)
+            return false;
+
+        if (_sessions.TryGetValue(existing.BindingId, out var session) && session is not null && session.IsConnected)
+        {
+            try
+            {
+                await session.SendFrameAsync(
+                    "channel.bridge.close",
+                    existing.Id,
+                    new
+                    {
+                        bridge_id = existing.Id,
+                        local_conversation_id = existing.LocalConversationId,
+                        space_id = existing.SpaceId,
+                        denv_channel_id = existing.DenvChannelId,
+                    },
+                    ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogDebug(ex, "Ignoring transient error sending channel.bridge.close for {BridgeId}.", existing.Id);
+            }
+        }
+
+        // Local SQLite conversation copy is NEVER deleted when unbridging.
+        return _store.RemoveChannelBridge(tenantId, bridgeId);
+    }
+
+    public async Task<object> SendChannelBridgeMessageAsync(
+        Guid tenantId,
+        DenvChannelBridgeMessageRequest req,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(req.Body))
+            throw new ArgumentException("body is required.", nameof(req));
+
+        var bridge = _store.GetChannelBridgeById(req.BridgeId);
+        if (bridge is null || bridge.TenantId != tenantId)
+            throw new KeyNotFoundException($"Channel bridge '{req.BridgeId}' not found.");
+
+        var clientMsgId = string.IsNullOrWhiteSpace(req.ClientMessageId)
+            ? $"cm-{Guid.NewGuid():N}"
+            : req.ClientMessageId.Trim();
+        var authorName = string.IsNullOrWhiteSpace(req.AuthorName) ? "Office" : req.AuthorName.Trim();
+
+        if (_sessions.TryGetValue(bridge.BindingId, out var session) && session is not null && session.IsConnected)
+        {
+            try
+            {
+                await session.SendFrameAsync(
+                    "channel.bridge.message",
+                    clientMsgId,
+                    new
+                    {
+                        bridge_id = bridge.Id,
+                        space_id = bridge.SpaceId,
+                        denv_channel_id = bridge.DenvChannelId,
+                        local_conversation_id = bridge.LocalConversationId,
+                        topic_id = req.TopicId,
+                        body = req.Body.Trim(),
+                        author_name = authorName,
+                        client_message_id = clientMsgId,
+                    },
+                    ct).ConfigureAwait(false);
+                bridge.SyncStatus = "live";
+                bridge.LastSyncedAt = DateTimeOffset.UtcNow;
+                _store.UpsertChannelBridge(bridge);
+                return new { delivered = true, queued = false, client_message_id = clientMsgId };
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "Falling back to offline outbox for bridged channel {BridgeId}.", bridge.Id);
+            }
+        }
+
+        var queued = _store.EnqueueChannelOutbox(new DenvChannelOutboxMessageRecord
+        {
+            BridgeId = bridge.Id,
+            BindingId = bridge.BindingId,
+            LocalConversationId = bridge.LocalConversationId,
+            DenvChannelId = bridge.DenvChannelId,
+            TopicId = req.TopicId,
+            Body = req.Body.Trim(),
+            AuthorName = authorName,
+            ClientMessageId = clientMsgId,
+            CreatedAt = DateTimeOffset.UtcNow,
+        });
+        bridge.SyncStatus = "offline_queued";
+        _store.UpsertChannelBridge(bridge);
+        return new { delivered = false, queued = true, outbox_id = queued.Id, client_message_id = clientMsgId };
+    }
+
+    public async Task<int> FlushChannelOutboxAsync(string bindingId, CancellationToken ct = default)
+    {
+        if (!_sessions.TryGetValue(bindingId, out var session) || session is null || !session.IsConnected)
+            return 0;
+
+        // Re-announce any bridges that were created while offline.
+        foreach (var bridge in _store.ListChannelBridgesForTenant(session.Binding.TenantId)
+            .Where(b => string.Equals(b.BindingId, bindingId, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(b.SyncStatus, "offline_queued", StringComparison.OrdinalIgnoreCase)))
+        {
+            try
+            {
+                await session.SendFrameAsync(
+                    "channel.bridge.open",
+                    bridge.Id,
+                    new
+                    {
+                        bridge_id = bridge.Id,
+                        local_conversation_id = bridge.LocalConversationId,
+                        space_id = bridge.SpaceId,
+                        denv_channel_id = bridge.DenvChannelId,
+                        denv_channel_name = bridge.DenvChannelName,
+                        history_mode = bridge.HistoryMode,
+                    },
+                    ct).ConfigureAwait(false);
+                bridge.SyncStatus = "live";
+                bridge.LastSyncedAt = DateTimeOffset.UtcNow;
+                _store.UpsertChannelBridge(bridge);
+            }
+            catch
+            {
+                return 0;
+            }
+        }
+
+        var items = _store.ListChannelOutbox(bindingId);
+        var flushed = 0;
+        foreach (var item in items)
+        {
+            if (ct.IsCancellationRequested || !session.IsConnected) break;
+            try
+            {
+                await session.SendFrameAsync(
+                    "channel.bridge.message",
+                    item.ClientMessageId,
+                    new
+                    {
+                        bridge_id = item.BridgeId,
+                        space_id = session.Binding.SpaceId,
+                        denv_channel_id = item.DenvChannelId,
+                        local_conversation_id = item.LocalConversationId,
+                        topic_id = item.TopicId,
+                        body = item.Body,
+                        author_name = item.AuthorName,
+                        client_message_id = item.ClientMessageId,
+                    },
+                    ct).ConfigureAwait(false);
+                _store.RemoveChannelOutbox(item.Id);
+                flushed++;
+            }
+            catch
+            {
+                break;
+            }
+        }
+        return flushed;
+    }
+
+    public async Task<CompanionLive2dSyncResponse> SyncCompanionLive2dBundleAsync(
+        Guid tenantId,
+        Guid companionId,
+        CompanionLive2dSyncRequest req,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(req.BindingId))
+            throw new ArgumentException("binding_id is required.", nameof(req));
+        if (string.IsNullOrWhiteSpace(req.ModelId))
+            throw new ArgumentException("model_id is required.", nameof(req));
+
+        var binding = _store.GetForTenant(tenantId, req.BindingId)
+            ?? throw new KeyNotFoundException($"Denv binding '{req.BindingId}' not found.");
+
+        var bundleUrl = req.SyncModelBundle
+            ? $"{binding.ServerUrl.TrimEnd('/')}/api/v1/office-bridge/companions/{companionId:D}/live2d"
+            : null;
+
+        _store.UpsertCompanionLive2dSync(new CompanionLive2dSyncRecord
+        {
+            BindingId = binding.Id,
+            CompanionId = companionId,
+            ModelId = req.ModelId.Trim(),
+            SyncModelBundle = req.SyncModelBundle,
+            BundleUrl = bundleUrl,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        });
+
+        var synced = false;
+        if (_sessions.TryGetValue(binding.Id, out var session) && session is not null && session.IsConnected)
+        {
+            try
+            {
+                await session.SendFrameAsync(
+                    "companion.live2d_bundle.sync",
+                    Guid.NewGuid().ToString("N"),
+                    new
+                    {
+                        space_id = binding.SpaceId,
+                        companion_id = companionId.ToString("D"),
+                        model_id = req.ModelId.Trim(),
+                        sync_model_bundle = req.SyncModelBundle,
+                        gateway_asset_base = $"{binding.GatewayUrl.TrimEnd('/')}/api/v1/companion-avatars/{Uri.EscapeDataString(req.ModelId.Trim())}/assets",
+                    },
+                    ct).ConfigureAwait(false);
+                synced = req.SyncModelBundle;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "Failed to push companion.live2d_bundle.sync for companion {CompanionId}.", companionId);
+            }
+        }
+
+        return new CompanionLive2dSyncResponse(companionId, binding.Id, req.ModelId.Trim(), synced, bundleUrl);
+    }
+
+    private void HandleChannelBridgeOpened(BindingSession session, DenvWireEnvelope env)
+    {
+        if (env.Payload is not { ValueKind: JsonValueKind.Object } obj) return;
+        var bridgeId = obj.TryGetProperty("bridge_id", out var bEl) && bEl.ValueKind == JsonValueKind.String ? bEl.GetString() : null;
+        if (string.IsNullOrWhiteSpace(bridgeId)) return;
+        var existing = _store.GetChannelBridgeById(bridgeId);
+        if (existing is null) return;
+        if (obj.TryGetProperty("denv_channel_id", out var chEl) && chEl.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(chEl.GetString()))
+        {
+            existing.DenvChannelId = chEl.GetString()!;
+        }
+        existing.SyncStatus = "live";
+        existing.LastSyncedAt = DateTimeOffset.UtcNow;
+        _store.UpsertChannelBridge(existing);
+        _ = Task.Run(() => FlushChannelOutboxAsync(session.Binding.Id, session.Token));
+    }
+
+    private async Task HandleInboundChannelBridgeMessageAsync(BindingSession session, DenvWireEnvelope env, CancellationToken ct)
+    {
+        if (env.Payload is not { ValueKind: JsonValueKind.Object } obj) return;
+        var denvChannelId = obj.TryGetProperty("denv_channel_id", out var chEl) && chEl.ValueKind == JsonValueKind.String ? chEl.GetString() : null;
+        var body = obj.TryGetProperty("body", out var bodyEl) && bodyEl.ValueKind == JsonValueKind.String ? bodyEl.GetString() : null;
+        var authorName = obj.TryGetProperty("author_name", out var authorEl) && authorEl.ValueKind == JsonValueKind.String ? authorEl.GetString() : "Denv";
+        if (string.IsNullOrWhiteSpace(denvChannelId) || string.IsNullOrWhiteSpace(body)) return;
+
+        var bridge = _store.FindChannelBridgeByDenvChannel(session.Binding.Id, denvChannelId);
+        if (bridge is null || !Guid.TryParse(bridge.LocalConversationId, out var localConvGuid)) return;
+
+        try
+        {
+            var prefixed = $"[Denv · {authorName}] {body.Trim()}";
+            await _channel.OnInboundMessageAsync(
+                session.Binding.TenantId,
+                new CompanionEnvelope(
+                    ChannelKind: "external_im",
+                    ThreadKey: $"denv-bridge:{bridge.Id}",
+                    ConversationId: localConvGuid,
+                    AuthorKind: "user",
+                    AuthorCompanionId: null,
+                    Body: prefixed,
+                    AddressedTo: null,
+                    HopDepth: 0,
+                    IdempotencyKey: string.IsNullOrWhiteSpace(env.Id) ? null : $"denv-bridge-msg:{env.Id}"),
+                ct).ConfigureAwait(false);
+            bridge.LastSyncedAt = DateTimeOffset.UtcNow;
+            _store.UpsertChannelBridge(bridge);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogDebug(ex, "Skipping inbound bridged message ingest for local conversation {ConvId}.", localConvGuid);
+        }
+    }
+
+    private void HandleInboundChannelBridgeClose(BindingSession session, DenvWireEnvelope env)
+    {
+        if (env.Payload is not { ValueKind: JsonValueKind.Object } obj) return;
+        var bridgeId = obj.TryGetProperty("bridge_id", out var bEl) && bEl.ValueKind == JsonValueKind.String ? bEl.GetString() : null;
+        if (string.IsNullOrWhiteSpace(bridgeId)) return;
+        _store.RemoveChannelBridge(session.Binding.TenantId, bridgeId);
+    }
+
+    private static DenvChannelBridgeDto ToBridgeDto(DenvChannelBridgeRecord r) => new(
+        r.Id,
+        r.LocalConversationId,
+        r.BindingId,
+        r.SpaceId,
+        r.SpaceName,
+        r.DenvChannelId,
+        r.DenvChannelName,
+        r.HistoryMode,
+        r.SyncStatus,
+        r.LastSyncedAt,
+        r.CreatedAt);
 
     // ── Unified Node Bus Manifest Sync, Session Dispatch, Gates, Remote Tools & P2P Signaling ──
 
@@ -2788,6 +3173,9 @@ public sealed class DenvBridgeConnectionManager : BackgroundService
         public DateTimeOffset? LastHeartbeatAt { get; set; }
         public TimeSpan HeartbeatInterval { get; set; } = TimeSpan.FromSeconds(15);
         public bool Unbound { get; set; }
+        public bool IsConnected =>
+            string.Equals(Status, "connected", StringComparison.OrdinalIgnoreCase)
+            && Volatile.Read(ref _socket)?.State == WebSocketState.Open;
 
         public void AttachSocket(ClientWebSocket ws) => Volatile.Write(ref _socket, ws);
 

@@ -16,9 +16,15 @@ import {
   resolveCompanionAvatar,
 } from './avatarCatalog'
 import { resetAgentAvatars } from '@/composables/useAgentAvatars'
+import {
+  clearLive2dThumbnailConfig,
+  resetLive2dThumbnailStoreForTests,
+  upsertLive2dThumbnailConfig,
+} from '@/composables/useLive2dThumbnailStore'
 
 afterEach(() => {
   resetAgentAvatars()
+  resetLive2dThumbnailStoreForTests()
   delete (window as unknown as { tinadec?: unknown }).tinadec
 })
 
@@ -186,6 +192,36 @@ describe('CompanionAvatar.vue', () => {
     expect(installed.attributes('data-avatar-mode')).toBe('sprite')
     const spriteImg = installed.find('img.companion-avatar-sprite')
     expect(spriteImg.exists()).toBe(true)
+    expect(spriteImg.classes()).toContain('is-animated')
     expect(spriteImg.attributes('src')).toBe('file:///pets/panda.png')
+  })
+
+  it('renders customizable Live2D thumbnail with focal point and zoom when configured', async () => {
+    upsertLive2dThumbnailConfig('model-haru', {
+      imageValue: 'data:image/png;base64,iVBORw0KGgo=',
+      focusX: 42,
+      focusY: 22,
+      zoom: 1.4,
+      subtleMotion: true,
+    })
+
+    const wrapper = mount(CompanionAvatar, {
+      props: {
+        companion: { id: 'bot-haru', name: 'Haru', avatar: 'model-haru' },
+        live2dIds: ['model-haru'],
+        size: 34,
+      },
+    })
+
+    expect(wrapper.attributes('data-avatar-kind')).toBe('live2d')
+    expect(wrapper.attributes('data-avatar-mode')).toBe('live2d-thumb')
+    const img = wrapper.find('img.companion-avatar-live2d-photo')
+    expect(img.exists()).toBe(true)
+    expect(img.attributes('style')).toContain('42% 22%')
+    expect(img.attributes('style')).toContain('scale(1.4)')
+
+    clearLive2dThumbnailConfig('model-haru')
+    await wrapper.vm.$nextTick()
+    expect(wrapper.attributes('data-avatar-mode')).toBe('vector')
   })
 })

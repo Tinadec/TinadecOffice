@@ -55,6 +55,53 @@ public sealed class DenvBridgeStoreDocument
     public Dictionary<string, bool> CompanionSyncOverrides { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>Key = "{bindingId}:{denvConversationId}" -> Office CompanionConversationRecord.Id.</summary>
     public Dictionary<string, Guid> ConversationMappings { get; set; } = new(StringComparer.Ordinal);
+    /// <summary>Bridged local Partner Group <-> Denv Channel mappings.</summary>
+    public List<DenvChannelBridgeRecord> ChannelBridges { get; set; } = [];
+    /// <summary>Durable offline outbox queue flushed automatically when the Office-Denv WS reconnects.</summary>
+    public List<DenvChannelOutboxMessageRecord> ChannelOutbox { get; set; } = [];
+    /// <summary>Key = "{bindingId}:{companionId:D}" -> opt-in Live2D bundle sync metadata.</summary>
+    public Dictionary<string, CompanionLive2dSyncRecord> CompanionLive2dSyncs { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+}
+
+public sealed class DenvChannelBridgeRecord
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public Guid TenantId { get; set; }
+    public string LocalConversationId { get; set; } = string.Empty;
+    public string BindingId { get; set; } = string.Empty;
+    public string SpaceId { get; set; } = string.Empty;
+    public string SpaceName { get; set; } = string.Empty;
+    public string DenvChannelId { get; set; } = string.Empty;
+    public string DenvChannelName { get; set; } = string.Empty;
+    public string HistoryMode { get; set; } = "from_now";
+    public string SyncStatus { get; set; } = "live";
+    public DateTimeOffset? LastSyncedAt { get; set; }
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+}
+
+public sealed class DenvChannelOutboxMessageRecord
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string BridgeId { get; set; } = string.Empty;
+    public string BindingId { get; set; } = string.Empty;
+    public string LocalConversationId { get; set; } = string.Empty;
+    public string DenvChannelId { get; set; } = string.Empty;
+    public string? TopicId { get; set; }
+    public string Body { get; set; } = string.Empty;
+    public string AuthorName { get; set; } = string.Empty;
+    public string ClientMessageId { get; set; } = string.Empty;
+    public int Attempts { get; set; }
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+}
+
+public sealed class CompanionLive2dSyncRecord
+{
+    public string BindingId { get; set; } = string.Empty;
+    public Guid CompanionId { get; set; }
+    public string ModelId { get; set; } = string.Empty;
+    public bool SyncModelBundle { get; set; }
+    public string? BundleUrl { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
 }
 
 public sealed class DenvBridgeCredentialException(string message, Exception? inner = null)
@@ -108,6 +155,48 @@ public sealed record DenvBridgeCompanionSyncItemDto(
     string SpaceName,
     string Status,
     bool SyncEnabled);
+
+public sealed record DenvChannelBridgeCreateRequest(
+    string LocalConversationId,
+    string BindingId,
+    string? SpaceId = null,
+    string? ChannelName = null,
+    string? HistoryMode = null,
+    string? RecentSummaryText = null);
+
+public sealed record DenvChannelBridgeMessageRequest(
+    string BridgeId,
+    string LocalConversationId,
+    string? DenvChannelId = null,
+    string? TopicId = null,
+    string Body = "",
+    string? AuthorName = null,
+    string? ClientMessageId = null);
+
+public sealed record DenvChannelBridgeDto(
+    string Id,
+    string LocalConversationId,
+    string BindingId,
+    string SpaceId,
+    string SpaceName,
+    string DenvChannelId,
+    string DenvChannelName,
+    string HistoryMode,
+    string SyncStatus,
+    DateTimeOffset? LastSyncedAt,
+    DateTimeOffset CreatedAt);
+
+public sealed record CompanionLive2dSyncRequest(
+    string BindingId,
+    string ModelId,
+    bool SyncModelBundle);
+
+public sealed record CompanionLive2dSyncResponse(
+    Guid CompanionId,
+    string BindingId,
+    string ModelId,
+    bool Synced,
+    string? BundleUrl);
 
 // --- Wire Protocol Envelopes & Payloads ---
 

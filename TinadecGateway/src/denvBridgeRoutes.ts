@@ -158,6 +158,37 @@ const denvBridgeRoutes: BridgeRoute[] = [
     corePath: '/api/v1/external-agents/probe',
     summary: 'Trigger on-demand probe for local external agent CLIs',
   },
+  // ---- Bidirectional Local Partner Group <-> Denv Channel Bridge & Live2D Sync ----
+  {
+    method: 'GET',
+    path: '/api/v1/denv-bridge/channel-bridges',
+    corePath: '/api/v1/denv-bridge/channel-bridges',
+    summary: 'List bridged local Partner Group <-> Denv Channel records',
+  },
+  {
+    method: 'POST',
+    path: '/api/v1/denv-bridge/channel-bridges',
+    corePath: '/api/v1/denv-bridge/channel-bridges',
+    summary: 'Bridge a local Partner Group to a paired Denv Space channel',
+  },
+  {
+    method: 'DELETE',
+    path: '/api/v1/denv-bridge/channel-bridges/:bridgeId',
+    corePath: '/api/v1/denv-bridge/channel-bridges/:bridgeId',
+    summary: 'Disconnect a Denv channel bridge while retaining local conversation history',
+  },
+  {
+    method: 'POST',
+    path: '/api/v1/denv-bridge/channel-bridges/messages',
+    corePath: '/api/v1/denv-bridge/channel-bridges/messages',
+    summary: 'Mirror or replay a message across a bridged Denv channel',
+  },
+  {
+    method: 'POST',
+    path: '/api/v1/companions/:companionId/denv-live2d-sync',
+    corePath: '/api/v1/companions/:companionId/denv-live2d-sync',
+    summary: 'Toggle and trigger opt-in Live2D model bundle sync to a paired Denv space',
+  },
   {
     method: 'POST',
     path: '/api/v1/denv-bridge/external-agents/probe',

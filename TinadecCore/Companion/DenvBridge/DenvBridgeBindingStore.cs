@@ -361,6 +361,9 @@ public sealed class DenvBridgeBindingStore
             doc.Bindings ??= [];
             doc.CompanionSyncOverrides ??= new(StringComparer.OrdinalIgnoreCase);
             doc.ConversationMappings ??= new(StringComparer.Ordinal);
+            doc.ChannelBridges ??= [];
+            doc.ChannelOutbox ??= [];
+            doc.CompanionLive2dSyncs ??= new(StringComparer.OrdinalIgnoreCase);
             return doc;
         }
         catch (FileNotFoundException)
@@ -379,6 +382,164 @@ public sealed class DenvBridgeBindingStore
             return new DenvBridgeStoreDocument();
         }
     }
+
+    public IReadOnlyList<DenvChannelBridgeRecord> ListChannelBridgesForTenant(Guid tenantId)
+    {
+        lock (_gate)
+        {
+            return _doc.ChannelBridges
+                .Where(x => x.TenantId == tenantId)
+                .Select(CloneBridge)
+                .ToList();
+        }
+    }
+
+    public DenvChannelBridgeRecord? GetChannelBridgeById(string bridgeId)
+    {
+        lock (_gate)
+        {
+            var found = _doc.ChannelBridges.FirstOrDefault(x => string.Equals(x.Id, bridgeId, StringComparison.OrdinalIgnoreCase));
+            return found is null ? null : CloneBridge(found);
+        }
+    }
+
+    public DenvChannelBridgeRecord? FindChannelBridgeByDenvChannel(string bindingId, string denvChannelId)
+    {
+        lock (_gate)
+        {
+            var found = _doc.ChannelBridges.FirstOrDefault(x =>
+                string.Equals(x.BindingId, bindingId, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(x.DenvChannelId, denvChannelId, StringComparison.Ordinal));
+            return found is null ? null : CloneBridge(found);
+        }
+    }
+
+    public DenvChannelBridgeRecord UpsertChannelBridge(DenvChannelBridgeRecord record)
+    {
+        lock (_gate)
+        {
+            var existingIdx = _doc.ChannelBridges.FindIndex(x =>
+                string.Equals(x.Id, record.Id, StringComparison.OrdinalIgnoreCase)
+                || (x.TenantId == record.TenantId
+                    && string.Equals(x.LocalConversationId, record.LocalConversationId, StringComparison.Ordinal)));
+            var cloned = CloneBridge(record);
+            if (existingIdx >= 0) _doc.ChannelBridges[existingIdx] = cloned;
+            else _doc.ChannelBridges.Add(cloned);
+            PersistLocked();
+            return CloneBridge(cloned);
+        }
+    }
+
+    public bool RemoveChannelBridge(Guid tenantId, string bridgeId)
+    {
+        lock (_gate)
+        {
+            var removed = _doc.ChannelBridges.RemoveAll(x =>
+                x.TenantId == tenantId && string.Equals(x.Id, bridgeId, StringComparison.OrdinalIgnoreCase)) > 0;
+            if (removed)
+            {
+                _doc.ChannelOutbox.RemoveAll(m => string.Equals(m.BridgeId, bridgeId, StringComparison.OrdinalIgnoreCase));
+                PersistLocked();
+            }
+            return removed;
+        }
+    }
+
+    public IReadOnlyList<DenvChannelOutboxMessageRecord> ListChannelOutbox(string? bindingId = null)
+    {
+        lock (_gate)
+        {
+            var query = string.IsNullOrWhiteSpace(bindingId)
+                ? _doc.ChannelOutbox
+                : _doc.ChannelOutbox.Where(m => string.Equals(m.BindingId, bindingId, StringComparison.OrdinalIgnoreCase));
+            return query.Select(CloneOutbox).ToList();
+        }
+    }
+
+    public DenvChannelOutboxMessageRecord EnqueueChannelOutbox(DenvChannelOutboxMessageRecord item)
+    {
+        lock (_gate)
+        {
+            var cloned = CloneOutbox(item);
+            if (!string.IsNullOrWhiteSpace(cloned.ClientMessageId)
+                && _doc.ChannelOutbox.Any(x => string.Equals(x.ClientMessageId, cloned.ClientMessageId, StringComparison.Ordinal)))
+            {
+                return cloned;
+            }
+            _doc.ChannelOutbox.Add(cloned);
+            PersistLocked();
+            return CloneOutbox(cloned);
+        }
+    }
+
+    public void RemoveChannelOutbox(string outboxId)
+    {
+        lock (_gate)
+        {
+            if (_doc.ChannelOutbox.RemoveAll(m => string.Equals(m.Id, outboxId, StringComparison.OrdinalIgnoreCase)) > 0)
+            {
+                PersistLocked();
+            }
+        }
+    }
+
+    public CompanionLive2dSyncRecord UpsertCompanionLive2dSync(CompanionLive2dSyncRecord record)
+    {
+        lock (_gate)
+        {
+            var key = $"{record.BindingId}:{record.CompanionId:D}";
+            _doc.CompanionLive2dSyncs[key] = new CompanionLive2dSyncRecord
+            {
+                BindingId = record.BindingId,
+                CompanionId = record.CompanionId,
+                ModelId = record.ModelId,
+                SyncModelBundle = record.SyncModelBundle,
+                BundleUrl = record.BundleUrl,
+                UpdatedAt = record.UpdatedAt,
+            };
+            PersistLocked();
+            return _doc.CompanionLive2dSyncs[key];
+        }
+    }
+
+    public CompanionLive2dSyncRecord? GetCompanionLive2dSync(string bindingId, Guid companionId)
+    {
+        lock (_gate)
+        {
+            return _doc.CompanionLive2dSyncs.TryGetValue($"{bindingId}:{companionId:D}", out var item) ? item : null;
+        }
+    }
+
+    private static DenvChannelBridgeRecord CloneBridge(DenvChannelBridgeRecord src) => new()
+    {
+        Id = src.Id,
+        TenantId = src.TenantId,
+        LocalConversationId = src.LocalConversationId,
+        BindingId = src.BindingId,
+        SpaceId = src.SpaceId,
+        SpaceName = src.SpaceName,
+        DenvChannelId = src.DenvChannelId,
+        DenvChannelName = src.DenvChannelName,
+        HistoryMode = src.HistoryMode,
+        SyncStatus = src.SyncStatus,
+        LastSyncedAt = src.LastSyncedAt,
+        CreatedAt = src.CreatedAt,
+    };
+
+    private static DenvChannelOutboxMessageRecord CloneOutbox(DenvChannelOutboxMessageRecord src) => new()
+    {
+        Id = src.Id,
+        BridgeId = src.BridgeId,
+        BindingId = src.BindingId,
+        LocalConversationId = src.LocalConversationId,
+        DenvChannelId = src.DenvChannelId,
+        TopicId = src.TopicId,
+        Body = src.Body,
+        AuthorName = src.AuthorName,
+        ClientMessageId = src.ClientMessageId,
+        Attempts = src.Attempts,
+        CreatedAt = src.CreatedAt,
+    };
 
     private void PersistLocked()
     {

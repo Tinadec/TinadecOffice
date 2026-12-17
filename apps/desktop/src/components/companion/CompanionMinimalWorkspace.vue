@@ -2,6 +2,9 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
+  Archive,
+  ArchiveRestore,
+  ArrowLeft,
   ArrowUp,
   ArrowUpRight,
   Briefcase,
@@ -10,12 +13,16 @@ import {
   ChevronDown,
   ChevronRight,
   FolderOpen,
+  Globe,
   Hash,
   Home,
   Inbox,
+  Link2,
   Loader2,
+  MessageSquare,
   Minimize2,
   MoreHorizontal,
+  Palette,
   PanelLeftClose,
   PanelLeftOpen,
   PanelRight,
@@ -24,7 +31,11 @@ import {
   Plus,
   Radio,
   Search,
+  SlidersHorizontal,
   Sparkles,
+  Unlink,
+  UserMinus,
+  UserPlus,
   Users,
   X,
 } from '@lucide/vue'
@@ -33,10 +44,19 @@ import AppHeader from '@/components/AppHeader.vue'
 import BrandLogo from '@/components/BrandLogo.vue'
 import TinadecCalligraphy from '@/components/TinadecCalligraphy.vue'
 import CompanionAvatar from '@/components/companion/CompanionAvatar.vue'
+import CompanionDenvBridgePanel from '@/components/companion/CompanionDenvBridgePanel.vue'
+import CompanionProfileStudio from '@/components/companion/CompanionProfileStudio.vue'
+import CompanionRecruitmentCard from '@/components/companion/CompanionRecruitmentCard.vue'
 import CompanionSchedulePlanTodoPanel from '@/components/companion/CompanionSchedulePlanTodoPanel.vue'
+import Live2dThumbnailControls from '@/components/companion/Live2dThumbnailControls.vue'
+import CompanionAvatarPicker from '@/settings/sections/companion/CompanionAvatarPicker.vue'
+import CompanionConnectionPanel from '@/settings/sections/companion/CompanionConnectionPanel.vue'
 import CompanionStage from '@/components/pets/CompanionStage.vue'
 import PixelPetSprite from '@/components/composerPet/PixelPetSprite.vue'
 import { IntelligentUiStream } from '@/components/intelligentUi'
+import { useAgentAvatars } from '@/composables/useAgentAvatars'
+import { useDenvBindings } from '@/composables/useDenvBindings'
+import { useDenvChannelBridge, type DenvBridgeHistoryMode } from '@/composables/useDenvChannelBridge'
 import { usePanelStyles } from '@/composables/usePanelStyles'
 import { usePlatform } from '@/composables/usePlatform'
 import {
@@ -53,11 +73,14 @@ import {
   type CompanionConnectionOverview,
   type CompanionConversation,
   type CompanionMessage,
+  type CompanionRecruitmentEvent,
   type CompanionSummary,
 } from '@/lib/companionApi'
+import { companionTopicApi, type CompanionTopicConversation } from '@/lib/companionTopicApi'
 import {
   activeCompanions,
   companions as companionStoreList,
+  conversations as companionConversationsList,
   dismissProposalNotice,
   groupConversations,
   liveProposals,
@@ -97,6 +120,9 @@ const { t, locale } = useI18n()
 const { canAccessBackend } = useHostAccess()
 const { isElectronMac } = usePlatform()
 const { getPanelStyle, getPanelDataAttributes } = usePanelStyles()
+const { pool: agentPetPool } = useAgentAvatars()
+const denvBindings = useDenvBindings()
+const channelBridge = useDenvChannelBridge()
 const sessionPartner = useSessionPartnerBinding()
 useCompanionCenter()
 
@@ -104,10 +130,19 @@ const panelStyle = computed(() => getPanelStyle())
 const panelDataAttrs = computed(() => getPanelDataAttributes())
 
 type RightToolTab = 'stage' | 'schedules' | 'channels'
+type ChannelSubTab = 'denv' | 'connectors'
 
 const infoDrawerOpen = ref(false)
 const rightTab = ref<RightToolTab>('stage')
+const channelSubTab = ref<ChannelSubTab>('denv')
 const inboxExpanded = ref(true)
+const stageShowcaseRef = ref<HTMLElement | null>(null)
+
+// Inline Avatar Editor & Full Profile Studio modal
+const avatarEditorOpen = ref(false)
+const avatarDraft = ref('')
+const savingAvatar = ref(false)
+const profileStudioOpen = ref(false)
 
 // DS Bot-inspired Left Sidebar state (collapsible to 58px avatar rail, searchable, display options)
 const NAV_WIDTH_KEY = 'tinadec.companionDesk.navWidth.v1'
@@ -158,7 +193,9 @@ function toggleNavCollapsed(): void {
   if (navCollapsed.value) {
     searchOpen.value = false
     displayMenuOpen.value = false
+    createMenuOpen.value = false
     createOpen.value = false
+    createGroupOpen.value = false
   }
 }
 
@@ -212,16 +249,27 @@ function resetCardWidth(pane: 'nav' | 'right'): void {
 }
 
 function onDocumentPointerDown(event: PointerEvent): void {
-  if (!displayMenuOpen.value) return
   const target = event.target as Node | null
-  if (target && displayMenuWrapRef.value?.contains(target)) return
-  displayMenuOpen.value = false
+  if (displayMenuOpen.value && !(target && displayMenuWrapRef.value?.contains(target))) {
+    displayMenuOpen.value = false
+  }
+  if (createMenuOpen.value && !(target && createMenuWrapRef.value?.contains(target))) {
+    createMenuOpen.value = false
+  }
+  if (membersPopoverOpen.value && !(target && membersPopoverWrapRef.value?.contains(target))) {
+    membersPopoverOpen.value = false
+  }
+  if (bridgePopoverOpen.value && !(target && bridgePopoverWrapRef.value?.contains(target))) {
+    bridgePopoverOpen.value = false
+  }
 }
 
 const live2dAvatars = ref<CompanionAvatarAsset[]>([])
 const connections = ref<CompanionConnectionOverview[]>([])
 const projects = ref<ProjectDto[]>([])
 const messages = ref<CompanionMessage[]>([])
+const recruitmentEvents = ref<CompanionRecruitmentEvent[]>([])
+const recruitmentBusyId = ref<string | null>(null)
 const activeConversationId = ref<string | null>(null)
 const loadingMessages = ref(false)
 const sending = ref(false)
@@ -238,11 +286,38 @@ const dispatchProjectId = ref<string>('')
 const dispatchPartner = ref<SessionPartnerBinding>({ ...sessionPartner.draftBinding.value })
 const dispatching = ref(false)
 
-// Lightweight inline "New Autonomous Companion" creator
+// Unified "+" Menu: Create Autonomous Companion OR Create Partner Group
+const createMenuOpen = ref(false)
+const createMenuWrapRef = ref<HTMLElement | null>(null)
 const createOpen = ref(false)
 const createName = ref('')
 const createTagline = ref('')
 const creatingCompanion = ref(false)
+
+const createGroupOpen = ref(false)
+const createGroupTitle = ref('')
+const createGroupMemberIds = ref<string[]>([])
+const creatingGroup = ref(false)
+
+// Group Sub-Topics (Tree nested beneath each group row in left sidebar)
+const expandedGroupIds = ref<Record<string, boolean>>({})
+const topicsByGroupId = ref<Record<string, CompanionTopicConversation[]>>({})
+const showArchivedTopicsByGroup = ref<Record<string, boolean>>({})
+const activeTopicId = ref<string | null>(null)
+const activeTopicParentGroupId = ref<string | null>(null)
+const newTopicGroupId = ref<string | null>(null)
+const newTopicDraft = ref('')
+const creatingTopic = ref(false)
+
+// Group Member Management & Denv Channel Bridge Popovers
+const membersPopoverOpen = ref(false)
+const membersPopoverWrapRef = ref<HTMLElement | null>(null)
+const memberBusyId = ref<string | null>(null)
+const bridgePopoverOpen = ref(false)
+const bridgePopoverWrapRef = ref<HTMLElement | null>(null)
+const bridgeSelectedBindingId = ref<string>('')
+const bridgeHistoryMode = ref<DenvBridgeHistoryMode>('from_now')
+const bridgingGroup = ref(false)
 
 const live2dSlugs = computed(() => live2dAvatars.value.map((item) => item.id))
 
@@ -317,21 +392,34 @@ const listEntries = computed<MinimalListEntry[]>(() => {
   )
 })
 
-const activeGroup = computed<CompanionConversation | null>(() =>
-  selectedConversationId.value
-    ? groupConversations.value.find((g) => g.id === selectedConversationId.value) ?? null
-    : null,
+const activeGroup = computed<CompanionConversation | null>(() => {
+  const gid = activeTopicParentGroupId.value ?? selectedConversationId.value
+  return gid ? groupConversations.value.find((g) => g.id === gid) ?? null : null
+})
+
+const activeTopic = computed<CompanionTopicConversation | null>(() => {
+  if (!activeTopicId.value || !activeTopicParentGroupId.value) return null
+  const list = topicsByGroupId.value[activeTopicParentGroupId.value] ?? []
+  return list.find((item) => item.id === activeTopicId.value) ?? null
+})
+
+const activeGroupBridge = computed(() =>
+  activeGroup.value ? channelBridge.getBridgeForConversation(activeGroup.value.id) : null,
 )
 
 const currentCompanion = computed(() =>
   selectedCompanion.value ?? mainCompanion.value ?? activeCompanions.value[0] ?? null,
 )
 
-const headerName = computed(() =>
-  activeGroup.value?.title?.trim()
+const headerName = computed(() => {
+  if (activeTopic.value) {
+    const title = typeof activeTopic.value.title === 'string' ? activeTopic.value.title.trim() : ''
+    return title || t('companionDesk.subTopics')
+  }
+  return activeGroup.value?.title?.trim()
     || currentCompanion.value?.name
-    || t('workspaceAxis.companionMinimalTitle'),
-)
+    || t('workspaceAxis.companionMinimalTitle')
+})
 
 const headerStatus = computed<'idle' | 'running' | 'pending'>(() => {
   if (activeGroup.value) return 'idle'
@@ -364,14 +452,45 @@ const inboxTotalCount = computed(() =>
 )
 
 const connectedChannelsCount = computed(() =>
-  connections.value.filter((item) => item.runtime_status === 'connected').length,
+  connections.value.filter((item) => item.runtime_status === 'connected').length
+  + denvBindings.bindings.value.filter((b) => b.status === 'connected' && !b.paused).length,
 )
 
-const stagePetSlug = computed<string | null>(() => {
+const activeLive2dAvatar = computed<CompanionAvatarAsset | null>(() => {
   const avatar = currentCompanion.value?.avatar?.trim() ?? ''
-  if (avatar && live2dSlugs.value.includes(avatar)) return avatar
-  return live2dSlugs.value[0] ?? null
+  if (!avatar) return null
+  return live2dAvatars.value.find((item) => item.id === avatar) ?? null
 })
+
+const stageSpritePetSlug = computed<string | null>(() => {
+  const avatar = currentCompanion.value?.avatar?.trim() ?? ''
+  if (!avatar) return null
+  if (agentPetPool.value.some((pet) => pet.slug === avatar)) return avatar
+  return null
+})
+
+const inlineRecruitmentEvents = computed<CompanionRecruitmentEvent[]>(() => {
+  const map = new Map<string, CompanionRecruitmentEvent>()
+  for (const ev of recruitmentEvents.value) map.set(ev.id, ev)
+  for (const msg of messages.value) {
+    for (const ev of msg.recruitment_events ?? []) {
+      map.set(ev.id, ev)
+    }
+  }
+  return Array.from(map.values())
+})
+
+const activeGroupCompanionIds = computed<Set<string>>(() => {
+  const set = new Set<string>()
+  for (const m of activeGroup.value?.members ?? []) {
+    if (m.member_kind === 'companion' && m.companion_id) set.add(m.companion_id)
+  }
+  return set
+})
+
+const availableCompanionsToAdd = computed(() =>
+  activeCompanions.value.filter((bot) => !activeGroupCompanionIds.value.has(bot.id)),
+)
 
 const dispatchPartnerChoices = computed<SessionPartnerOption[]>(() => [
   ...sessionPartner.petOptions.value.slice(0, 3),
@@ -407,16 +526,343 @@ function toggleRightCard(): void {
 }
 
 function isEntryActive(entry: MinimalListEntry): boolean {
-  if (entry.kind === 'group') return selectedConversationId.value === entry.id
-  return !selectedConversationId.value && currentCompanion.value?.id === entry.id
+  if (entry.kind === 'group') {
+    return !activeTopicId.value && selectedConversationId.value === entry.id
+  }
+  return !activeTopicId.value && !selectedConversationId.value && currentCompanion.value?.id === entry.id
 }
 
 function handleSelectEntry(entry: MinimalListEntry): void {
+  activeTopicId.value = null
+  activeTopicParentGroupId.value = null
+  membersPopoverOpen.value = false
+  bridgePopoverOpen.value = false
   if (entry.kind === 'group') {
     selectConversation(entry.id)
   } else {
     selectConversation(null)
     selectCompanion(entry.id)
+  }
+}
+
+async function toggleGroupTopics(groupId: string): Promise<void> {
+  const next = !expandedGroupIds.value[groupId]
+  expandedGroupIds.value = { ...expandedGroupIds.value, [groupId]: next }
+  if (next && !topicsByGroupId.value[groupId]) {
+    await loadTopicsForGroup(groupId)
+  }
+}
+
+async function loadTopicsForGroup(groupId: string): Promise<void> {
+  if (!canAccessBackend.value) return
+  try {
+    const list = await companionTopicApi.listTopics(groupId, 40)
+    topicsByGroupId.value = {
+      ...topicsByGroupId.value,
+      [groupId]: Array.isArray(list) ? list : [],
+    }
+  } catch {
+    if (!topicsByGroupId.value[groupId]) {
+      topicsByGroupId.value = { ...topicsByGroupId.value, [groupId]: [] }
+    }
+  }
+}
+
+function topicIdOf(item: CompanionTopicConversation): string {
+  return String(item.id ?? '')
+}
+
+function topicTitleOf(item: CompanionTopicConversation): string {
+  return typeof item.title === 'string' && item.title.trim()
+    ? item.title.trim()
+    : t('companionDesk.subTopics')
+}
+
+function activeTopicsForGroup(groupId: string): CompanionTopicConversation[] {
+  return (topicsByGroupId.value[groupId] ?? []).filter((item) => !channelBridge.isTopicArchived(topicIdOf(item)))
+}
+
+function archivedTopicsForGroup(groupId: string): CompanionTopicConversation[] {
+  return (topicsByGroupId.value[groupId] ?? []).filter((item) => channelBridge.isTopicArchived(topicIdOf(item)))
+}
+
+function selectSubTopic(groupId: string, topicId: string): void {
+  activeTopicParentGroupId.value = groupId
+  activeTopicId.value = topicId
+  selectConversation(groupId)
+}
+
+function backToParentGroup(): void {
+  const parentId = activeTopicParentGroupId.value
+  activeTopicId.value = null
+  activeTopicParentGroupId.value = null
+  if (parentId) selectConversation(parentId)
+}
+
+async function handleCreateSubTopic(groupId: string): Promise<void> {
+  const text = newTopicDraft.value.trim()
+  if (!text || creatingTopic.value) return
+  creatingTopic.value = true
+  try {
+    let createdTopic: CompanionTopicConversation | null = null
+    if (canAccessBackend.value) {
+      try {
+        const res = await companionTopicApi.startTopic(groupId, {
+          title: text.slice(0, 64),
+          body: text,
+        })
+        createdTopic = res.topic
+      } catch {
+        createdTopic = null
+      }
+    }
+    if (!createdTopic) {
+      createdTopic = {
+        id: `topic-${Date.now()}`,
+        kind: 'topic',
+        title: text.slice(0, 64),
+        parent_conversation_id: groupId,
+        root_message_id: null,
+        reply_count: 1,
+        participant_companions: [],
+        last_reply_preview: text,
+        last_reply_at: new Date().toISOString(),
+        members: [],
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      } as unknown as CompanionTopicConversation
+    }
+    const createdId = topicIdOf(createdTopic)
+    const existing = topicsByGroupId.value[groupId] ?? []
+    topicsByGroupId.value = {
+      ...topicsByGroupId.value,
+      [groupId]: [createdTopic, ...existing.filter((tItem) => topicIdOf(tItem) !== createdId)],
+    }
+    expandedGroupIds.value = { ...expandedGroupIds.value, [groupId]: true }
+    newTopicDraft.value = ''
+    newTopicGroupId.value = null
+    selectSubTopic(groupId, createdId)
+  } finally {
+    creatingTopic.value = false
+  }
+}
+
+function toggleCreateGroupMember(companionId: string): void {
+  if (createGroupMemberIds.value.includes(companionId)) {
+    createGroupMemberIds.value = createGroupMemberIds.value.filter((id) => id !== companionId)
+  } else {
+    createGroupMemberIds.value = [...createGroupMemberIds.value, companionId]
+  }
+}
+
+function openCreateCompanionForm(): void {
+  createMenuOpen.value = false
+  createGroupOpen.value = false
+  createOpen.value = true
+}
+
+function openCreateGroupForm(): void {
+  createMenuOpen.value = false
+  createOpen.value = false
+  if (createGroupMemberIds.value.length === 0) {
+    createGroupMemberIds.value = activeCompanions.value.slice(0, 2).map((b) => b.id)
+  }
+  createGroupOpen.value = true
+}
+
+async function handleCreateGroup(): Promise<void> {
+  const title = createGroupTitle.value.trim()
+  if (!title || creatingGroup.value) return
+  creatingGroup.value = true
+  try {
+    const memberIds = createGroupMemberIds.value.length > 0
+      ? createGroupMemberIds.value
+      : activeCompanions.value.slice(0, 1).map((b) => b.id)
+    const ownerId = memberIds[0] ?? currentCompanion.value?.id
+    let createdConv: CompanionConversation | null = null
+    if (canAccessBackend.value && ownerId) {
+      try {
+        createdConv = await companionApi.createGroupConversation(ownerId, {
+          title,
+          member_companion_ids: memberIds,
+        } as never)
+        await refreshCompanionCenter().catch(() => {})
+      } catch {
+        createdConv = null
+      }
+    }
+    if (!createdConv) {
+      createdConv = {
+        id: `grp-${Date.now()}`,
+        kind: 'group',
+        title,
+        members: memberIds.map((cid) => ({
+          member_kind: 'companion',
+          companion_id: cid,
+          display_name: activeCompanions.value.find((b) => b.id === cid)?.name ?? cid,
+        })),
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      } as unknown as CompanionConversation
+      companionConversationsList.value = [createdConv, ...companionConversationsList.value]
+    }
+    createGroupTitle.value = ''
+    createGroupOpen.value = false
+    activeTopicId.value = null
+    activeTopicParentGroupId.value = null
+    selectConversation(createdConv.id)
+  } finally {
+    creatingGroup.value = false
+  }
+}
+
+async function handleAddGroupMember(companionId: string): Promise<void> {
+  if (!activeGroup.value || memberBusyId.value) return
+  memberBusyId.value = companionId
+  try {
+    if (canAccessBackend.value) {
+      await companionApi.inviteMember(activeGroup.value.id, { companion_id: companionId } as never)
+      await refreshCompanionCenter().catch(() => {})
+    }
+  } catch {
+    // ignore transient offline failure
+  } finally {
+    memberBusyId.value = null
+  }
+}
+
+async function handleRemoveGroupMember(companionId: string): Promise<void> {
+  if (!activeGroup.value || memberBusyId.value) return
+  memberBusyId.value = companionId
+  try {
+    if (canAccessBackend.value) {
+      await companionApi.leaveMember(activeGroup.value.id, companionId)
+      await refreshCompanionCenter().catch(() => {})
+    }
+  } catch {
+    // ignore transient offline failure
+  } finally {
+    memberBusyId.value = null
+  }
+}
+
+async function handleBridgeActiveGroup(): Promise<void> {
+  if (!activeGroup.value || bridgingGroup.value) return
+  const binding = denvBindings.bindings.value.find((b) => b.id === bridgeSelectedBindingId.value)
+    ?? denvBindings.bindings.value[0]
+  if (!binding) return
+  bridgingGroup.value = true
+  try {
+    const recentSummary = bridgeHistoryMode.value === 'recent_summary'
+      ? messages.value.slice(-6).map((m) => m.body).join('\n').slice(0, 600)
+      : null
+    await channelBridge.bridgeLocalGroupToDenv({
+      localConversationId: activeGroup.value.id,
+      bindingId: binding.id,
+      spaceId: binding.space_id,
+      spaceName: binding.space_name,
+      channelName: activeGroup.value.title?.trim() || t('workspaceAxis.companionMinimalGroupDefault'),
+      historyMode: bridgeHistoryMode.value,
+      recentSummaryText: recentSummary,
+    })
+    bridgePopoverOpen.value = false
+  } finally {
+    bridgingGroup.value = false
+  }
+}
+
+async function handleUnbridgeActiveGroup(): Promise<void> {
+  if (!activeGroup.value) return
+  await channelBridge.unbridgeLocalGroupFromDenv(activeGroup.value.id)
+  bridgePopoverOpen.value = false
+}
+
+async function handleRecruitmentDecision(
+  event: CompanionRecruitmentEvent,
+  decision: 'approve' | 'reject' | 'undo',
+): Promise<void> {
+  if (recruitmentBusyId.value) return
+  recruitmentBusyId.value = event.id
+  try {
+    let updated: CompanionRecruitmentEvent | null = null
+    if (canAccessBackend.value) {
+      if (decision === 'approve') {
+        updated = await companionApi.approveRecruitmentEvent(event.id, event.revision)
+      } else if (decision === 'reject') {
+        updated = await companionApi.rejectRecruitmentEvent(event.id, event.revision)
+      } else {
+        updated = await companionApi.undoRecruitmentEvent(event.id, { expected_revision: event.revision })
+      }
+      await refreshCompanionCenter().catch(() => {})
+    }
+    if (updated) {
+      recruitmentEvents.value = recruitmentEvents.value.map((item) => (item.id === updated!.id ? updated! : item))
+    } else {
+      const nextStatus = decision === 'approve' ? 'approved' : decision === 'reject' ? 'rejected' : 'undone'
+      recruitmentEvents.value = recruitmentEvents.value.map((item) =>
+        item.id === event.id ? { ...item, status: nextStatus } : item,
+      )
+    }
+  } finally {
+    recruitmentBusyId.value = null
+  }
+}
+
+function toggleInlineAvatarEditor(): void {
+  if (!avatarEditorOpen.value && currentCompanion.value) {
+    avatarDraft.value = currentCompanion.value.avatar ?? ''
+  }
+  avatarEditorOpen.value = !avatarEditorOpen.value
+}
+
+async function saveInlineAvatar(): Promise<void> {
+  const bot = currentCompanion.value
+  if (!bot || savingAvatar.value) return
+  savingAvatar.value = true
+  try {
+    if (canAccessBackend.value) {
+      try {
+        const detail = await companionApi.getCompanion(bot.id)
+        await companionApi.patchCompanion(bot.id, detail.revision, { avatar: avatarDraft.value || null })
+        await refreshCompanionCenter().catch(() => {})
+      } catch {
+        companionStoreList.value = companionStoreList.value.map((item) =>
+          item.id === bot.id ? { ...item, avatar: avatarDraft.value || null } : item,
+        )
+      }
+    } else {
+      companionStoreList.value = companionStoreList.value.map((item) =>
+        item.id === bot.id ? { ...item, avatar: avatarDraft.value || null } : item,
+      )
+    }
+    avatarEditorOpen.value = false
+  } finally {
+    savingAvatar.value = false
+  }
+}
+
+async function handleLive2dSyncBundleToggle(enabled: boolean): Promise<void> {
+  const bot = currentCompanion.value
+  const modelId = activeLive2dAvatar.value?.id
+  const binding = denvBindings.bindings.value[0]
+  if (!bot || !modelId || !binding) return
+  await channelBridge.syncLive2dModelBundleToDenv({
+    bindingId: binding.id,
+    companionId: bot.id,
+    modelId,
+    enabled,
+  })
+}
+
+function handleProfileStudioSaved(): void {
+  profileStudioOpen.value = false
+  void refreshCompanionCenter()
+}
+
+function handleCapsuleClick(): void {
+  if (!activeGroup.value && currentCompanion.value) {
+    rightTab.value = 'stage'
+    infoDrawerOpen.value = true
   }
 }
 
@@ -432,9 +878,25 @@ async function loadConversationMessages(): Promise<void> {
   loadingMessages.value = true
   loadError.value = ''
   try {
+    if (activeTopicId.value) {
+      activeConversationId.value = activeTopicId.value
+      const [msgs, recs] = await Promise.allSettled([
+        companionTopicApi.listTopicMessages(activeTopicId.value, undefined, 80),
+        companionApi.listConversationRecruitmentEvents(activeTopicId.value),
+      ])
+      messages.value = msgs.status === 'fulfilled' ? msgs.value : []
+      recruitmentEvents.value = recs.status === 'fulfilled' ? recs.value : []
+      await scrollStreamToBottom()
+      return
+    }
     if (activeGroup.value) {
       activeConversationId.value = activeGroup.value.id
-      messages.value = await companionApi.listMessages(activeGroup.value.id, undefined, 80)
+      const [msgs, recs] = await Promise.allSettled([
+        companionApi.listMessages(activeGroup.value.id, undefined, 80),
+        companionApi.listConversationRecruitmentEvents(activeGroup.value.id),
+      ])
+      messages.value = msgs.status === 'fulfilled' ? msgs.value : []
+      recruitmentEvents.value = recs.status === 'fulfilled' ? recs.value : []
       await scrollStreamToBottom()
       return
     }
@@ -442,11 +904,17 @@ async function loadConversationMessages(): Promise<void> {
     if (!bot) {
       activeConversationId.value = null
       messages.value = []
+      recruitmentEvents.value = []
       return
     }
     const dm = await companionApi.ensurePrivateConversation(bot.id)
     activeConversationId.value = dm.id
-    messages.value = await companionApi.listMessages(dm.id, undefined, 80)
+    const [msgs, recs] = await Promise.allSettled([
+      companionApi.listMessages(dm.id, undefined, 80),
+      companionApi.listConversationRecruitmentEvents(dm.id),
+    ])
+    messages.value = msgs.status === 'fulfilled' ? msgs.value : []
+    recruitmentEvents.value = recs.status === 'fulfilled' ? recs.value : []
     await scrollStreamToBottom()
   } catch (error) {
     loadError.value = error instanceof Error ? error.message : String(error)
@@ -481,11 +949,36 @@ async function sendText(body: string): Promise<void> {
       await scrollStreamToBottom()
       return
     }
-    await companionApi.sendMessage(convId, { body: trimmed })
-    messages.value = await companionApi.listMessages(convId, undefined, 80)
+    if (activeTopicId.value) {
+      await companionTopicApi.sendTopicMessage(activeTopicId.value, { body: trimmed })
+      messages.value = await companionTopicApi.listTopicMessages(activeTopicId.value, undefined, 80)
+    } else {
+      await companionApi.sendMessage(convId, { body: trimmed })
+      messages.value = await companionApi.listMessages(convId, undefined, 80)
+    }
     await scrollStreamToBottom()
   } catch (error) {
-    loadError.value = error instanceof Error ? error.message : String(error)
+    if (activeGroup.value && activeGroupBridge.value) {
+      channelBridge.enqueueOfflineBridgeMessage({
+        localConversationId: activeGroup.value.id,
+        topicId: activeTopicId.value,
+        body: trimmed,
+        authorName: t('companion.chat.you'),
+      })
+      messages.value = [
+        ...messages.value,
+        {
+          id: `queued-${Date.now()}`,
+          conversation_id: activeGroup.value.id,
+          author_kind: 'user',
+          body: trimmed,
+          created_at: new Date().toISOString(),
+        } as CompanionMessage,
+      ]
+      await scrollStreamToBottom()
+    } else {
+      loadError.value = error instanceof Error ? error.message : String(error)
+    }
   } finally {
     sending.value = false
   }
@@ -668,6 +1161,8 @@ async function loadWorkspaceMeta(): Promise<void> {
     companionApi.listCompanionAvatars(),
     companionApi.listConnectionsOverview(),
     api.listProjects({ lifecycleStatus: 'active' }),
+    denvBindings.refreshBindings().catch(() => []),
+    channelBridge.refreshChannelBridges().catch(() => []),
   ])
   if (avatarsRes.status === 'fulfilled') live2dAvatars.value = avatarsRes.value
   if (connRes.status === 'fulfilled') connections.value = connRes.value
@@ -677,12 +1172,18 @@ async function loadWorkspaceMeta(): Promise<void> {
       dispatchProjectId.value = projects.value[0].id
     }
   }
+  if (!bridgeSelectedBindingId.value && denvBindings.bindings.value[0]) {
+    bridgeSelectedBindingId.value = denvBindings.bindings.value[0].id
+  }
+  void channelBridge.flushBridgeOutbox().catch(() => 0)
 }
 
 watch(
   () => props.initialCompanionId,
   (id) => {
     if (id) {
+      activeTopicId.value = null
+      activeTopicParentGroupId.value = null
       selectConversation(null)
       selectCompanion(id)
     }
@@ -691,8 +1192,9 @@ watch(
 )
 
 watch(
-  [() => currentCompanion.value?.id, () => activeGroup.value?.id],
+  [() => currentCompanion.value?.id, () => activeGroup.value?.id, () => activeTopicId.value],
   () => {
+    avatarEditorOpen.value = false
     void loadConversationMessages()
   },
   { immediate: true },
@@ -788,8 +1290,11 @@ onBeforeUnmount(() => {
             <CompanionAvatar
               v-if="entry.kind === 'bot'"
               :companion="entry.bot"
+              :live2d-ids="live2dSlugs"
               :size="32"
               rounded="rounded"
+              :animated="true"
+              :activity="entry.status"
             />
             <span v-else class="desk-group-square desk-group-square--sm">
               <Hash :size="14" aria-hidden="true" />
@@ -917,17 +1422,51 @@ onBeforeUnmount(() => {
               </div>
             </div>
 
-            <button
-              type="button"
-              class="desk-tool-btn"
-              :class="{ 'is-active': createOpen }"
-              :title="t('companionDesk.newCompanion')"
-              :aria-label="t('companionDesk.newCompanion')"
-              data-testid="companion-create-toggle"
-              @click="createOpen = !createOpen"
-            >
-              <Plus :size="14" />
-            </button>
+            <div ref="createMenuWrapRef" class="desk-display-wrap">
+              <button
+                type="button"
+                class="desk-tool-btn"
+                :class="{ 'is-active': createMenuOpen || createOpen || createGroupOpen }"
+                :title="t('companionDesk.newCompanion')"
+                :aria-label="t('companionDesk.newCompanion')"
+                data-testid="companion-create-toggle"
+                @click="createMenuOpen = !createMenuOpen"
+              >
+                <Plus :size="14" />
+              </button>
+
+              <div
+                v-if="createMenuOpen"
+                class="desk-display-popover"
+                role="menu"
+                data-testid="companion-create-menu"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  class="desk-display-option"
+                  data-testid="companion-create-bot-option"
+                  @click="openCreateCompanionForm"
+                >
+                  <span class="desk-create-menu-item">
+                    <Sparkles :size="13" />
+                    <span>{{ t('companionDesk.newCompanion') }}</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  class="desk-display-option"
+                  data-testid="companion-create-group-option"
+                  @click="openCreateGroupForm"
+                >
+                  <span class="desk-create-menu-item">
+                    <Users :size="13" />
+                    <span>{{ t('companionDesk.newGroup') }}</span>
+                  </span>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -972,46 +1511,211 @@ onBeforeUnmount(() => {
           </div>
         </form>
 
-        <!-- DS Bot-Style Companion & Group List (34px rounded-square avatars + time + 1-line preview) -->
+        <!-- Inline Quick Create Partner Group Form -->
+        <form
+          v-if="createGroupOpen"
+          class="desk-inline-create"
+          data-testid="companion-create-group-form"
+          @submit.prevent="handleCreateGroup"
+        >
+          <input
+            v-model="createGroupTitle"
+            type="text"
+            class="desk-mini-input"
+            :placeholder="t('companionDesk.groupNamePlaceholder')"
+            required
+          />
+          <div class="desk-group-member-chips">
+            <button
+              v-for="bot in activeCompanions"
+              :key="bot.id"
+              type="button"
+              class="desk-member-chip"
+              :class="{ 'is-selected': createGroupMemberIds.includes(bot.id) }"
+              @click="toggleCreateGroupMember(bot.id)"
+            >
+              <CompanionAvatar :companion="bot" :live2d-ids="live2dSlugs" :size="15" rounded="rounded" :animated="false" />
+              <span>{{ bot.name }}</span>
+            </button>
+          </div>
+          <div class="desk-inline-create-actions">
+            <button type="button" class="desk-mini-btn" @click="createGroupOpen = false">
+              {{ t('common.cancel') }}
+            </button>
+            <button type="submit" class="desk-mini-btn is-primary" :disabled="!createGroupTitle.trim() || creatingGroup">
+              {{ t('companionDesk.createGroupAction') }}
+            </button>
+          </div>
+        </form>
+
+        <!-- DS Bot-Style Companion & Group List (34px live avatars + collapsible group sub-topics + Denv badge) -->
         <div class="desk-nav-scroll">
-          <button
+          <div
             v-for="entry in listEntries"
             :key="entry.key"
-            type="button"
-            class="desk-nav-item"
-            :class="{ 'is-active': isEntryActive(entry) }"
-            data-testid="companion-minimal-item"
-            @click="handleSelectEntry(entry)"
+            class="desk-nav-entry-wrap"
           >
-            <span class="desk-nav-avatar-square">
-              <CompanionAvatar
-                v-if="entry.kind === 'bot'"
-                :companion="entry.bot"
-                :size="34"
-                rounded="rounded"
-              />
-              <span v-else class="desk-group-square">
-                <Hash :size="15" aria-hidden="true" />
-              </span>
-              <span
-                class="desk-avatar-pip"
-                :class="`is-${entry.status}`"
-                :data-status="entry.status"
-                data-testid="companion-status-dot"
-                aria-hidden="true"
-              />
-            </span>
+            <div class="desk-nav-row-shell">
+              <button
+                v-if="entry.kind === 'group'"
+                type="button"
+                class="desk-tree-chevron"
+                :aria-expanded="Boolean(expandedGroupIds[entry.id])"
+                :title="t('companionDesk.subTopics')"
+                data-testid="companion-group-topics-toggle"
+                @click.stop="toggleGroupTopics(entry.id)"
+              >
+                <component :is="expandedGroupIds[entry.id] ? ChevronDown : ChevronRight" :size="12" />
+              </button>
 
-            <span class="desk-nav-copy">
-              <span class="desk-nav-top-line">
-                <span class="desk-nav-name">{{ entry.name }}</span>
-                <span v-if="showTimestamps && entry.updatedAt" class="desk-nav-time">
-                  {{ formatShortTime(entry.updatedAt) }}
+              <button
+                type="button"
+                class="desk-nav-item"
+                :class="{ 'is-active': isEntryActive(entry), 'has-chevron': entry.kind === 'group' }"
+                data-testid="companion-minimal-item"
+                @click="handleSelectEntry(entry)"
+              >
+                <span class="desk-nav-avatar-square">
+                  <CompanionAvatar
+                    v-if="entry.kind === 'bot'"
+                    :companion="entry.bot"
+                    :live2d-ids="live2dSlugs"
+                    :size="34"
+                    rounded="rounded"
+                    :animated="true"
+                    :activity="entry.status"
+                  />
+                  <span v-else class="desk-group-square">
+                    <Hash :size="15" aria-hidden="true" />
+                  </span>
+                  <span
+                    class="desk-avatar-pip"
+                    :class="`is-${entry.status}`"
+                    :data-status="entry.status"
+                    data-testid="companion-status-dot"
+                    aria-hidden="true"
+                  />
                 </span>
-              </span>
-              <span v-if="showPreviews" class="desk-nav-preview">{{ entry.preview }}</span>
-            </span>
-          </button>
+
+                <span class="desk-nav-copy">
+                  <span class="desk-nav-top-line">
+                    <span class="desk-nav-name">{{ entry.name }}</span>
+                    <span
+                      v-if="entry.kind === 'group' && channelBridge.getBridgeForConversation(entry.id)"
+                      class="desk-denv-mini-badge"
+                      data-testid="companion-group-denv-badge"
+                    >
+                      Denv
+                    </span>
+                    <span v-if="showTimestamps && entry.updatedAt" class="desk-nav-time">
+                      {{ formatShortTime(entry.updatedAt) }}
+                    </span>
+                  </span>
+                  <span v-if="showPreviews" class="desk-nav-preview">{{ entry.preview }}</span>
+                </span>
+              </button>
+            </div>
+
+            <!-- Collapsible Group Sub-Topics Tree -->
+            <div
+              v-if="entry.kind === 'group' && expandedGroupIds[entry.id]"
+              class="desk-subtopic-tree"
+              data-testid="companion-group-subtopic-tree"
+            >
+              <div
+                v-for="topicItem in activeTopicsForGroup(entry.id)"
+                :key="topicIdOf(topicItem)"
+                class="desk-subtopic-row"
+                :class="{ 'is-active': activeTopicId === topicIdOf(topicItem) }"
+                data-testid="companion-subtopic-item"
+              >
+                <button
+                  type="button"
+                  class="desk-subtopic-btn"
+                  @click="selectSubTopic(entry.id, topicIdOf(topicItem))"
+                >
+                  <MessageSquare :size="11" class="desk-subtopic-icon" />
+                  <span class="desk-subtopic-label">{{ topicTitleOf(topicItem) }}</span>
+                  <span v-if="topicItem.reply_count > 0" class="desk-subtopic-count">{{ topicItem.reply_count }}</span>
+                </button>
+                <button
+                  type="button"
+                  class="desk-subtopic-archive-btn"
+                  :title="t('companionDesk.archiveTopic')"
+                  :aria-label="t('companionDesk.archiveTopic')"
+                  data-testid="companion-subtopic-archive-btn"
+                  @click.stop="channelBridge.toggleTopicArchived(topicIdOf(topicItem))"
+                >
+                  <Archive :size="11" />
+                </button>
+              </div>
+
+              <!-- Quick Inline New Sub-Topic Form -->
+              <form
+                v-if="newTopicGroupId === entry.id"
+                class="desk-subtopic-create"
+                @submit.prevent="handleCreateSubTopic(entry.id)"
+              >
+                <input
+                  v-model="newTopicDraft"
+                  type="text"
+                  class="desk-mini-input"
+                  :placeholder="t('companionDesk.subTopicPlaceholder')"
+                  data-testid="companion-new-subtopic-input"
+                />
+                <button type="submit" class="desk-mini-btn is-primary" :disabled="!newTopicDraft.trim() || creatingTopic">
+                  <Plus :size="11" />
+                </button>
+              </form>
+
+              <div class="desk-subtopic-footer">
+                <button
+                  type="button"
+                  class="desk-subtopic-add-btn"
+                  data-testid="companion-new-subtopic-toggle"
+                  @click="newTopicGroupId = newTopicGroupId === entry.id ? null : entry.id"
+                >
+                  <Plus :size="11" />
+                  <span>{{ t('companionDesk.newSubTopic') }}</span>
+                </button>
+
+                <button
+                  v-if="archivedTopicsForGroup(entry.id).length > 0"
+                  type="button"
+                  class="desk-subtopic-add-btn"
+                  @click="showArchivedTopicsByGroup[entry.id] = !showArchivedTopicsByGroup[entry.id]"
+                >
+                  <Archive :size="10" />
+                  <span>{{ t('companionDesk.archivedTopics', { count: archivedTopicsForGroup(entry.id).length }) }}</span>
+                </button>
+              </div>
+
+              <template v-if="showArchivedTopicsByGroup[entry.id]">
+                <div
+                  v-for="archItem in archivedTopicsForGroup(entry.id)"
+                  :key="`arch-${topicIdOf(archItem)}`"
+                  class="desk-subtopic-row is-archived"
+                >
+                  <button
+                    type="button"
+                    class="desk-subtopic-btn"
+                    @click="selectSubTopic(entry.id, topicIdOf(archItem))"
+                  >
+                    <MessageSquare :size="11" class="desk-subtopic-icon" />
+                    <span class="desk-subtopic-label">{{ topicTitleOf(archItem) }}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="desk-subtopic-archive-btn"
+                    :title="t('companionDesk.unarchiveTopic')"
+                    @click.stop="channelBridge.toggleTopicArchived(topicIdOf(archItem))"
+                  >
+                    <ArchiveRestore :size="11" />
+                  </button>
+                </div>
+              </template>
+            </div>
+          </div>
         </div>
 
         <!-- Quiet Single-Row Footer -->
@@ -1065,24 +1769,181 @@ onBeforeUnmount(() => {
           v-bind="panelDataAttrs"
         >
           <header class="desk-stage-header">
-            <div class="desk-stage-header-left" />
+            <div class="desk-stage-header-left">
+              <button
+                v-if="activeTopic"
+                type="button"
+                class="desk-back-group-btn"
+                data-testid="companion-back-to-group-btn"
+                @click="backToParentGroup"
+              >
+                <ArrowLeft :size="12" />
+                <span>{{ activeGroup?.title || t('companionDesk.backToGroup') }}</span>
+              </button>
+            </div>
 
-            <!-- Centered floating partner identity capsule (DS Bot inspired) -->
-            <div class="desk-stage-capsule">
+            <!-- Centered floating partner / group / sub-topic identity capsule -->
+            <button
+              type="button"
+              class="desk-stage-capsule"
+              :class="{ 'is-clickable': !activeGroup }"
+              @click="handleCapsuleClick"
+            >
               <CompanionAvatar
                 v-if="currentCompanion && !activeGroup"
                 :companion="currentCompanion"
-                :size="20"
+                :live2d-ids="live2dSlugs"
+                :size="22"
                 rounded="rounded"
+                :animated="true"
+                :activity="headerStatus"
               />
               <span v-else class="desk-group-square desk-group-square--xs">
-                <Users :size="11" aria-hidden="true" />
+                <MessageSquare v-if="activeTopic" :size="11" aria-hidden="true" />
+                <Users v-else :size="11" aria-hidden="true" />
               </span>
               <h1 class="desk-stage-name">{{ headerName }}</h1>
               <span class="desk-stage-dot" :class="`is-${headerStatus}`" :title="headerStatusLabel" />
-            </div>
+            </button>
 
             <div class="desk-stage-actions">
+              <!-- Group Member Manager & Denv Bridge Triggers -->
+              <div v-if="activeGroup" ref="membersPopoverWrapRef" class="desk-display-wrap">
+                <button
+                  type="button"
+                  class="desk-header-pill"
+                  :class="{ 'is-active': membersPopoverOpen }"
+                  data-testid="companion-group-members-toggle"
+                  @click="membersPopoverOpen = !membersPopoverOpen"
+                >
+                  <Users :size="12" />
+                  <span>{{ t('companionDesk.manageMembers', { count: activeGroupCompanionIds.size }) }}</span>
+                </button>
+
+                <div
+                  v-if="membersPopoverOpen"
+                  class="desk-display-popover desk-group-popover"
+                  data-testid="companion-group-members-popover"
+                >
+                  <div class="desk-popover-list">
+                    <div
+                      v-for="member in activeGroup.members.filter((m) => m.member_kind === 'companion' && m.companion_id)"
+                      :key="member.companion_id || member.display_name"
+                      class="desk-popover-member-row"
+                    >
+                      <span class="desk-popover-member-name">{{ member.display_name }}</span>
+                      <button
+                        type="button"
+                        class="desk-popover-mini-action"
+                        :disabled="memberBusyId === member.companion_id"
+                        @click="member.companion_id && handleRemoveGroupMember(member.companion_id)"
+                      >
+                        <UserMinus :size="11" />
+                        <span>{{ t('companionDesk.removeMember') }}</span>
+                      </button>
+                    </div>
+                  </div>
+                  <div v-if="availableCompanionsToAdd.length > 0" class="desk-popover-divider" />
+                  <div v-if="availableCompanionsToAdd.length > 0" class="desk-popover-list">
+                    <button
+                      v-for="bot in availableCompanionsToAdd"
+                      :key="bot.id"
+                      type="button"
+                      class="desk-display-option"
+                      :disabled="memberBusyId === bot.id"
+                      @click="handleAddGroupMember(bot.id)"
+                    >
+                      <span class="desk-create-menu-item">
+                        <UserPlus :size="12" />
+                        <span>{{ bot.name }}</span>
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div v-if="activeGroup" ref="bridgePopoverWrapRef" class="desk-display-wrap">
+                <button
+                  type="button"
+                  class="desk-header-pill"
+                  :class="{ 'is-active': bridgePopoverOpen || Boolean(activeGroupBridge) }"
+                  data-testid="companion-group-bridge-toggle"
+                  @click="bridgePopoverOpen = !bridgePopoverOpen"
+                >
+                  <Globe :size="12" />
+                  <span>
+                    {{ activeGroupBridge
+                      ? t('companionDesk.bridgedToDenv', { space: activeGroupBridge.spaceName })
+                      : t('companionDesk.bridgeToDenv') }}
+                  </span>
+                </button>
+
+                <div
+                  v-if="bridgePopoverOpen"
+                  class="desk-display-popover desk-group-popover"
+                  data-testid="companion-group-bridge-popover"
+                >
+                  <template v-if="activeGroupBridge">
+                    <div class="desk-bridge-info-line">
+                      <Link2 :size="12" />
+                      <span>#{{ activeGroupBridge.denvChannelName }} · {{ activeGroupBridge.spaceName }}</span>
+                    </div>
+                    <div v-if="channelBridge.queuedCount.value > 0" class="desk-bridge-queued-line">
+                      {{ t('companionDesk.bridgeOfflineQueued', { count: channelBridge.queuedCount.value }) }}
+                    </div>
+                    <button
+                      type="button"
+                      class="desk-display-option"
+                      data-testid="companion-group-unbridge-btn"
+                      @click="handleUnbridgeActiveGroup"
+                    >
+                      <span class="desk-create-menu-item">
+                        <Unlink :size="12" />
+                        <span>{{ t('companionDesk.unbridgeFromDenv') }}</span>
+                      </span>
+                    </button>
+                  </template>
+                  <template v-else>
+                    <select
+                      v-if="denvBindings.bindings.value.length > 0"
+                      v-model="bridgeSelectedBindingId"
+                      class="desk-mini-input"
+                    >
+                      <option v-for="b in denvBindings.bindings.value" :key="b.id" :value="b.id">
+                        {{ b.space_name }}
+                      </option>
+                    </select>
+                    <div class="desk-bridge-mode-row">
+                      <button
+                        type="button"
+                        class="desk-mini-btn"
+                        :class="{ 'is-primary': bridgeHistoryMode === 'from_now' }"
+                        @click="bridgeHistoryMode = 'from_now'"
+                      >
+                        {{ t('companionDesk.bridgeHistoryFromNow') }}
+                      </button>
+                      <button
+                        type="button"
+                        class="desk-mini-btn"
+                        :class="{ 'is-primary': bridgeHistoryMode === 'recent_summary' }"
+                        @click="bridgeHistoryMode = 'recent_summary'"
+                      >
+                        {{ t('companionDesk.bridgeHistorySummary') }}
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      class="desk-mini-btn is-primary"
+                      :disabled="denvBindings.bindings.value.length === 0 || bridgingGroup"
+                      data-testid="companion-group-bridge-confirm"
+                      @click="handleBridgeActiveGroup"
+                    >
+                      {{ t('companionDesk.bridgeToDenv') }}
+                    </button>
+                  </template>
+                </div>
+              </div>
+
               <button
                 type="button"
                 :class="[
@@ -1247,16 +2108,32 @@ onBeforeUnmount(() => {
                 <p class="desk-inline-body">{{ work.title }}</p>
               </section>
 
+              <!-- Inline Partner Recruitment / Pull Approval Cards -->
+              <CompanionRecruitmentCard
+                v-for="recEvent in inlineRecruitmentEvents"
+                :key="recEvent.id"
+                :event="recEvent"
+                :busy="recruitmentBusyId === recEvent.id"
+                :live2d-slugs="live2dSlugs"
+                @approve="handleRecruitmentDecision($event, 'approve')"
+                @reject="handleRecruitmentDecision($event, 'reject')"
+                @undo="handleRecruitmentDecision($event, 'undo')"
+                @open-profile="selectCompanion($event); rightTab = 'stage'; infoDrawerOpen = true"
+              />
+
               <!-- Calm Empty Welcome -->
               <div
-                v-if="!loadingMessages && messages.length === 0 && relevantProposals.length === 0"
+                v-if="!loadingMessages && messages.length === 0 && relevantProposals.length === 0 && inlineRecruitmentEvents.length === 0"
                 class="desk-empty-welcome"
               >
                 <CompanionAvatar
                   v-if="currentCompanion && !activeGroup"
                   :companion="currentCompanion"
-                  :size="42"
+                  :live2d-ids="live2dSlugs"
+                  :size="46"
                   rounded="rounded"
+                  :animated="true"
+                  :activity="headerStatus"
                 />
                 <h2 class="desk-empty-title">
                   {{ t('companionDesk.emptyWelcome', { name: headerName }) }}
@@ -1384,17 +2261,36 @@ onBeforeUnmount(() => {
           <!-- Upper Zone: Active Partner Tool (Stage / Schedules / Channels) -->
           <div class="desk-right-body">
             <template v-if="rightTab === 'stage'">
-              <div class="desk-stage-showcase">
+              <div ref="stageShowcaseRef" class="desk-stage-showcase" data-testid="companion-live-stage-box">
                 <CompanionStage
-                  v-if="stagePetSlug"
-                  :pet-slug="stagePetSlug"
+                  v-if="activeLive2dAvatar"
+                  avatar-kind="live2d"
+                  :pet-slug="activeLive2dAvatar.id"
+                  :entry-model-json="activeLive2dAvatar.entry_model_json"
                   :state="stageState"
                   :speaking="speaking"
                   :emotion="emotion"
+                  :height="176"
+                />
+                <CompanionStage
+                  v-else-if="stageSpritePetSlug"
+                  avatar-kind="sprite"
+                  :pet-slug="stageSpritePetSlug"
+                  :state="stageState"
+                  :speaking="speaking"
+                  :emotion="emotion"
+                  :height="156"
                 />
                 <div v-else-if="currentCompanion" class="desk-stage-portrait">
                   <div class="desk-stage-portrait-ring" :class="`is-${headerStatus}`">
-                    <CompanionAvatar :companion="currentCompanion" :size="58" rounded="rounded" />
+                    <CompanionAvatar
+                      :companion="currentCompanion"
+                      :live2d-ids="live2dSlugs"
+                      :size="76"
+                      rounded="rounded"
+                      :animated="true"
+                      :activity="headerStatus"
+                    />
                   </div>
                   <span class="desk-stage-portrait-status">{{ headerStatusLabel }}</span>
                 </div>
@@ -1416,6 +2312,63 @@ onBeforeUnmount(() => {
                 <p v-if="currentCompanion.tagline" class="desk-meta-tagline">
                   {{ currentCompanion.tagline }}
                 </p>
+
+                <div class="desk-stage-edit-actions">
+                  <button
+                    type="button"
+                    class="desk-stage-edit-btn"
+                    :class="{ 'is-active': avatarEditorOpen }"
+                    data-testid="companion-edit-avatar-toggle"
+                    @click="toggleInlineAvatarEditor"
+                  >
+                    <Palette :size="12" />
+                    <span>{{ t('companionDesk.editAvatar') }}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="desk-stage-edit-btn"
+                    data-testid="companion-edit-profile-btn"
+                    @click="profileStudioOpen = true"
+                  >
+                    <SlidersHorizontal :size="12" />
+                    <span>{{ t('companionDesk.editProfile') }}</span>
+                  </button>
+                </div>
+
+                <!-- Live2D Thumbnail Customizer (always visible when active partner uses Live2D) -->
+                <Live2dThumbnailControls
+                  v-if="activeLive2dAvatar"
+                  :model-id="activeLive2dAvatar.id"
+                  :companion-id="currentCompanion.id"
+                  :companion-name="currentCompanion.name"
+                  :stage-container-el="stageShowcaseRef"
+                  @sync-bundle-toggle="handleLive2dSyncBundleToggle"
+                />
+
+                <!-- Inline 4-Mode Avatar Picker (Vector / Custom Upload / Pixel Pet / Live2D) -->
+                <div v-if="avatarEditorOpen" class="desk-inline-avatar-editor" data-testid="companion-inline-avatar-editor">
+                  <CompanionAvatarPicker
+                    v-model="avatarDraft"
+                    :companion-id="currentCompanion.id"
+                    :companion-name="currentCompanion.name"
+                    :live2d-avatars="live2dAvatars"
+                    scope="partner-desk"
+                  />
+                  <div class="desk-inline-create-actions">
+                    <button type="button" class="desk-mini-btn" @click="avatarEditorOpen = false">
+                      {{ t('common.cancel') }}
+                    </button>
+                    <button
+                      type="button"
+                      class="desk-mini-btn is-primary"
+                      :disabled="savingAvatar"
+                      data-testid="companion-save-avatar-btn"
+                      @click="saveInlineAvatar"
+                    >
+                      {{ t('companionDesk.saveAvatar') }}
+                    </button>
+                  </div>
+                </div>
               </div>
             </template>
 
@@ -1429,24 +2382,43 @@ onBeforeUnmount(() => {
             </template>
 
             <template v-else-if="rightTab === 'channels'">
-              <div class="desk-sub-title">{{ t('companionDesk.channelsTitle') }}</div>
-              <div v-if="connections.length === 0" class="desk-sub-empty">
-                {{ t('companionDesk.channelsStandby') }}
-              </div>
-              <div v-else class="desk-sub-list">
-                <div
-                  v-for="conn in connections"
-                  :key="conn.id"
-                  class="desk-sub-item"
+              <div class="desk-channel-subtabs" role="tablist">
+                <button
+                  type="button"
+                  role="tab"
+                  class="desk-channel-subtab"
+                  :class="{ 'is-active': channelSubTab === 'denv' }"
+                  data-testid="companion-channel-tab-denv"
+                  @click="channelSubTab = 'denv'"
                 >
-                  <div class="desk-sub-item-top">
-                    <span class="desk-sub-item-title">{{ conn.name || conn.kind }}</span>
-                    <span class="desk-stage-pill" :class="conn.runtime_status === 'connected' ? 'is-running' : 'is-idle'">
-                      <span class="desk-stage-pill-dot" />
-                      <span>{{ conn.runtime_status === 'connected' ? t('companionDesk.channelsConnected') : t('companionDesk.channelsStandby') }}</span>
-                    </span>
-                  </div>
-                </div>
+                  <Globe :size="12" />
+                  <span>{{ t('companionDesk.channelTabDenv') }}</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  class="desk-channel-subtab"
+                  :class="{ 'is-active': channelSubTab === 'connectors' }"
+                  data-testid="companion-channel-tab-connectors"
+                  @click="channelSubTab = 'connectors'"
+                >
+                  <Radio :size="12" />
+                  <span>{{ t('companionDesk.channelTabConnectors') }}</span>
+                </button>
+              </div>
+
+              <div v-if="channelSubTab === 'denv'" class="desk-embedded-panel" data-testid="companion-denv-bridge-embedded">
+                <CompanionDenvBridgePanel
+                  :companions="activeCompanions"
+                  :live2d-slugs="live2dSlugs"
+                />
+              </div>
+
+              <div v-else class="desk-embedded-panel" data-testid="companion-connectors-embedded">
+                <CompanionConnectionPanel
+                  v-if="currentCompanion"
+                  :companion-id="currentCompanion.id"
+                />
               </div>
             </template>
           </div>
@@ -1563,6 +2535,23 @@ onBeforeUnmount(() => {
             <span v-if="inboxTotalCount > 0" class="desk-rail-badge">{{ inboxTotalCount }}</span>
           </button>
         </aside>
+      </div>
+    </div>
+
+    <!-- Full Profile & Persona Studio Overlay (keeps user right inside Partner Desk) -->
+    <div
+      v-if="profileStudioOpen && currentCompanion"
+      class="desk-studio-backdrop"
+      data-testid="companion-profile-studio-overlay"
+      @click.self="profileStudioOpen = false"
+    >
+      <div class="desk-studio-sheet">
+        <CompanionProfileStudio
+          :companion-id="currentCompanion.id"
+          :live2d-avatars="live2dAvatars"
+          @back="profileStudioOpen = false"
+          @saved="handleProfileStudioSaved"
+        />
       </div>
     </div>
   </div>
@@ -3107,5 +4096,473 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+}
+
+/* ── Batch 1: Unified +, Group Tree Sub-Topics, Member/Bridge Popovers, Inline Avatar Editor ── */
+.desk-create-menu-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+
+.desk-group-member-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.desk-member-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 7px 0 4px;
+  border-radius: 999px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.desk-member-chip.is-selected {
+  border-color: var(--text-primary);
+  background: var(--bg-selected, var(--surface-hover));
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.desk-nav-entry-wrap {
+  display: flex;
+  flex-direction: column;
+}
+
+.desk-nav-row-shell {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.desk-tree-chevron {
+  position: absolute;
+  left: 2px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.desk-tree-chevron:hover {
+  background: var(--bg-hover, var(--surface-hover));
+  color: var(--text-primary);
+}
+
+.desk-nav-item.has-chevron {
+  padding-left: 19px;
+}
+
+.desk-denv-mini-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 15px;
+  padding: 0 5px;
+  border-radius: 4px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  flex-shrink: 0;
+}
+
+.desk-subtopic-tree {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 6px 6px 26px;
+  padding-left: 8px;
+  border-left: 1px solid var(--border-default);
+}
+
+.desk-subtopic-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 6px;
+  padding-right: 4px;
+}
+
+.desk-subtopic-row:hover,
+.desk-subtopic-row.is-active {
+  background: var(--bg-hover, var(--surface-hover));
+}
+
+.desk-subtopic-row.is-archived {
+  opacity: 0.65;
+}
+
+.desk-subtopic-btn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 6px;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.desk-subtopic-row.is-active .desk-subtopic-btn {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.desk-subtopic-icon {
+  flex-shrink: 0;
+  opacity: 0.72;
+}
+
+.desk-subtopic-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.desk-subtopic-count {
+  font-size: 10px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.desk-subtopic-archive-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 110ms ease, color 110ms ease;
+}
+
+.desk-subtopic-row:hover .desk-subtopic-archive-btn,
+.desk-subtopic-row.is-archived .desk-subtopic-archive-btn {
+  opacity: 1;
+}
+
+.desk-subtopic-archive-btn:hover {
+  color: var(--text-primary);
+}
+
+.desk-subtopic-create {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.desk-subtopic-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.desk-subtopic-add-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.desk-subtopic-add-btn:hover {
+  background: var(--bg-hover, var(--surface-hover));
+  color: var(--text-primary);
+}
+
+.desk-back-group-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.desk-back-group-btn:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+
+.desk-stage-capsule.is-clickable {
+  cursor: pointer;
+}
+
+.desk-header-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 27px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.desk-header-pill:hover,
+.desk-header-pill.is-active {
+  color: var(--text-primary);
+  border-color: color-mix(in srgb, var(--text-primary) 30%, var(--border-default));
+  background: var(--bg-hover);
+}
+
+.desk-group-popover {
+  min-width: 210px;
+  padding: 8px;
+  gap: 6px;
+}
+
+.desk-popover-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.desk-popover-member-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 6px;
+  font-size: 12px;
+}
+
+.desk-popover-member-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.desk-popover-mini-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  padding: 2px 5px;
+}
+
+.desk-popover-mini-action:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.desk-popover-divider {
+  height: 1px;
+  background: var(--border-muted);
+  margin: 2px 0;
+}
+
+.desk-bridge-info-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-primary);
+  padding: 2px 4px;
+}
+
+.desk-bridge-queued-line {
+  font-size: 11px;
+  color: var(--accent-warning, #d29922);
+  padding: 0 4px;
+}
+
+.desk-bridge-mode-row {
+  display: flex;
+  gap: 4px;
+}
+
+.desk-stage-edit-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.desk-stage-edit-btn {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.desk-stage-edit-btn:hover,
+.desk-stage-edit-btn.is-active {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+  border-color: color-mix(in srgb, var(--text-primary) 26%, var(--border-default));
+}
+
+.desk-inline-avatar-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 8px;
+  border-radius: 10px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-tertiary);
+}
+
+.desk-channel-subtabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--bg-tertiary);
+  margin-bottom: 10px;
+}
+
+.desk-channel-subtab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 27px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.desk-channel-subtab.is-active {
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-subtle);
+}
+
+.desk-embedded-panel {
+  min-width: 0;
+}
+
+.desk-embedded-panel :deep(.denv-bridge-stage) {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.desk-embedded-panel :deep(.bridge-back-btn) {
+  display: none;
+}
+
+.desk-embedded-panel :deep(.bridge-header) {
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 2px 10px;
+}
+
+.desk-embedded-panel :deep(.bridge-header-left) {
+  min-width: 0;
+}
+
+.desk-embedded-panel :deep(.bridge-title-wrap h2) {
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.desk-embedded-panel :deep(.bridge-header-actions) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.desk-studio-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.desk-studio-sheet {
+  width: min(840px, 94vw);
+  height: min(680px, 88vh);
+  border-radius: 14px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-secondary);
+  box-shadow: var(--shadow-elevated);
+  overflow: auto;
+  padding: 16px;
 }
 </style>
