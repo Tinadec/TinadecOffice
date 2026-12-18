@@ -13,12 +13,13 @@ public sealed class AcpSessionTests
 {
     private static (AcpSession Session, FakeAcpGenerationPool Pool, FakeAcpAgent Agent, RecordingAcpTurnObserver Observer) Open(
         Action<FakeAcpAgent>? configure = null,
-        bool open = true)
+        bool open = true,
+        AcpSessionOptions? options = null)
     {
         var pool = new FakeAcpGenerationPool();
         if (configure is not null) pool.Configure = configure;
         var request = AcpSessionTestSupport.Request(AcpSessionTestSupport.ScratchRoot("session"));
-        var session = AcpSessionTestSupport.Session(request, pool);
+        var session = AcpSessionTestSupport.Session(request, pool, options);
         if (open) session.OpenAsync(CancellationToken.None).GetAwaiter().GetResult();
         return (session, pool, pool.Latest, new RecordingAcpTurnObserver());
     }
@@ -449,7 +450,10 @@ public sealed class AcpSessionTests
     [Fact]
     public async Task ToolCallFields_AreMergedFromEarlierFrames_RatherThanReplaced()
     {
-        var (session, pool, agent, observer) = Open();
+        // This test covers field merging, not the idle deadline. Keep a wider CI scheduling window;
+        // dedicated watchdog tests retain the short timeout and still prove idle-turn failures.
+        var options = AcpSessionTestSupport.FastOptions() with { TurnIdleTimeout = TimeSpan.FromSeconds(30) };
+        var (session, pool, agent, observer) = Open(options: options);
         agent.OnPrompt = async (self, _) =>
         {
             await self.SendSessionUpdateAsync(new { sessionUpdate = "tool_call", toolCallId = "t1", title = "search", kind = "search", status = "pending" });
