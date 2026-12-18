@@ -16,13 +16,13 @@ Each platform also ships `tinadec-office-tools`, `tinadec-office-core` and `tina
 </details>
 
 <details>
-<summary><b>Known boundaries</b> &nbsp;·&nbsp; unsigned builds, no auto-update, per-platform sandboxing</summary>
+<summary><b>Known boundaries</b> &nbsp;·&nbsp; unsigned builds, user-controlled updates, per-platform sandboxing</summary>
 
 <br>
 
 - The Windows installer is not code-signed and the macOS app is ad-hoc signed without notarization: SmartScreen and Gatekeeper will warn on first launch.
 - Linux ships an x86_64 `.deb` only (no arm64, no AppImage).
-- There is no in-app auto-update. `latest.yml` is published for tooling; the app does not consume it.
+- In-app update checks notify you when a stable release is available; downloads and installation happen only after you choose them.
 - Sub-agent sandboxing is per platform: Landlock on Linux, seatbelt on macOS, a restricted local account on Windows.
 
 </details>
