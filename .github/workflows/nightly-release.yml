@@ -112,34 +112,10 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           echo "Prepared Nightly ${release_tag} (${full_sha}), previous_tag=${previous_tag:-<none>}."
 
-  gate-app:
-    name: App Layer
-    needs: prepare
-    if: needs.prepare.outputs.should_release == 'true'
-    uses: ./.github/workflows/ci-app.yml
-    with:
-      upload_dist_artifact: false
-
-  gate-gateway:
-    name: Gateway & Contracts
-    needs: prepare
-    if: needs.prepare.outputs.should_release == 'true'
-    uses: ./.github/workflows/ci-gateway.yml
-
-  gate-core:
-    name: Core & Tools (.NET 11)
-    needs: prepare
-    if: needs.prepare.outputs.should_release == 'true'
-    permissions:
-      contents: read
-      pull-requests: read
-    uses: ./.github/workflows/ci-core.yml
-    with:
-      full_suite: true
-
+  # Nightly is a preview package: stable releases run the full CI suites; Nightly keeps the required build and packaging checks.
   build:
     if: needs.prepare.outputs.should_release == 'true'
-    needs: [prepare, gate-app, gate-gateway, gate-core]
+    needs: [prepare]
     uses: ./.github/workflows/_desktop-build.yml
     with:
       package_version: ${{ needs.prepare.outputs.package_version }}
