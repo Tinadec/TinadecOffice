@@ -173,7 +173,8 @@ public sealed class RuntimeConfigurationMigrationTests : IDisposable
     public void CrlfDocument_KeepsItsLineEndings()
     {
         var scope = Scope();
-        WriteConfig(scope, OldBaseline.Replace("\n", "\r\n", StringComparison.Ordinal));
+        var baselineWithLf = OldBaseline.Replace("\r\n", "\n", StringComparison.Ordinal);
+        WriteConfig(scope, baselineWithLf.Replace("\n", "\r\n", StringComparison.Ordinal));
 
         Assert.True(RuntimeConfigurationMigration.Apply(scope));
 

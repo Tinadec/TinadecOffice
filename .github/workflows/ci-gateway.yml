@@ -24,7 +24,7 @@ jobs:
   gateway:
     name: Gateway & Contracts
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20 # Leave headroom for the 15-minute advisory E2E timeout to exit cleanly.
     steps:
       - uses: actions/checkout@v7
 
