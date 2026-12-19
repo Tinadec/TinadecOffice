@@ -387,6 +387,7 @@ function onOpenWhisperEvent(event: Event) {
 
 onMounted(() => {
   window.addEventListener('tinadec:open-session-whisper', onOpenWhisperEvent)
+  void sessionPartner.refreshCatalog()
 })
 
 onUnmounted(() => {
@@ -541,7 +542,9 @@ watch(hero, async () => {
         :pet-avatar-kind="activeSessionPartner.avatarKind"
         :pet-avatar-src="activeSessionPartner.avatarSrc ?? null"
         :pet-slug="activeSessionPartner.slug"
+        :pet-live2d-entry-model-json="activeSessionPartner.entryModelJson ?? null"
         :pet-activity-state="petActivityState"
+
         :pet-status-hint="petStatusHint"
         :leaping-to-canvas="leapingToCanvas"
         :whisper-open="whisperOpen"

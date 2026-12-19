@@ -106,6 +106,7 @@ const props = defineProps<{
   petAvatarKind?: AvatarKind
   petAvatarSrc?: string | null
   petSlug?: string | null
+  petLive2dEntryModelJson?: string | null
   petActivityState?: ComposerPetActivityState
   petStatusHint?: string | null
   leapingToCanvas?: boolean
@@ -1135,6 +1136,7 @@ function confirmSteer(id: string, interrupt = false) {
         :avatar-kind="petAvatarKind ?? 'pet'"
         :avatar-src="petAvatarSrc ?? null"
         :pet-slug="petSlug ?? null"
+        :live2d-entry-model-json="petLive2dEntryModelJson ?? null"
         :name="petName || t('whisper.partnerName')"
         :activity-state="petActivityState ?? 'idle'"
         :status-hint="petStatusHint ?? null"

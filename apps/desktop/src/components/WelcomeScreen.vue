@@ -166,7 +166,9 @@ function chooseSessionPartner(option: SessionPartnerOption) {
     slug: option.slug,
     name: option.name,
     avatarSrc: option.avatarSrc ?? null,
+    entryModelJson: option.entryModelJson ?? null,
   })
+
 }
 
 function chooseCompanion(companionId: string | null) {
