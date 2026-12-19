@@ -11,6 +11,8 @@ export interface SessionPartnerBinding {
   slug: string
   name: string
   avatarSrc?: string | null
+  /** Backend-selected entry file for imported Live2D packs (for example `Haru.model3.json`). */
+  entryModelJson?: string | null
   /** Optional external agent adapter tag (e.g. 'claude-code', 'codex') for future multi-agent visibility. */
   agentAdapter?: string | null
   /** Optional Autonomous Companion id when this work session was dispatched by an autonomous bot. */
@@ -23,6 +25,8 @@ export interface SessionPartnerOption {
   slug: string
   name: string
   avatarSrc?: string | null
+  /** Backend-selected entry file for imported Live2D packs. */
+  entryModelJson?: string | null
   subtitle?: string
 }
 
@@ -90,11 +94,17 @@ function normalizeBinding(raw: unknown): SessionPartnerBinding {
   const name = typeof obj.name === 'string' && obj.name.trim()
     ? obj.name.trim()
     : DEFAULT_SESSION_PARTNER_BINDING.name
+  const entryModelJson = typeof obj.entryModelJson === 'string' && obj.entryModelJson.trim()
+    ? obj.entryModelJson.trim()
+    : typeof obj.entry_model_json === 'string' && obj.entry_model_json.trim()
+      ? obj.entry_model_json.trim()
+      : null
   return {
     avatarKind,
     slug,
     name,
     avatarSrc: typeof obj.avatarSrc === 'string' && obj.avatarSrc.trim() ? obj.avatarSrc.trim() : null,
+    ...(entryModelJson ? { entryModelJson } : {}),
     ...(typeof obj.agentAdapter === 'string' && obj.agentAdapter.trim() ? { agentAdapter: obj.agentAdapter.trim() } : {}),
     ...(typeof obj.dispatchedByCompanionId === 'string' && obj.dispatchedByCompanionId.trim()
       ? { dispatchedByCompanionId: obj.dispatchedByCompanionId.trim() }
@@ -205,12 +215,19 @@ function broadcastSync(type: 'bindings' | 'default' | 'dispatched'): void {
   }
 }
 
+function enrichLive2dBinding(binding: SessionPartnerBinding): SessionPartnerBinding {
+  if (binding.avatarKind !== 'live2d' || binding.entryModelJson) return binding
+  const model = remoteLive2dAssets.value.find((asset) => asset.id === binding.slug)
+  const entryModelJson = model?.entry_model_json?.trim()
+  return entryModelJson ? { ...binding, entryModelJson } : binding
+}
+
 export function getBindingForSession(sessionId: string | null | undefined): SessionPartnerBinding {
   const key = normalizeSessionKey(sessionId)
   if (key && sessionBindings.value[key]) {
-    return sessionBindings.value[key]!
+    return enrichLive2dBinding(sessionBindings.value[key]!)
   }
-  return draftBinding.value
+  return enrichLive2dBinding(draftBinding.value)
 }
 
 export function setDraftPartnerBinding(binding: SessionPartnerBinding): SessionPartnerBinding {
@@ -343,7 +360,9 @@ export function useSessionPartnerBinding() {
       avatarKind: 'live2d' as const,
       slug: asset.id,
       name: asset.name || asset.id,
+      entryModelJson: asset.entry_model_json ?? null,
       subtitle: 'Live2D',
+
     }))
     if (installed.length > 0) return installed
     return [...BUILTIN_LIVE2D_OPTIONS]

@@ -38,6 +38,7 @@ import { PET_STATES, type PetState } from '@/pets/petRuntime'
 import {
   companionBridge,
   subscribeCompanionEventRelay,
+  type CompanionAvatar,
   type CompanionConversation,
   type CompanionMessage,
   type CompanionRun,
@@ -52,6 +53,7 @@ import {
 } from '@/lib/companionWorkSession'
 import { useNotifications } from '@/composables/useNotifications'
 import { usePanelStyles } from '@/composables/usePanelStyles'
+import { usePartnerDisplaySize } from '@/composables/usePartnerDisplaySize'
 import { useHostAccess } from '@/lib/hostAccess'
 
 /**
@@ -95,6 +97,7 @@ const { t, locale } = useI18n()
 const { canAccessBackend } = useHostAccess()
 const { notify, dismissByKey } = useNotifications()
 const { getPanelDataAttributes } = usePanelStyles()
+const partnerDisplaySize = usePartnerDisplaySize()
 const materialAttributes = computed(() => getPanelDataAttributes())
 
 const COMPANION_LOAD_KEY = 'companion-load'
@@ -372,6 +375,7 @@ function onDocumentPointerDown(event: PointerEvent): void {
 // ── Satellite chat, work-session supervision & SSE relay state ────────
 
 const companions = ref<CompanionSummary[]>([])
+const live2dAvatars = ref<CompanionAvatar[]>([])
 const selectedCompanionId = ref<string | null>(null)
 const conversations = ref<CompanionConversation[]>([])
 const activeConversation = ref<CompanionConversation | null>(null)
@@ -431,6 +435,11 @@ const failures = computed(() => trackedRunIds.value
   .map((id) => runs.value[id])
   .filter((run): run is CompanionRun => run != null && run.status === 'failed'))
 const companionPetSlug = computed(() => activeCompanion.value?.avatar ?? '')
+const activeLive2dAvatar = computed(() => {
+  const avatar = companionPetSlug.value.trim()
+  return live2dAvatars.value.find((item) => item.id === avatar) ?? null
+})
+const companionAvatarKind = computed(() => activeLive2dAvatar.value ? 'live2d' : 'sprite')
 
 // ── #37 Work-session classification ───────────────────────────────────
 
@@ -936,7 +945,12 @@ async function boot(): Promise<void> {
   bootFailed.value = false
   dismissByKey(COMPANION_LOAD_KEY)
   try {
-    const [settings, list] = await Promise.all([companionBridge.getSettings(), companionBridge.listCompanions()])
+    const [settings, list, avatars] = await Promise.all([
+      companionBridge.getSettings(),
+      companionBridge.listCompanions(),
+      companionBridge.listCompanionAvatars().catch(() => []),
+    ])
+    live2dAvatars.value = avatars ?? []
     const active = (list ?? []).filter((item) => item.status === 'active')
     companions.value = active
     const preferred = pickCompanion(settings, active)
@@ -1224,10 +1238,13 @@ onBeforeUnmount(() => {
           v-if="companionPetSlug"
           class="companion-capsule-avatar"
           :pet-slug="companionPetSlug"
+          :avatar-kind="companionAvatarKind"
+          :entry-model-json="activeLive2dAvatar?.entry_model_json ?? null"
           :state="stageState"
           :speaking="liveStageSpeaking"
+
           :emotion="liveEmotion"
-          :height="42"
+          :height="partnerDisplaySize.floatingStageHeightPx.value"
           :alt="activeCompanion?.name ?? ''"
         />
         <span v-else class="companion-capsule-glyph"><PawPrint :size="22" /></span>

@@ -18,6 +18,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ArrowUpRight, EyeOff, Sparkles } from '@lucide/vue'
 import CompanionAvatar from '@/components/companion/CompanionAvatar.vue'
 import { useAgentAvatars } from '@/composables/useAgentAvatars'
+import { usePartnerDisplaySize } from '@/composables/usePartnerDisplaySize'
 import {
   hasCubismCoreGlobal,
   planAvatar,
@@ -128,6 +129,20 @@ function handleOpenWindowClick(event: MouseEvent): void {
 // ── 3-Format Unified Presence Plan ───────────────────────────────────
 const presenceFormat = computed(() => resolveComposerPresenceFormat(props.avatarKind))
 const { urlForSlug } = useAgentAvatars()
+const displaySize = usePartnerDisplaySize()
+
+const live2dPeekFrameStyle = computed(() => ({
+  width: `${Math.max(44, displaySize.composerLive2dWidthPx.value - 4)}px`,
+  height: `${Math.max(40, displaySize.composerLive2dHeightPx.value - 12)}px`,
+}))
+const live2dPeekCanvasStyle = computed(() => ({
+  width: `${displaySize.composerLive2dWidthPx.value}px`,
+  height: `${displaySize.composerLive2dHeightPx.value}px`,
+}))
+const avatarRingStyle = computed(() => ({
+  width: `${displaySize.composerAvatarPx.value + 4}px`,
+  height: `${displaySize.composerAvatarPx.value + 4}px`,
+}))
 
 const resolvedSpriteUrl = computed<string | null>(() => {
   if (presenceFormat.value !== 'pet') return null
@@ -487,7 +502,7 @@ defineExpose({
           :activity-state="activityState"
           :walking="isWalking"
           :facing="facing"
-          :size="30"
+          :size="displaySize.composerPetPx.value"
         />
         <span
           v-if="activityState === 'approval'"
@@ -548,6 +563,7 @@ defineExpose({
       <button
         type="button"
         class="live2d-peek-frame"
+        :style="live2dPeekFrameStyle"
         :title="presencePlan.kind === 'live2d' && !presencePlan.ready ? `${name} · ${live2dFallbackLabel}` : `${name} (Alt+Space)`"
         :aria-label="name"
         :aria-expanded="whisperOpen ? 'true' : 'false'"
@@ -558,8 +574,9 @@ defineExpose({
           v-if="live2dCanRenderWebGl"
           ref="live2dCanvasRef"
           class="live2d-peek-canvas"
-          width="96"
-          height="108"
+          :style="live2dPeekCanvasStyle"
+          :width="Math.max(96, displaySize.composerLive2dWidthPx.value * 2)"
+          :height="Math.max(108, displaySize.composerLive2dHeightPx.value * 2)"
           data-testid="composer-live2d-canvas"
         />
         <span
@@ -614,7 +631,7 @@ defineExpose({
         data-testid="composer-pet-trigger"
         @click="emit('toggle-whisper')"
       >
-        <span class="avatar-ring" :class="`is-${statusTone}`">
+        <span class="avatar-ring" :class="`is-${statusTone}`" :style="avatarRingStyle">
           <img
             v-if="avatarImageSrc"
             class="avatar-ring-img"
@@ -627,7 +644,7 @@ defineExpose({
             v-else-if="avatarPresetValue"
             :avatar="avatarPresetValue"
             :name="name"
-            :size="22"
+            :size="displaySize.composerAvatarPx.value"
             rounded="circle"
           />
           <span v-else class="avatar-ring-monogram" data-testid="composer-avatar-monogram">

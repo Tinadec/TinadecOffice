@@ -9,7 +9,9 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ArrowUp, ArrowUpRight, Check, Palette, Sparkles, X } from '@lucide/vue'
 import CompanionAvatar from '@/components/companion/CompanionAvatar.vue'
+import PartnerDisplaySizeControl from '@/components/companion/PartnerDisplaySizeControl.vue'
 import IntelligentUiStream from '@/components/intelligentUi/IntelligentUiStream.vue'
+import { usePartnerDisplaySize } from '@/composables/usePartnerDisplaySize'
 import {
   useSessionPartnerBinding,
   type SessionPartnerBinding,
@@ -98,6 +100,7 @@ const emit = defineEmits<{
 }>()
 
 const sessionPartnerCatalog = useSessionPartnerBinding()
+const displaySize = usePartnerDisplaySize()
 const activeToolDrawer = ref<'none' | 'avatar' | 'promote'>('none')
 const pickerTab = ref<SessionPartnerFormat>('pet')
 const promoteName = ref(props.name)
@@ -131,7 +134,9 @@ function handlePickSessionOption(option: SessionPartnerOption): void {
     slug: option.slug,
     name: option.name,
     avatarSrc: option.avatarSrc ?? null,
+    entryModelJson: option.entryModelJson ?? null,
   })
+
 }
 
 function handleConfirmPromote(): void {
@@ -178,9 +183,9 @@ const resolvedBottomOffsetPx = computed(() => {
     return props.bottomOffsetPx
   }
   if (props.leapingToCanvas) return 34
-  if (presenceFormat.value === 'live2d') return 60
-  if (presenceFormat.value === 'avatar') return 38
-  return 36
+  if (presenceFormat.value === 'live2d') return Math.max(60, displaySize.composerLive2dHeightPx.value + 2)
+  if (presenceFormat.value === 'avatar') return Math.max(38, displaySize.composerAvatarPx.value + 16)
+  return Math.max(36, displaySize.composerPetPx.value + 6)
 })
 
 const petAnchorGeometry = computed(() => {
@@ -513,6 +518,12 @@ onBeforeUnmount(() => {
             />
           </button>
         </div>
+        <div class="whisper-size-divider" />
+        <PartnerDisplaySizeControl
+          mode="compact"
+          :surfaces="['composer']"
+          :show-presets="false"
+        />
       </div>
 
       <!-- Lightweight Inline Promote-to-Autonomous Confirm Strip -->
@@ -864,6 +875,12 @@ onBeforeUnmount(() => {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
+}
+
+.whisper-size-divider {
+  height: 1px;
+  margin: 8px 0 4px;
+  background: var(--border-primary, var(--border-muted));
 }
 
 .whisper-avatar-chip {

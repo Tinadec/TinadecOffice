@@ -22,6 +22,7 @@ import {
 } from '@lucide/vue'
 import { UiBadge, UiButton, UiDropdownMenu, UiInput, UiSelectField } from '@/components/ui'
 import PetPreview from '@/components/PetPreview.vue'
+import PartnerDisplaySizeControl from '@/components/companion/PartnerDisplaySizeControl.vue'
 import CompanionStage from '@/components/pets/CompanionStage.vue'
 import { useNotifications } from '@/composables/useNotifications'
 import { toErrorState, type ErrorState } from '@/composables/useErrorState'
@@ -443,6 +444,9 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
+    <!-- Unified Partner Appearance Size Settings (Composer / Live Stage / Sidebar / Floating Capsule) -->
+    <PartnerDisplaySizeControl mode="full" />
+
     <!-- Live2D BYO SDK + Imported Models -->
     <section
       v-show="activeFilter === 'all' || activeFilter === 'live2d'"
@@ -564,8 +568,10 @@ onBeforeUnmount(() => {
           >
             <CompanionStage
               :pet-slug="model.id"
+              :entry-model-json="model.entry_model_json"
               avatar-kind="live2d"
               :speaking="testingLipSync"
+
               :height="156"
               :alt="model.name"
             />

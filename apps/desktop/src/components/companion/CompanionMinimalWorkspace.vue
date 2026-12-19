@@ -54,6 +54,7 @@ import CompanionRecruitmentCard from '@/components/companion/CompanionRecruitmen
 import CompanionSchedulePlanTodoPanel from '@/components/companion/CompanionSchedulePlanTodoPanel.vue'
 import Live2dThumbnailControls from '@/components/companion/Live2dThumbnailControls.vue'
 import PartnerAcquireModal, { type PartnerAcquireTab } from '@/components/companion/PartnerAcquireModal.vue'
+import PartnerDisplaySizeControl from '@/components/companion/PartnerDisplaySizeControl.vue'
 import CompanionAvatarPicker from '@/settings/sections/companion/CompanionAvatarPicker.vue'
 import CompanionConnectionPanel from '@/settings/sections/companion/CompanionConnectionPanel.vue'
 import PetsSection from '@/settings/sections/PetsSection.vue'
@@ -64,6 +65,7 @@ import { IntelligentUiStream } from '@/components/intelligentUi'
 import { useAgentAvatars } from '@/composables/useAgentAvatars'
 import { useDenvBindings } from '@/composables/useDenvBindings'
 import { useDenvChannelBridge, type DenvBridgeHistoryMode } from '@/composables/useDenvChannelBridge'
+import { usePartnerDisplaySize } from '@/composables/usePartnerDisplaySize'
 import { usePanelStyles } from '@/composables/usePanelStyles'
 import { usePlatform } from '@/composables/usePlatform'
 import {
@@ -131,6 +133,7 @@ const { getPanelStyle, getPanelDataAttributes } = usePanelStyles()
 const { pool: agentPetPool, urlForSlug: petUrlForSlug } = useAgentAvatars()
 const denvBindings = useDenvBindings()
 const channelBridge = useDenvChannelBridge()
+const partnerSize = usePartnerDisplaySize()
 const sessionPartner = useSessionPartnerBinding()
 useCompanionCenter()
 
@@ -1471,7 +1474,7 @@ onBeforeUnmount(() => {
               v-if="entry.kind === 'bot'"
               :companion="entry.bot"
               :live2d-ids="live2dSlugs"
-              :size="32"
+              :size="partnerSize.sidebarCollapsedAvatarPx.value"
               rounded="rounded"
               :animated="true"
               :activity="entry.status"
@@ -1599,6 +1602,13 @@ onBeforeUnmount(() => {
                     <span class="desk-switch-thumb" />
                   </span>
                 </button>
+                <div class="desk-menu-divider" role="separator" />
+                <div class="desk-display-size-wrap" @click.stop>
+                  <PartnerDisplaySizeControl
+                    mode="compact"
+                    :surfaces="['sidebar', 'stage']"
+                  />
+                </div>
               </div>
             </div>
 
@@ -1797,12 +1807,16 @@ onBeforeUnmount(() => {
                     v-if="entry.kind === 'bot'"
                     :companion="entry.bot"
                     :live2d-ids="live2dSlugs"
-                    :size="34"
+                    :size="partnerSize.sidebarAvatarPx.value"
                     rounded="rounded"
                     :animated="true"
                     :activity="entry.status"
                   />
-                  <span v-else class="desk-group-square">
+                  <span
+                    v-else
+                    class="desk-group-square"
+                    :style="{ width: `${partnerSize.sidebarAvatarPx.value}px`, height: `${partnerSize.sidebarAvatarPx.value}px` }"
+                  >
                     <Hash :size="15" aria-hidden="true" />
                   </span>
                   <span
@@ -2483,7 +2497,12 @@ onBeforeUnmount(() => {
           <!-- Upper Zone: Active Partner Tool (Stage / Schedules / Channels) -->
           <div class="desk-right-body">
             <template v-if="rightTab === 'stage'">
-              <div ref="stageShowcaseRef" class="desk-stage-showcase" data-testid="companion-live-stage-box">
+              <div
+                ref="stageShowcaseRef"
+                class="desk-stage-showcase"
+                :style="{ height: `${partnerSize.stageLive2dHeightPx.value}px` }"
+                data-testid="companion-live-stage-box"
+              >
                 <CompanionStage
                   v-if="activeLive2dAvatar"
                   avatar-kind="live2d"
@@ -2492,7 +2511,7 @@ onBeforeUnmount(() => {
                   :state="stageState"
                   :speaking="speaking"
                   :emotion="emotion"
-                  :height="176"
+                  :height="partnerSize.stageLive2dHeightPx.value"
                 />
                 <CompanionStage
                   v-else-if="stageSpritePetSlug"
@@ -2501,14 +2520,14 @@ onBeforeUnmount(() => {
                   :state="stageState"
                   :speaking="speaking"
                   :emotion="emotion"
-                  :height="156"
+                  :height="partnerSize.stageSpriteHeightPx.value"
                 />
                 <div v-else-if="currentCompanion" class="desk-stage-portrait">
                   <div class="desk-stage-portrait-ring" :class="`is-${headerStatus}`">
                     <CompanionAvatar
                       :companion="currentCompanion"
                       :live2d-ids="live2dSlugs"
-                      :size="76"
+                      :size="partnerSize.stagePortraitPx.value"
                       rounded="rounded"
                       :animated="true"
                       :activity="headerStatus"
@@ -4104,7 +4123,7 @@ onBeforeUnmount(() => {
 }
 
 .desk-stage-showcase {
-  height: 176px;
+  min-height: 110px;
   border-radius: 10px;
   border: 1px solid var(--border-subtle, var(--border-muted));
   background: radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--accent-primary) 8%, var(--bg-primary)), var(--bg-primary) 72%);
@@ -4112,6 +4131,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: center;
+  transition: height 140ms ease;
 }
 
 .desk-stage-portrait {
@@ -4920,6 +4940,11 @@ onBeforeUnmount(() => {
   height: 1px;
   margin: 4px 6px;
   background: var(--border-primary);
+}
+
+.desk-display-size-wrap {
+  padding: 4px 8px 6px;
+  min-width: 192px;
 }
 
 .desk-meta-name-wrap {

@@ -466,6 +466,13 @@ describe('Welcome Launchpad, Sidebar Companion Live Bar & Minimal 2-Pane Compani
     await wrapper.get('[data-testid="companion-edit-avatar-toggle"]').trigger('click')
     expect(wrapper.find('[data-testid="companion-inline-avatar-editor"]').exists()).toBe(true)
 
+    // Display options popover exposes partner display size presets & sliders
+    await wrapper.get('[data-testid="companion-display-toggle"]').trigger('click')
+    expect(wrapper.find('[data-testid="partner-display-size-control"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="partner-size-preset-large"]').trigger('click')
+    expect(wrapper.get('[data-testid="partner-size-value-sidebar"]').text()).toBe('44px')
+    await wrapper.get('[data-testid="partner-size-preset-standard"]').trigger('click')
+
     // Channels & Denv tab embeds real Denv Bridge + Partner Connectors
     await wrapper.get('[data-testid="companion-nav-channels"]').trigger('click')
     expect(wrapper.find('[data-testid="companion-denv-bridge-embedded"]').exists()).toBe(true)
