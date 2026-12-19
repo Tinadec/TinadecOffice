@@ -914,8 +914,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 18px;
-  border-bottom: 1px solid var(--border-muted);
+  padding: 14px 18px 8px;
   flex-shrink: 0;
 }
 
@@ -1010,9 +1009,8 @@ onBeforeUnmount(() => {
 .studio-tabs {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 10px 18px 0;
-  border-bottom: 1px solid var(--border-muted);
+  gap: 4px;
+  padding: 4px 18px 10px;
   overflow-x: auto;
   flex-shrink: 0;
 }
@@ -1023,25 +1021,26 @@ onBeforeUnmount(() => {
   flex-wrap: nowrap;
   align-items: center;
   gap: 6px;
-  padding: 8px 12px;
+  padding: 6px 12px;
   border: 0;
-  border-bottom: 2px solid transparent;
+  border-radius: 8px;
   background: transparent;
   color: var(--text-muted);
   font-size: 12.5px;
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
-  transition: color 120ms ease, border-color 120ms ease;
+  transition: color 120ms ease, background-color 120ms ease;
 }
 
 .studio-tab:hover {
   color: var(--text-primary);
+  background: var(--surface-hover);
 }
 
 .studio-tab.active {
   color: var(--text-primary);
-  border-bottom-color: var(--accent-primary);
+  background: var(--surface-selected, var(--surface-raised));
   font-weight: 600;
 }
 

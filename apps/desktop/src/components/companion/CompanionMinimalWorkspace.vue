@@ -2923,7 +2923,7 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-/* Outer Frameless Canvas matching Tinadec Main Window */
+/* Outer Frameless Canvas — transparent so the synced main-window background layer shines through */
 .companion-desk-shell {
   position: relative;
   display: flex;
@@ -2933,13 +2933,13 @@ onBeforeUnmount(() => {
   gap: 0;
   box-sizing: border-box;
   overflow: hidden;
-  background: var(--bg-primary);
+  background: transparent;
   color: var(--text-primary);
   font-family: var(--font-sans, inherit);
 }
 
 :global(:root[data-theme="light"]) .companion-desk-shell {
-  background: var(--bg-tertiary);
+  background: transparent;
 }
 
 .companion-desk-shell.is-resizing {
@@ -2951,8 +2951,8 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  border-radius: 12px;
-  border: 1px solid var(--border-default);
+  border-radius: 14px;
+  border: 1px solid var(--material-panel-border, var(--border-card, var(--border-default)));
   background: var(--surface-section, var(--bg-secondary));
   box-shadow: var(--shadow-card-subtle);
   overflow: hidden;
@@ -3431,10 +3431,9 @@ onBeforeUnmount(() => {
   border-color: var(--border-card-active, var(--border-muted));
 }
 
-/* Quiet Single-Row Footer */
+/* Quiet Single-Row Footer — borderless floating rhythm */
 .desk-nav-footer {
-  padding: 6px 8px;
-  border-top: 1px solid var(--border-subtle, var(--border-muted));
+  padding: 8px 8px 10px;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -3574,11 +3573,10 @@ onBeforeUnmount(() => {
   overflow: hidden;
 }
 
-/* ── CARD 2: Center Main Conversation Stage Card ─────────────── */
+/* ── CARD 2: Center Main Conversation Stage Card (inherits global panel material) ── */
 .desk-stage-card {
   flex: 1;
   min-width: 0;
-  background: var(--bg-primary);
 }
 
 .desk-stage-header {
@@ -3588,7 +3586,6 @@ onBeforeUnmount(() => {
   gap: 10px;
   height: 48px;
   padding: 0 14px;
-  border-bottom: 1px solid var(--border-subtle, var(--border-muted));
   flex-shrink: 0;
 }
 
@@ -3597,10 +3594,12 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 7px;
   height: 30px;
-  padding: 0 10px 0 6px;
+  padding: 0 11px 0 6px;
   border-radius: 999px;
-  border: 1px solid var(--border-subtle, var(--border-muted));
-  background: color-mix(in srgb, var(--surface-section) 82%, transparent);
+  border: 0;
+  background: color-mix(in srgb, var(--surface-raised, var(--bg-tertiary)) 72%, transparent);
+  backdrop-filter: var(--material-filter-raised, none);
+  -webkit-backdrop-filter: var(--material-filter-raised, none);
   max-width: 280px;
 }
 
@@ -3681,14 +3680,17 @@ onBeforeUnmount(() => {
   color: var(--text-primary);
 }
 
-/* Inline Work Session Dispatch Panel */
+/* Inline Work Session Dispatch Panel — floating inset island, no slice line */
 .desk-dispatch-bar {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px 16px 12px;
-  border-bottom: 1px solid var(--border-subtle, var(--border-muted));
-  background: var(--surface-section);
+  margin: 0 12px 8px;
+  padding: 10px 14px 12px;
+  border-radius: 12px;
+  background: var(--surface-raised, var(--surface-section));
+  backdrop-filter: var(--material-filter-raised, none);
+  -webkit-backdrop-filter: var(--material-filter-raised, none);
   flex-shrink: 0;
 }
 
@@ -4073,8 +4075,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 10px;
-  border-bottom: 1px solid var(--border-subtle, var(--border-muted));
+  padding: 10px 10px 4px;
   flex-shrink: 0;
 }
 
@@ -4124,9 +4125,13 @@ onBeforeUnmount(() => {
 
 .desk-stage-showcase {
   min-height: 110px;
-  border-radius: 10px;
-  border: 1px solid var(--border-subtle, var(--border-muted));
-  background: radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--accent-primary) 8%, var(--bg-primary)), var(--bg-primary) 72%);
+  border-radius: 12px;
+  border: 0;
+  background: radial-gradient(
+    circle at 50% 42%,
+    color-mix(in srgb, var(--accent-primary) 10%, var(--surface-raised, var(--bg-primary))),
+    color-mix(in srgb, var(--surface-section, var(--bg-primary)) 58%, transparent) 78%
+  );
   overflow: hidden;
   display: flex;
   align-items: center;
@@ -4232,9 +4237,9 @@ onBeforeUnmount(() => {
 
 .desk-sub-item {
   padding: 10px;
-  border-radius: 9px;
-  border: 1px solid var(--border-subtle, var(--border-muted));
-  background: var(--bg-primary);
+  border-radius: 10px;
+  border: 0;
+  background: var(--surface-raised, var(--surface-section));
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -4276,11 +4281,12 @@ onBeforeUnmount(() => {
   background: #10b981;
 }
 
-/* Lower Zone of Card 3: Collapsible Partner Inbox (DS Bot inspired) */
+/* Lower Zone of Card 3: Floating Inset Partner Inbox Island (zero divider line) */
 .desk-inbox-dock {
   flex-shrink: 0;
-  border-top: 1px solid var(--border-subtle, var(--border-muted));
-  background: color-mix(in srgb, var(--bg-primary) 42%, var(--surface-section));
+  margin: 0 8px 8px;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--surface-raised, var(--surface-section)) 68%, transparent);
   display: flex;
   flex-direction: column;
   max-height: 44%;
@@ -4344,8 +4350,8 @@ onBeforeUnmount(() => {
 .desk-inbox-row {
   padding: 8px 9px;
   border-radius: 8px;
-  border: 1px solid var(--border-subtle, var(--border-muted));
-  background: var(--bg-primary);
+  border: 0;
+  background: var(--surface-section);
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -4555,9 +4561,8 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  margin: 2px 6px 6px 26px;
-  padding-left: 8px;
-  border-left: 1px solid var(--border-default);
+  margin: 2px 6px 6px 24px;
+  padding-left: 4px;
 }
 
 .desk-subtopic-row {
@@ -4772,9 +4777,8 @@ onBeforeUnmount(() => {
 }
 
 .desk-popover-divider {
-  height: 1px;
-  background: var(--border-muted);
-  margin: 2px 0;
+  height: 0;
+  margin: 5px 0;
 }
 
 .desk-bridge-info-line {
@@ -4924,9 +4928,11 @@ onBeforeUnmount(() => {
 .desk-studio-sheet {
   width: min(840px, 94vw);
   height: min(680px, 88vh);
-  border-radius: 14px;
-  border: 1px solid var(--border-default);
-  background: var(--bg-secondary);
+  border-radius: 16px;
+  border: 1px solid var(--material-floating-border, var(--border-default));
+  background: var(--material-floating-bg, var(--bg-secondary));
+  backdrop-filter: var(--material-floating-filter, none);
+  -webkit-backdrop-filter: var(--material-floating-filter, none);
   box-shadow: var(--shadow-elevated);
   overflow: auto;
   padding: 16px;
@@ -4937,9 +4943,8 @@ onBeforeUnmount(() => {
 }
 
 .desk-menu-divider {
-  height: 1px;
-  margin: 4px 6px;
-  background: var(--border-primary);
+  height: 0;
+  margin: 6px 0;
 }
 
 .desk-display-size-wrap {
@@ -4986,10 +4991,10 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 8px;
-  border-radius: 9px;
-  border: 1px solid var(--border-primary);
-  background: var(--bg-tertiary);
+  padding: 6px 9px;
+  border-radius: 10px;
+  border: 0;
+  background: var(--surface-raised, var(--bg-tertiary));
 }
 
 .desk-quick-model-label {
@@ -5006,7 +5011,7 @@ onBeforeUnmount(() => {
   padding: 3px 6px;
   border: 1px solid transparent;
   border-radius: 6px;
-  background: var(--bg-primary);
+  background: var(--surface-input, var(--bg-primary));
   color: var(--text-primary);
   font-size: 11.5px;
   font-family: inherit;
@@ -5034,8 +5039,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 13px 16px;
-  border-bottom: 1px solid var(--border-primary);
+  padding: 14px 18px 8px;
 }
 
 .desk-library-title-wrap {

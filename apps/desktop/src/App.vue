@@ -71,15 +71,28 @@ function hashRoutePath(hash: string): string {
   const query = hash.indexOf('?')
   return query === -1 ? hash : hash.slice(0, query)
 }
+function isCompanionOverviewHash(hash: string): boolean {
+  if (hashRoutePath(hash) !== '#/companion') return false
+  const qIdx = hash.indexOf('?')
+  if (qIdx === -1) return false
+  return new URLSearchParams(hash.slice(qIdx + 1)).get('mode') === 'overview'
+}
 const isCompanionWindow = hashRoutePath(window.location.hash) === '#/companion'
+const isCompanionOverview = ref(isCompanionOverviewHash(window.location.hash))
+// Only the transparent always-on-top capsule/panel and pet window skip the background layer.
+// Partner Desk (`#/companion?mode=overview`) shares the full window background, theme, accent & material!
 const isStandaloneWindow = isPetWindow || isCompanionWindow
+const showsBackgroundLayer = computed(() => !isPetWindow && (!isCompanionWindow || isCompanionOverview.value))
+function syncCompanionOverviewHash(): void {
+  isCompanionOverview.value = isCompanionOverviewHash(window.location.hash)
+}
 if (!isChildWindow && !isStandaloneWindow) {
   armStartupSplashGate()
 } else {
   openStartupSplashGate('bypass')
 }
-if (!isStandaloneWindow) {
-  useUiPreferences({ streamEvents: !isChildWindow })
+if (!isPetWindow && (!isCompanionWindow || isCompanionOverview.value)) {
+  useUiPreferences({ streamEvents: !isChildWindow && !isCompanionWindow })
 }
 const { t } = useI18n()
 setGraphSeedPackTranslator((key, params) => String(t(key, params ?? {})))
@@ -259,6 +272,7 @@ watch(
 )
 
 onMounted(() => {
+  window.addEventListener('hashchange', syncCompanionOverviewHash)
   if (!isStandaloneWindow) {
     if (!isChildWindow && !splashGateOpen.value) {
       splashFallbackTimer = setTimeout(() => {
@@ -300,6 +314,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('hashchange', syncCompanionOverviewHash)
   if (splashFallbackTimer !== undefined) {
     clearTimeout(splashFallbackTimer)
     splashFallbackTimer = undefined
@@ -319,23 +334,10 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <RouterView v-if="isStandaloneWindow" />
-
-  <template v-else>
-  <!-- Keep one Vue splash node through route preparation and CSS departure.
-       Home readiness includes saved layout, fonts and measured paint frames. -->
-  <AppSplash
-    v-if="!isChildWindow && !isPetWindow"
-    :class="{ 'app-splash--leaving': entryReady }"
-    :aria-hidden="entryReady ? 'true' : undefined"
-  />
-
-  <!-- Background Layer — rendered behind splash during route preparation.
-       INTENTIONALLY OUTSIDE any <Transition> / transformed ancestor:
-       CSS position:fixed degrades to absolute inside a transformed parent,
-       which would make the background slide with the page (see comment below).
-       This div is the stable, static foundation of the entire window. -->
+  <!-- Background Layer for main shell AND Partner Desk (`#/companion?mode=overview`).
+       Floating companion capsule/panel and pet window remain transparent. -->
   <div
+    v-if="showsBackgroundLayer"
     class="background-layer"
     :class="{ 'background-layer--none': backgroundSettings.type === 'none' }"
   >
@@ -378,6 +380,19 @@ onBeforeUnmount(() => {
     <!-- When type === 'none', the layer is empty but still has --bg-primary
          from .background-layer--none CSS class. -->
   </div>
+
+  <div v-if="isStandaloneWindow" :class="{ 'main-content': showsBackgroundLayer }">
+    <RouterView />
+  </div>
+
+  <template v-else>
+  <!-- Keep one Vue splash node through route preparation and CSS departure.
+       Home readiness includes saved layout, fonts and measured paint frames. -->
+  <AppSplash
+    v-if="!isChildWindow && !isPetWindow"
+    :class="{ 'app-splash--leaving': entryReady }"
+    :aria-hidden="entryReady ? 'true' : undefined"
+  />
 
   <!-- Main content shell.
        页面入场动画由各页面（如 HomePage）内部触发，

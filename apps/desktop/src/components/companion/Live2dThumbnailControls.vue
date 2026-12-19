@@ -347,8 +347,7 @@ function resetThumb() {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding-top: 4px;
-  border-top: 1px solid var(--border-muted);
+  padding-top: 6px;
 }
 
 .live2d-toggle-row {

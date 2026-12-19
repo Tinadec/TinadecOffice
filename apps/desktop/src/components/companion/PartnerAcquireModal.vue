@@ -779,8 +779,10 @@ function byteLength(text: string): number {
   width: min(620px, 100%);
   max-height: min(86vh, 740px);
   border-radius: 16px;
-  border: 1px solid var(--border-primary);
-  background: var(--bg-overlay, var(--bg-secondary));
+  border: 1px solid var(--material-floating-border, var(--border-primary));
+  background: var(--material-floating-bg, var(--bg-overlay, var(--bg-secondary)));
+  backdrop-filter: var(--material-floating-filter, none);
+  -webkit-backdrop-filter: var(--material-floating-filter, none);
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.28);
   overflow: hidden;
 }
@@ -982,9 +984,7 @@ function byteLength(text: string): number {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 0 11px 11px;
-  border-top: 1px solid var(--border-primary);
-  padding-top: 10px;
+  padding: 2px 11px 12px;
 }
 
 .acquire-switch-row {

@@ -695,8 +695,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 9px 10px 8px 12px;
-  border-bottom: 1px solid var(--border-muted);
+  padding: 10px 10px 6px 12px;
 }
 
 .whisper-identity {
@@ -840,9 +839,10 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 7px;
-  padding: 8px 12px 9px;
-  border-bottom: 1px solid var(--border-muted);
-  background: color-mix(in srgb, var(--surface-section) 65%, transparent);
+  margin: 0 8px 6px;
+  padding: 8px 10px 9px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--surface-raised, var(--surface-section)) 68%, transparent);
 }
 
 .whisper-format-tabs {
@@ -878,9 +878,8 @@ onBeforeUnmount(() => {
 }
 
 .whisper-size-divider {
-  height: 1px;
-  margin: 8px 0 4px;
-  background: var(--border-primary, var(--border-muted));
+  height: 0;
+  margin: 4px 0;
 }
 
 .whisper-avatar-chip {
@@ -1064,8 +1063,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 7px 8px 8px 10px;
-  border-top: 1px solid var(--border-muted);
+  padding: 6px 8px 9px 10px;
 }
 
 .whisper-input {

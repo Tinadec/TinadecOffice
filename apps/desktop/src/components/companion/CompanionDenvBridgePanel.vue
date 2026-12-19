@@ -396,8 +396,7 @@ onMounted(() => {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 18px;
-  border-bottom: 1px solid var(--border-muted);
+  padding: 12px 18px 8px;
   flex-shrink: 0;
 }
 
@@ -682,8 +681,7 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border-muted);
+  padding-top: 8px;
 }
 
 .sync-drawer-head {
