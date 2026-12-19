@@ -514,6 +514,8 @@ export const companionApi = {
 
   listCompanions: (includeArchived?: boolean) =>
     request<CompanionSummary[]>(`/api/v1/companions${query({ include_archived: includeArchived })}`),
+  ensureDefaultCompanion: () =>
+    request<{ created: boolean; companion: CompanionDetail }>('/api/v1/companions/ensure-default', { method: 'POST' }),
   getCompanion: (id: string) => request<CompanionDetail>(`/api/v1/companions/${encodeURIComponent(id)}`),
   createCompanion: (input: CompanionCreateInput) =>
     request<CompanionDetail>('/api/v1/companions', { method: 'POST', body: JSON.stringify(input) }),
@@ -1171,7 +1173,9 @@ async function bridged<T>(method: CompanionBridgeMethod, path: string, body?: un
 export const companionBridge = {
   listCompanions: (includeArchived?: boolean) =>
     bridged<CompanionSummary[]>('GET', `/api/v1/companions${query({ include_archived: includeArchived })}`),
+  listCompanionAvatars: () => bridged<CompanionAvatar[]>('GET', '/api/v1/companion-avatars'),
   getCompanion: (id: string) => bridged<CompanionDetail>('GET', `/api/v1/companions/${encodeURIComponent(id)}`),
+
 
   listConversations: (id: string) =>
     bridged<CompanionConversation[]>('GET', `/api/v1/companions/${encodeURIComponent(id)}/conversations`),

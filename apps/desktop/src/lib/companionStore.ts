@@ -124,6 +124,7 @@ let unsubscribeFeed: (() => void) | null = null
 let inflight: Promise<void> | null = null
 let generation = 0
 let stopped = false
+let defaultSeedAttempted = false
 
 function visible(): boolean {
   return typeof document === 'undefined' || document.visibilityState === 'visible'
@@ -164,6 +165,39 @@ async function refreshCompanionSources(only: CompanionSource[] | null): Promise<
     if (token !== generation) return
     if (companionPage.status === 'fulfilled') apply('companions', companionPage.value, companions)
     else fail('companions', companionPage.reason)
+    // First-boot auto-seed: if a fresh tenant has 0 active companions, idempotently ensure the
+    // built-in default autonomous partner (Tina) exists so Partner Desk is immediately ready to chat.
+    if (
+      wants('companions')
+      && !defaultSeedAttempted
+      && canAccessBackend.value
+      && companionPage.status === 'fulfilled'
+      && Array.isArray(companionPage.value)
+      && companionPage.value.length === 0
+      && typeof companionApi.ensureDefaultCompanion === 'function'
+    ) {
+      defaultSeedAttempted = true
+      try {
+        const seeded = await companionApi.ensureDefaultCompanion()
+        if (seeded?.companion && token === generation) {
+          const [reloadedCompanions, reloadedConvs, reloadedSettings] = await Promise.allSettled([
+            companionApi.listCompanions(),
+            companionApi.listAllConversations({ limit: 100 }),
+            companionApi.getSettings(),
+          ])
+          if (token === generation) {
+            if (reloadedCompanions.status === 'fulfilled') apply('companions', reloadedCompanions.value, companions)
+            if (reloadedConvs.status === 'fulfilled') apply('conversations', reloadedConvs.value, conversations)
+            if (reloadedSettings.status === 'fulfilled' && reloadedSettings.value) settings.value = reloadedSettings.value
+            if (!selectedCompanionId.value && seeded.companion.id) {
+              selectedCompanionId.value = seeded.companion.id
+            }
+          }
+        }
+      } catch {
+        // Best-effort auto-seed; never blocks the UI if offline or running against an older Core.
+      }
+    }
     if (activityPage.status === 'fulfilled') apply('activity', activityPage.value, activity)
     else fail('activity', activityPage.reason)
     if (conversationPage.status === 'fulfilled') apply('conversations', conversationPage.value, conversations)

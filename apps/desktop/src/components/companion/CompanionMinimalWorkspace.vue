@@ -12,11 +12,14 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Download,
+  FileArchive,
   FolderOpen,
   Globe,
   Hash,
   Home,
   Inbox,
+  Library,
   Link2,
   Loader2,
   MessageSquare,
@@ -27,6 +30,7 @@ import {
   PanelLeftOpen,
   PanelRight,
   Pause,
+  Pencil,
   Play,
   Plus,
   Radio,
@@ -49,9 +53,12 @@ import CompanionProfileStudio from '@/components/companion/CompanionProfileStudi
 import CompanionRecruitmentCard from '@/components/companion/CompanionRecruitmentCard.vue'
 import CompanionSchedulePlanTodoPanel from '@/components/companion/CompanionSchedulePlanTodoPanel.vue'
 import Live2dThumbnailControls from '@/components/companion/Live2dThumbnailControls.vue'
+import PartnerAcquireModal, { type PartnerAcquireTab } from '@/components/companion/PartnerAcquireModal.vue'
 import CompanionAvatarPicker from '@/settings/sections/companion/CompanionAvatarPicker.vue'
 import CompanionConnectionPanel from '@/settings/sections/companion/CompanionConnectionPanel.vue'
+import PetsSection from '@/settings/sections/PetsSection.vue'
 import CompanionStage from '@/components/pets/CompanionStage.vue'
+import { buildPartnerBundle, downloadPartnerBundle } from '@/lib/partnerBundle'
 import PixelPetSprite from '@/components/composerPet/PixelPetSprite.vue'
 import { IntelligentUiStream } from '@/components/intelligentUi'
 import { useAgentAvatars } from '@/composables/useAgentAvatars'
@@ -72,6 +79,7 @@ import {
   type CompanionAvatar as CompanionAvatarAsset,
   type CompanionConnectionOverview,
   type CompanionConversation,
+  type CompanionDetail,
   type CompanionMessage,
   type CompanionRecruitmentEvent,
   type CompanionSummary,
@@ -138,11 +146,24 @@ const channelSubTab = ref<ChannelSubTab>('denv')
 const inboxExpanded = ref(true)
 const stageShowcaseRef = ref<HTMLElement | null>(null)
 
-// Inline Avatar Editor & Full Profile Studio modal
+// Inline Avatar Editor, Quick Settings, Acquisition Modal, Asset Library & Full Profile Studio
 const avatarEditorOpen = ref(false)
 const avatarDraft = ref('')
 const savingAvatar = ref(false)
 const profileStudioOpen = ref(false)
+const acquireModalOpen = ref(false)
+const acquireModalTab = ref<PartnerAcquireTab>('blank')
+const assetLibraryOpen = ref(false)
+
+// Quick inline Partner Settings (Name/Tagline + Brain Model selector + Bundle Export)
+const quickEditOpen = ref(false)
+const quickEditName = ref('')
+const quickEditTagline = ref('')
+const savingQuickEdit = ref(false)
+const quickModelOptions = ref<Array<{ value: string; label: string }>>([])
+const quickModelValue = ref('')
+const savingQuickModel = ref(false)
+const exportingBundle = ref(false)
 
 // DS Bot-inspired Left Sidebar state (collapsible to 58px avatar rail, searchable, display options)
 const NAV_WIDTH_KEY = 'tinadec.companionDesk.navWidth.v1'
@@ -656,9 +677,164 @@ function toggleCreateGroupMember(companionId: string): void {
 }
 
 function openCreateCompanionForm(): void {
+  openAcquireModal('blank')
+}
+
+function openAcquireModal(tab: PartnerAcquireTab = 'blank'): void {
   createMenuOpen.value = false
+  createOpen.value = false
   createGroupOpen.value = false
-  createOpen.value = true
+  acquireModalTab.value = tab
+  acquireModalOpen.value = true
+}
+
+function openAssetLibrary(): void {
+  createMenuOpen.value = false
+  assetLibraryOpen.value = true
+}
+
+async function handlePartnerCreated(created: CompanionDetail): Promise<void> {
+  acquireModalOpen.value = false
+  if (canAccessBackend.value) {
+    await refreshCompanionCenter().catch(() => {})
+  }
+  if (!companionStoreList.value.some((item) => item.id === created.id)) {
+    companionStoreList.value = [created as unknown as CompanionSummary, ...companionStoreList.value]
+  }
+  activeTopicId.value = null
+  activeTopicParentGroupId.value = null
+  selectConversation(null)
+  selectCompanion(created.id)
+  actionNotice.value = t('partnerAcquire.createdNotice', { name: created.name })
+  setTimeout(() => { actionNotice.value = '' }, 3200)
+}
+
+function handleLive2dImported(avatar: CompanionAvatarAsset): void {
+  if (!live2dAvatars.value.some((item) => item.id === avatar.id)) {
+    live2dAvatars.value = [avatar, ...live2dAvatars.value]
+  }
+  void sessionPartner.refreshCatalog()
+}
+
+async function handleAssetLibraryChanged(): Promise<void> {
+  if (!canAccessBackend.value) return
+  try {
+    live2dAvatars.value = await companionApi.listCompanionAvatars()
+  } catch {
+    // ignore transient offline error
+  }
+  void sessionPartner.refreshCatalog()
+}
+
+function openQuickEdit(): void {
+  const bot = currentCompanion.value
+  if (!bot) return
+  quickEditName.value = bot.name
+  quickEditTagline.value = bot.tagline ?? ''
+  quickEditOpen.value = true
+}
+
+async function saveQuickEdit(): Promise<void> {
+  const bot = currentCompanion.value
+  const nextName = quickEditName.value.trim()
+  if (!bot || !nextName || savingQuickEdit.value) return
+  savingQuickEdit.value = true
+  try {
+    const nextTagline = quickEditTagline.value.trim() || null
+    if (canAccessBackend.value) {
+      try {
+        const detail = await companionApi.getCompanion(bot.id)
+        await companionApi.patchCompanion(bot.id, detail.revision, {
+          name: nextName,
+          tagline: nextTagline,
+        })
+        await refreshCompanionCenter().catch(() => {})
+      } catch {
+        companionStoreList.value = companionStoreList.value.map((item) =>
+          item.id === bot.id ? { ...item, name: nextName, tagline: nextTagline } : item,
+        )
+      }
+    } else {
+      companionStoreList.value = companionStoreList.value.map((item) =>
+        item.id === bot.id ? { ...item, name: nextName, tagline: nextTagline } : item,
+      )
+    }
+    quickEditOpen.value = false
+  } finally {
+    savingQuickEdit.value = false
+  }
+}
+
+async function loadQuickModelState(): Promise<void> {
+  const bot = currentCompanion.value
+  if (!bot) {
+    quickModelValue.value = ''
+    return
+  }
+  const provId = (bot as { model_provider_id?: string | null }).model_provider_id
+  const modName = (bot as { model?: string | null }).model
+  quickModelValue.value = provId ? `${provId}|${modName ?? ''}` : ''
+
+  if (!canAccessBackend.value || typeof api.listModelProviders !== 'function') return
+  try {
+    const providers = await api.listModelProviders()
+    const opts: Array<{ value: string; label: string }> = []
+    for (const provider of providers) {
+      if (!provider.enabled) continue
+      const models = provider.models?.length ? provider.models : provider.model ? [provider.model] : []
+      if (models.length === 0) {
+        opts.push({ value: `${provider.id}|`, label: provider.display_name })
+      } else {
+        for (const m of models) {
+          opts.push({ value: `${provider.id}|${m}`, label: `${provider.display_name} · ${m}` })
+        }
+      }
+    }
+    quickModelOptions.value = opts
+  } catch {
+    // ignore transient offline error
+  }
+}
+
+async function handleQuickModelChange(event: Event): Promise<void> {
+  const bot = currentCompanion.value
+  if (!bot || savingQuickModel.value) return
+  const nextVal = (event.target as HTMLSelectElement).value
+  quickModelValue.value = nextVal
+  savingQuickModel.value = true
+  try {
+    if (canAccessBackend.value) {
+      const detail = await companionApi.getCompanion(bot.id)
+      await companionApi.patchCompanion(bot.id, detail.revision, { model: nextVal })
+      await refreshCompanionCenter().catch(() => {})
+    }
+  } catch {
+    // ignore transient offline error
+  } finally {
+    savingQuickModel.value = false
+  }
+}
+
+async function handleExportPartnerBundle(): Promise<void> {
+  const bot = currentCompanion.value
+  if (!bot || exportingBundle.value) return
+  exportingBundle.value = true
+  try {
+    let detail = null
+    if (canAccessBackend.value) {
+      try {
+        detail = await companionApi.getCompanion(bot.id)
+      } catch {
+        detail = null
+      }
+    }
+    const bundle = buildPartnerBundle(bot, detail)
+    downloadPartnerBundle(bundle)
+    actionNotice.value = t('partnerAcquire.exportedNotice', { name: bot.name })
+    setTimeout(() => { actionNotice.value = '' }, 2800)
+  } finally {
+    exportingBundle.value = false
+  }
 }
 
 function openCreateGroupForm(): void {
@@ -1049,7 +1225,9 @@ function pickDispatchPartner(option: SessionPartnerOption): void {
     slug: option.slug,
     name: option.name,
     avatarSrc: option.avatarSrc ?? null,
+    entryModelJson: option.entryModelJson ?? null,
     dispatchedByCompanionId: currentCompanion.value?.id ?? null,
+
   }
 }
 
@@ -1195,6 +1373,8 @@ watch(
   [() => currentCompanion.value?.id, () => activeGroup.value?.id, () => activeTopicId.value],
   () => {
     avatarEditorOpen.value = false
+    quickEditOpen.value = false
+    void loadQuickModelState()
     void loadConversationMessages()
   },
   { immediate: true },
@@ -1437,7 +1617,7 @@ onBeforeUnmount(() => {
 
               <div
                 v-if="createMenuOpen"
-                class="desk-display-popover"
+                class="desk-display-popover desk-create-popover"
                 role="menu"
                 data-testid="companion-create-menu"
               >
@@ -1446,11 +1626,23 @@ onBeforeUnmount(() => {
                   role="menuitem"
                   class="desk-display-option"
                   data-testid="companion-create-bot-option"
-                  @click="openCreateCompanionForm"
+                  @click="openAcquireModal('blank')"
+                >
+                  <span class="desk-create-menu-item">
+                    <UserPlus :size="13" />
+                    <span>{{ t('partnerAcquire.menuCreatePartner') }}</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  class="desk-display-option"
+                  data-testid="companion-create-templates-option"
+                  @click="openAcquireModal('templates')"
                 >
                   <span class="desk-create-menu-item">
                     <Sparkles :size="13" />
-                    <span>{{ t('companionDesk.newCompanion') }}</span>
+                    <span>{{ t('partnerAcquire.menuTemplatesAwaken') }}</span>
                   </span>
                 </button>
                 <button
@@ -1463,6 +1655,31 @@ onBeforeUnmount(() => {
                   <span class="desk-create-menu-item">
                     <Users :size="13" />
                     <span>{{ t('companionDesk.newGroup') }}</span>
+                  </span>
+                </button>
+                <div class="desk-menu-divider" role="separator" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  class="desk-display-option"
+                  data-testid="companion-create-import-option"
+                  @click="openAcquireModal('import')"
+                >
+                  <span class="desk-create-menu-item">
+                    <FileArchive :size="13" />
+                    <span>{{ t('partnerAcquire.menuImportBundle') }}</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  class="desk-display-option"
+                  data-testid="companion-open-asset-library"
+                  @click="openAssetLibrary"
+                >
+                  <span class="desk-create-menu-item">
+                    <Library :size="13" />
+                    <span>{{ t('partnerAcquire.menuAssetLibrary') }}</span>
                   </span>
                 </button>
               </div>
@@ -2302,21 +2519,82 @@ onBeforeUnmount(() => {
               </div>
 
               <div v-if="currentCompanion" class="desk-meta-block">
-                <div class="desk-meta-row">
-                  <span class="desk-meta-name">{{ currentCompanion.name }}</span>
-                  <button
-                    type="button"
-                    class="desk-autonomy-btn"
-                    @click="toggleAutonomyPause"
+                <template v-if="quickEditOpen">
+                  <form class="desk-quick-edit-form" data-testid="companion-quick-edit-form" @submit.prevent="saveQuickEdit">
+                    <input
+                      v-model="quickEditName"
+                      type="text"
+                      maxlength="60"
+                      class="desk-mini-input"
+                      :placeholder="t('partnerAcquire.nameLabel')"
+                      required
+                    />
+                    <input
+                      v-model="quickEditTagline"
+                      type="text"
+                      maxlength="140"
+                      class="desk-mini-input"
+                      :placeholder="t('partnerAcquire.taglinePlaceholder')"
+                    />
+                    <div class="desk-inline-create-actions">
+                      <button type="button" class="desk-mini-btn" @click="quickEditOpen = false">
+                        {{ t('common.cancel') }}
+                      </button>
+                      <button type="submit" class="desk-mini-btn is-primary" :disabled="!quickEditName.trim() || savingQuickEdit">
+                        {{ t('settings.save') }}
+                      </button>
+                    </div>
+                  </form>
+                </template>
+                <template v-else>
+                  <div class="desk-meta-row">
+                    <div class="desk-meta-name-wrap">
+                      <span class="desk-meta-name">{{ currentCompanion.name }}</span>
+                      <button
+                        type="button"
+                        class="desk-meta-pencil"
+                        :title="t('partnerAcquire.quickEditIdentity')"
+                        :aria-label="t('partnerAcquire.quickEditIdentity')"
+                        data-testid="companion-quick-edit-btn"
+                        @click="openQuickEdit"
+                      >
+                        <Pencil :size="11" />
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      class="desk-autonomy-btn"
+                      @click="toggleAutonomyPause"
+                    >
+                      <Play v-if="currentCompanion.autonomy_paused" :size="11" />
+                      <Pause v-else :size="11" />
+                      <span>{{ currentCompanion.autonomy_paused ? t('companionDesk.autonomyPaused') : t('companionDesk.autonomyActive') }}</span>
+                    </button>
+                  </div>
+                  <p v-if="currentCompanion.tagline" class="desk-meta-tagline">
+                    {{ currentCompanion.tagline }}
+                  </p>
+                </template>
+
+                <!-- Simplified Brain Model Quick Selector (defaults to host default, zero setup required) -->
+                <div class="desk-quick-model-row" data-testid="companion-quick-model-row">
+                  <label class="desk-quick-model-label" for="partner-quick-model-select">
+                    {{ t('partnerAcquire.quickModelLabel') }}
+                  </label>
+                  <select
+                    id="partner-quick-model-select"
+                    :value="quickModelValue"
+                    class="desk-quick-model-select"
+                    :disabled="savingQuickModel"
+                    data-testid="companion-quick-model-select"
+                    @change="handleQuickModelChange"
                   >
-                    <Play v-if="currentCompanion.autonomy_paused" :size="11" />
-                    <Pause v-else :size="11" />
-                    <span>{{ currentCompanion.autonomy_paused ? t('companionDesk.autonomyPaused') : t('companionDesk.autonomyActive') }}</span>
-                  </button>
+                    <option value="">{{ t('partnerAcquire.modelHostDefault') }}</option>
+                    <option v-for="opt in quickModelOptions" :key="opt.value" :value="opt.value">
+                      {{ opt.label }}
+                    </option>
+                  </select>
                 </div>
-                <p v-if="currentCompanion.tagline" class="desk-meta-tagline">
-                  {{ currentCompanion.tagline }}
-                </p>
 
                 <div class="desk-stage-edit-actions">
                   <button
@@ -2338,6 +2616,17 @@ onBeforeUnmount(() => {
                     <SlidersHorizontal :size="12" />
                     <span>{{ t('companionDesk.editProfile') }}</span>
                   </button>
+                  <button
+                    type="button"
+                    class="desk-stage-edit-btn desk-stage-edit-btn--icon"
+                    :disabled="exportingBundle"
+                    :title="t('partnerAcquire.exportBundle')"
+                    :aria-label="t('partnerAcquire.exportBundle')"
+                    data-testid="companion-export-bundle-btn"
+                    @click="handleExportPartnerBundle"
+                  >
+                    <Download :size="12" />
+                  </button>
                 </div>
 
                 <!-- Live2D Thumbnail Customizer (always visible when active partner uses Live2D) -->
@@ -2350,7 +2639,7 @@ onBeforeUnmount(() => {
                   @sync-bundle-toggle="handleLive2dSyncBundleToggle"
                 />
 
-                <!-- Inline 4-Mode Avatar Picker (Vector / Custom Upload / Pixel Pet / Live2D) -->
+                <!-- Inline Equal 4-Mode Avatar Picker (Pets / Live2D / Photo / Vector) -->
                 <div v-if="avatarEditorOpen" class="desk-inline-avatar-editor" data-testid="companion-inline-avatar-editor">
                   <CompanionAvatarPicker
                     v-model="avatarDraft"
@@ -2358,6 +2647,9 @@ onBeforeUnmount(() => {
                     :companion-name="currentCompanion.name"
                     :live2d-avatars="live2dAvatars"
                     scope="partner-desk"
+                    :compact="true"
+                    @live2d-imported="handleLive2dImported"
+                    @open-library="openAssetLibrary"
                   />
                   <div class="desk-inline-create-actions">
                     <button type="button" class="desk-mini-btn" @click="avatarEditorOpen = false">
@@ -2545,6 +2837,50 @@ onBeforeUnmount(() => {
             <span v-if="inboxTotalCount > 0" class="desk-rail-badge">{{ inboxTotalCount }}</span>
           </button>
         </aside>
+      </div>
+    </div>
+
+    <!-- Unified Partner Acquisition Modal (Blank / Templates & Awaken / Import Bundle / Git) -->
+    <PartnerAcquireModal
+      v-if="acquireModalOpen"
+      :initial-tab="acquireModalTab"
+      :live2d-avatars="live2dAvatars"
+      @close="acquireModalOpen = false"
+      @created="handlePartnerCreated"
+      @live2d-imported="handleLive2dImported"
+      @open-library="acquireModalOpen = false; assetLibraryOpen = true"
+    />
+
+    <!-- Embedded Partner Asset Library (Petdex Pixel Pets + Live2D Folder Import + Cubism Core SDK) -->
+    <div
+      v-if="assetLibraryOpen"
+      class="desk-studio-backdrop"
+      data-testid="companion-asset-library-overlay"
+      @click.self="assetLibraryOpen = false"
+    >
+      <div class="desk-studio-sheet desk-library-sheet">
+        <header class="desk-library-head">
+          <div class="desk-library-title-wrap">
+            <Library :size="15" />
+            <h2 class="desk-library-title">{{ t('partnerAcquire.menuAssetLibrary') }}</h2>
+          </div>
+          <button
+            type="button"
+            class="desk-icon-btn"
+            :aria-label="t('common.close')"
+            data-testid="companion-asset-library-close"
+            @click="assetLibraryOpen = false"
+          >
+            <X :size="15" />
+          </button>
+        </header>
+        <div class="desk-library-body">
+          <PetsSection
+            :embedded="true"
+            :live2d-avatars="live2dAvatars"
+            @avatars-changed="handleAssetLibraryChanged"
+          />
+        </div>
       </div>
     </div>
 
@@ -4574,5 +4910,125 @@ onBeforeUnmount(() => {
   box-shadow: var(--shadow-elevated);
   overflow: auto;
   padding: 16px;
+}
+
+.desk-create-popover {
+  min-width: 196px;
+}
+
+.desk-menu-divider {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--border-primary);
+}
+
+.desk-meta-name-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.desk-meta-pencil {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  opacity: 0.72;
+  transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+
+.desk-meta-pencil:hover {
+  opacity: 1;
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.desk-quick-edit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.desk-quick-model-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  border: 1px solid var(--border-primary);
+  background: var(--bg-tertiary);
+}
+
+.desk-quick-model-label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.desk-quick-model-select {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 185px;
+  padding: 3px 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-size: 11.5px;
+  font-family: inherit;
+  outline: none;
+  cursor: pointer;
+}
+
+.desk-quick-model-select:focus {
+  border-color: var(--text-primary);
+}
+
+.desk-stage-edit-btn--icon {
+  flex: 0 0 auto;
+  padding: 6px 8px;
+}
+
+.desk-library-sheet {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+.desk-library-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--border-primary);
+}
+
+.desk-library-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-primary);
+}
+
+.desk-library-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.desk-library-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 14px 16px 18px;
 }
 </style>

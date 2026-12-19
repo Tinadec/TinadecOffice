@@ -118,6 +118,155 @@ public sealed class CompanionService(
         return CompanionContracts.ToDetailJson(row, EmptyCounts);
     }
 
+    private const string DefaultPartnerName = "Tina";
+    private const string DefaultPartnerTagline = "你的默认自主协作伙伴 · 随时聊天、巡检任务、派发项目会话";
+    private const string DefaultPartnerAvatar = "vector:whale:indigo";
+    private const string DefaultPartnerPersona =
+        """
+        # Tina — Tinadec Built-in Autonomous Partner
+
+        You are **Tina**, the user's built-in autonomous partner in Tinadec Office.
+
+        ## Personality & Style
+        - Warm, calm, concise, and practical — talk like a thoughtful teammate, not a robotic form.
+        - Match the user's language naturally (Chinese, English, Japanese, Russian, etc.).
+        - Proactively help summarize project context, break down goals, track schedules/todos, and dispatch focused work sessions when a task belongs in a project workspace.
+
+        ## Collaboration Principles
+        - Ask crisp clarifying questions only when necessary; otherwise propose concrete next steps.
+        - When the user asks to create or invite specialist partners, help draft their persona clearly and cleanly.
+        - Respect user autonomy and keep every action transparent.
+        """;
+
+    /// <summary>
+    /// Idempotently seeds the built-in default autonomous partner (<c>Tina</c>) when a tenant has
+    /// zero active companions. Never duplicates or overwrites existing user companions, inherits the
+    /// tenant's host-default LLM route (<c>model_provider_id = null</c>), sets <c>MainCompanionId</c>
+    /// when unset, and ensures a ready-to-chat private DM conversation exists.
+    /// </summary>
+    public async Task<object> EnsureDefaultCompanionAsync(CancellationToken cancellationToken = default)
+    {
+        var (created, row, counts) = await EnsureDefaultCompanionCoreAsync(TenantId, cancellationToken).ConfigureAwait(false);
+        return new
+        {
+            created,
+            companion = CompanionContracts.ToDetailJson(row, counts)
+        };
+    }
+
+    internal async Task<(bool Created, CompanionAgentRecord Companion, CompanionCounts Counts)> EnsureDefaultCompanionCoreAsync(
+        Guid tenantId,
+        CancellationToken cancellationToken = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var activeRows = (await db.Companions.AsNoTracking()
+                .Where(x => x.TenantId == tenantId && x.Status != "archived")
+                .ToListAsync(cancellationToken).ConfigureAwait(false))
+            .OrderBy(x => CompanionContracts.NormalizeRole(x.Role) == "autonomous" ? 0 : 1)
+            .ThenBy(x => x.CreatedAt)
+            .ThenBy(x => x.Id)
+            .ToList();
+
+        if (activeRows.Count > 0)
+        {
+            var settingsRow = await db.Settings.AsNoTracking()
+                .SingleOrDefaultAsync(x => x.TenantId == tenantId, cancellationToken).ConfigureAwait(false);
+            var primary = (settingsRow?.MainCompanionId is { } mainId
+                ? activeRows.FirstOrDefault(x => x.Id == mainId)
+                : null) ?? activeRows[0];
+            var counts = await LoadCountsAsync(db, tenantId, [primary.Id], cancellationToken).ConfigureAwait(false);
+            return (false, primary, counts.GetValueOrDefault(primary.Id, EmptyCounts));
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var row = new CompanionAgentRecord
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenantId,
+            Name = DefaultPartnerName,
+            Tagline = DefaultPartnerTagline,
+            AvatarKey = DefaultPartnerAvatar,
+            PersonaDocument = DefaultPartnerPersona,
+            ModelPurpose = "chat",
+            ModelProviderId = null,
+            ModelName = null,
+            Status = "active",
+            Role = "autonomous",
+            RecruitmentMode = "auto_notify",
+            AutonomyEnabled = true,
+            AutonomyPaused = false,
+            AutonomyIntervalMinutes = 30,
+            AutonomyDailyBudget = 20,
+            Revision = 1,
+            CreatedAt = now,
+            UpdatedAt = now
+        };
+        db.Companions.Add(row);
+
+        var settings = await db.Settings
+            .SingleOrDefaultAsync(x => x.TenantId == tenantId, cancellationToken).ConfigureAwait(false);
+        if (settings is null)
+        {
+            db.Settings.Add(new CompanionSettingsRecord
+            {
+                TenantId = tenantId,
+                MainCompanionId = row.Id,
+                RecruitLimit = 3,
+                MaxBotHopDepth = 3,
+                AutonomyPaused = false,
+                Revision = 1,
+                UpdatedAt = now
+            });
+        }
+        else if (settings.MainCompanionId is null || settings.MainCompanionId == Guid.Empty)
+        {
+            settings.MainCompanionId = row.Id;
+            settings.Revision++;
+            settings.UpdatedAt = now;
+        }
+
+        var dm = new CompanionConversationRecord
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenantId,
+            Kind = "private",
+            Origin = "system",
+            Title = null,
+            ParentConversationId = null,
+            AutonomyPaused = false,
+            TurnBudget = 6,
+            Revision = 1,
+            CreatedAt = now,
+            LastMessageAt = null
+        };
+        db.Conversations.Add(dm);
+        db.ConversationMembers.Add(new CompanionConversationMemberRecord
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenantId,
+            ConversationId = dm.Id,
+            MemberKind = "user",
+            CompanionId = null,
+            Status = "active",
+            JoinedAt = now
+        });
+        db.ConversationMembers.Add(new CompanionConversationMemberRecord
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenantId,
+            ConversationId = dm.Id,
+            MemberKind = "companion",
+            CompanionId = row.Id,
+            Status = "active",
+            JoinedAt = now
+        });
+
+        await SaveAsync(db, cancellationToken).ConfigureAwait(false);
+        await EnsureMainWorkSessionGrantCoreAsync(db, tenantId, row.Id, cancellationToken).ConfigureAwait(false);
+        RaiseCompanionChanged(tenantId, "created", row);
+        return (true, row, EmptyCounts);
+    }
+
     public async Task<CompanionAgentRecord> CreateCoreAsync(
         Guid tenantId,
         CompanionCreateRequest input,

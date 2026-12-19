@@ -411,6 +411,7 @@ describe('Welcome Launchpad, Sidebar Companion Live Bar & Minimal 2-Pane Compani
           CompanionDenvBridgePanel: true,
           CompanionConnectionPanel: true,
           CompanionProfileStudio: true,
+          PetsSection: true,
         },
       },
     }))
@@ -427,9 +428,17 @@ describe('Welcome Launchpad, Sidebar Companion Live Bar & Minimal 2-Pane Compani
     const dots = wrapper.findAll('[data-testid="companion-status-dot"]')
     expect(dots[0]?.attributes('data-status')).toBe('pending')
 
-    // Unified + menu offers both New Partner & New Group
+    // Unified + menu offers New Partner (Acquire Modal), Templates, New Group, Import, and Asset Library
     await wrapper.get('[data-testid="companion-create-toggle"]').trigger('click')
     expect(wrapper.find('[data-testid="companion-create-menu"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="companion-create-bot-option"]').trigger('click')
+    expect(wrapper.find('[data-testid="partner-acquire-modal"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="partner-acquire-tab-templates"]').trigger('click')
+    expect(wrapper.find('[data-testid="partner-acquire-panel-templates"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="partner-acquire-close"]').trigger('click')
+    expect(wrapper.find('[data-testid="partner-acquire-modal"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="companion-create-toggle"]').trigger('click')
     await wrapper.get('[data-testid="companion-create-group-option"]').trigger('click')
     expect(wrapper.find('[data-testid="companion-create-group-form"]').exists()).toBe(true)
 

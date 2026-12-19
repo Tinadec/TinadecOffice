@@ -18,6 +18,7 @@ public static class CompanionEndpoints
     {
         app.MapGet("/api/v1/companions", ListCompanions);
         app.MapPost("/api/v1/companions", CreateCompanion);
+        app.MapPost("/api/v1/companions/ensure-default", EnsureDefaultCompanion);
         app.MapGet("/api/v1/companions/browser-profiles", ListBrowserProfiles);
         app.MapGet("/api/v1/companions/{companionId:guid}", GetCompanion);
         app.MapPatch("/api/v1/companions/{companionId:guid}", PatchCompanion);
@@ -191,6 +192,11 @@ public static class CompanionEndpoints
             if (input is null) throw new CompanionException("invalid_request", "A companion body is required.", 400);
             return Ok(await service.CreateAsync(input, cancellationToken).ConfigureAwait(false));
         });
+
+    static Task<IResult> EnsureDefaultCompanion(
+        CompanionService service,
+        CancellationToken cancellationToken = default) =>
+        Run(async () => Ok(await service.EnsureDefaultCompanionAsync(cancellationToken).ConfigureAwait(false)));
 
     static Task<IResult> GetCompanion(
         Guid companionId,

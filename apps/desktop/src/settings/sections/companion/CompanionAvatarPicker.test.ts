@@ -19,7 +19,7 @@ afterEach(() => {
 })
 
 describe('CompanionAvatarPicker.vue', () => {
-  it('emits encoded vector:<shape>:<ink> values when choosing character and palette', async () => {
+  it('emits encoded vector:<shape>:<ink> values when choosing character and palette and supports shuffle', async () => {
     const wrapper = mount(CompanionAvatarPicker, {
       global: { plugins: [i18n] },
       props: {
@@ -37,6 +37,12 @@ describe('CompanionAvatarPicker.vue', () => {
     await wrapper.setProps({ modelValue: afterInk })
     await wrapper.get('[data-testid="companion-avatar-shape-whale"]').trigger('click')
     expect(wrapper.emitted('update:modelValue')?.at(-1)?.[0]).toBe('vector:whale:violet')
+
+    await wrapper.setProps({ modelValue: 'vector:whale:violet' })
+    await wrapper.get('[data-testid="companion-avatar-shuffle-btn"]').trigger('click')
+    const shuffled = wrapper.emitted('update:modelValue')?.at(-1)?.[0] as string
+    expect(shuffled).toMatch(/^vector:[a-z]+:[a-z]+$/)
+    expect(shuffled).not.toBe('vector:whale:violet')
   })
 
   it('uploads a custom local image, previews it, and supports switching back to a vector preset', async () => {
@@ -102,7 +108,7 @@ describe('CompanionAvatarPicker.vue', () => {
     expect(wrapper.get('[data-testid="companion-avatar-upload-error"]').text()).toContain('PNG')
   })
 
-  it('preserves legacy Live2D model selection in the legacy tab', async () => {
+  it('surfaces equal first-class Pets, Live2D, Photo, and Vector tabs without a legacy tab', async () => {
     const wrapper = mount(CompanionAvatarPicker, {
       global: { plugins: [i18n] },
       props: {
@@ -122,7 +128,13 @@ describe('CompanionAvatarPicker.vue', () => {
       },
     })
 
-    await wrapper.get('[data-testid="companion-avatar-tab-legacy"]').trigger('click')
+    expect(wrapper.find('[data-testid="companion-avatar-tab-pets"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="companion-avatar-tab-live2d"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="companion-avatar-tab-photo"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="companion-avatar-tab-vector"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="companion-avatar-tab-legacy"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="companion-avatar-tab-live2d"]').trigger('click')
     const radio = wrapper.get('[data-testid="companion-avatar-live2d-live2d-haru"] input')
     await radio.trigger('change')
 
