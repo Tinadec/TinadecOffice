@@ -2148,7 +2148,7 @@ export default {
     title: "Настройки",
     back: "Назад",
     personal: "Личное",
-    personalLogin: "Войти",
+    personalLogin: "Войти через GitHub",
     personalLogout: "Выйти",
     personalNotLoggedIn: "Вы не вошли",
     personalAvatar: "Аватар",

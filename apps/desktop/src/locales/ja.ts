@@ -2148,7 +2148,7 @@ export default {
     title: "設定",
     back: "戻る",
     personal: "個人",
-    personalLogin: "ログイン",
+    personalLogin: "GitHub でログイン / 登録",
     personalLogout: "ログアウト",
     personalNotLoggedIn: "未ログイン",
     personalAvatar: "アバター",

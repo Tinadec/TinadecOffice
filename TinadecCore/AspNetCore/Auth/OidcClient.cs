@@ -53,10 +53,17 @@ public sealed class OidcClient
         string? redirectUriOverride,
         CancellationToken ct)
     {
-        var d = await GetDiscoveryAsync(ct).ConfigureAwait(false);
         var effectiveRedirectUri = string.IsNullOrWhiteSpace(redirectUriOverride)
             ? _options.RedirectUri
             : redirectUriOverride.Trim();
+        if (_options.IsDenvOfficialMode)
+        {
+            var sep = effectiveRedirectUri.Contains('?') ? '&' : '?';
+            var returnTo = $"{effectiveRedirectUri}{sep}state={Uri.EscapeDataString(state)}";
+            var officialBase = _options.DenvOfficialUrl.TrimEnd('/');
+            return $"{officialBase}/api/v1/auth/github/start?intent=desktop_login&return_to={Uri.EscapeDataString(returnTo)}";
+        }
+        var d = await GetDiscoveryAsync(ct).ConfigureAwait(false);
         var query = string.Join('&',
             "response_type=code",
             $"client_id={Uri.EscapeDataString(_options.ClientId)}",
@@ -81,6 +88,10 @@ public sealed class OidcClient
         string? redirectUriOverride,
         CancellationToken ct)
     {
+        if (_options.IsDenvOfficialMode)
+        {
+            return await ExchangeDenvOfficialAsync(code, ct).ConfigureAwait(false);
+        }
         var d = await GetDiscoveryAsync(ct).ConfigureAwait(false);
         var effectiveRedirectUri = string.IsNullOrWhiteSpace(redirectUriOverride)
             ? _options.RedirectUri
@@ -137,6 +148,10 @@ public sealed class OidcClient
     public async Task<OidcTokenSet?> RefreshAsync(string refreshToken, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(refreshToken)) return null;
+        if (_options.IsDenvOfficialMode)
+        {
+            return await RefreshDenvOfficialAsync(refreshToken, ct).ConfigureAwait(false);
+        }
         var d = await GetDiscoveryAsync(ct).ConfigureAwait(false);
 
         using var request = new HttpRequestMessage(HttpMethod.Post, d.TokenEndpoint);
@@ -197,7 +212,12 @@ public sealed class OidcClient
     public async Task<OidcIdentity> UpdateProfileAsync(string accessToken, string subject, string nickname, string? avatarUrl, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(accessToken))
-            throw new InvalidOperationException("The login session carries no Logto access token.");
+            throw new InvalidOperationException("The login session carries no account access token.");
+
+        if (_options.IsDenvOfficialMode)
+        {
+            return await UpdateDenvOfficialProfileAsync(accessToken, subject, nickname, avatarUrl, ct).ConfigureAwait(false);
+        }
 
         var payload = new Dictionary<string, object?> { ["name"] = nickname };
         // Logto treats an explicit null as "clear the field"; only send avatar when
@@ -224,6 +244,104 @@ public sealed class OidcClient
             string.IsNullOrWhiteSpace(profile.Name) ? nickname : profile.Name,
             avatarUrl is null ? profile.AvatarUrl : avatarUrl,
             profile.Email);
+    }
+
+    private async Task<(OidcIdentity Identity, OidcTokenSet Tokens)?> ExchangeDenvOfficialAsync(string code, CancellationToken ct)
+    {
+        var officialBase = _options.DenvOfficialUrl.TrimEnd('/');
+        var body = JsonSerializer.Serialize(new
+        {
+            code,
+            intent = "desktop_login",
+            device_id = "dev_office_desktop",
+            device_name = "TinadecOffice Desktop",
+            client_kind = "desktop_aot",
+        });
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{officialBase}/api/v1/official/handoff/exchange");
+        request.Content = new StringContent(body, Encoding.UTF8, "application/json");
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+
+        using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+        {
+            var errorBody = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            throw new InvalidOperationException($"Tinadec Official handoff exchange returned {(int)response.StatusCode}: {errorBody}");
+        }
+
+        using var doc = await ParseAsync(response, ct).ConfigureAwait(false);
+        var root = doc.RootElement;
+        var tokens = ReadTokenSet(root, fallbackRefreshToken: null);
+        if (tokens is null || !root.TryGetProperty("user", out var userEl) || userEl.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        var userId = Str(userEl, "id");
+        if (string.IsNullOrWhiteSpace(userId)) return null;
+        var handle = Str(userEl, "handle");
+        var displayName = Str(userEl, "display_name");
+        var avatarUrl = Str(userEl, "avatar_url");
+        var email = Str(userEl, "email");
+        var nickname = !string.IsNullOrWhiteSpace(displayName) ? displayName : (!string.IsNullOrWhiteSpace(handle) ? handle : userId);
+        return (new OidcIdentity(userId, nickname, string.IsNullOrWhiteSpace(avatarUrl) ? null : avatarUrl, string.IsNullOrWhiteSpace(email) ? null : email), tokens);
+    }
+
+    private async Task<OidcTokenSet?> RefreshDenvOfficialAsync(string refreshToken, CancellationToken ct)
+    {
+        var officialBase = _options.DenvOfficialUrl.TrimEnd('/');
+        var body = JsonSerializer.Serialize(new
+        {
+            refresh_token = refreshToken,
+            device_id = "dev_office_desktop",
+        });
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{officialBase}/api/v1/auth/refresh");
+        request.Content = new StringContent(body, Encoding.UTF8, "application/json");
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+
+        using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+        if (response.StatusCode is System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.Unauthorized)
+        {
+            return null;
+        }
+        if (!response.IsSuccessStatusCode)
+        {
+            var errorBody = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            throw new InvalidOperationException($"Tinadec Official refresh returned {(int)response.StatusCode}: {errorBody}");
+        }
+        using var doc = await ParseAsync(response, ct).ConfigureAwait(false);
+        return ReadTokenSet(doc.RootElement, fallbackRefreshToken: refreshToken);
+    }
+
+    private async Task<OidcIdentity> UpdateDenvOfficialProfileAsync(string accessToken, string subject, string nickname, string? avatarUrl, CancellationToken ct)
+    {
+        var officialBase = _options.DenvOfficialUrl.TrimEnd('/');
+        var payload = new Dictionary<string, object?> { ["display_name"] = nickname };
+        if (avatarUrl is not null) payload["avatar_url"] = avatarUrl;
+
+        using var request = new HttpRequestMessage(HttpMethod.Patch, $"{officialBase}/api/v1/auth/me/profile");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        request.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+
+        using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+        {
+            var errorBody = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            throw new InvalidOperationException($"Tinadec Official profile API returned {(int)response.StatusCode}: {errorBody}");
+        }
+
+        using var doc = await ParseAsync(response, ct).ConfigureAwait(false);
+        if (doc.RootElement.TryGetProperty("user", out var userEl) && userEl.ValueKind == JsonValueKind.Object)
+        {
+            var updatedName = Str(userEl, "display_name") ?? Str(userEl, "handle") ?? nickname;
+            var updatedAvatar = Str(userEl, "avatar_url");
+            var updatedEmail = Str(userEl, "email");
+            return new OidcIdentity(
+                subject,
+                updatedName,
+                string.IsNullOrWhiteSpace(updatedAvatar) ? avatarUrl : updatedAvatar,
+                string.IsNullOrWhiteSpace(updatedEmail) ? null : updatedEmail);
+        }
+        return new OidcIdentity(subject, nickname, avatarUrl, null);
     }
 
     private sealed record Userinfo(string? Name, string? AvatarUrl, string? Email);

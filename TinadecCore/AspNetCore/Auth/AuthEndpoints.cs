@@ -109,7 +109,11 @@ public static class AuthEndpoints
     {
         var logger = loggerFactory.CreateLogger("TinadecOidc");
         var query = context.Request.Query;
-        var code = query["code"].ToString();
+        var code = query["official_code"].ToString();
+        if (string.IsNullOrWhiteSpace(code))
+        {
+            code = query["code"].ToString();
+        }
         var state = query["state"].ToString();
         if (string.IsNullOrWhiteSpace(code) || string.IsNullOrWhiteSpace(state))
             return Results.Json(new { code = "invalid_callback", message = "The authorization callback is missing code or state." }, statusCode: 400);

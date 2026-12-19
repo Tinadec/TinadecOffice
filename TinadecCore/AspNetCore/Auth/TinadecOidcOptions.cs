@@ -9,6 +9,13 @@ public sealed class TinadecOidcOptions
 {
     public const string SectionName = "TinadecOidc";
 
+    /// <summary>
+    /// Tinadec Official Hub base URL (e.g. <c>https://official.tinadec.dev</c>).
+    /// When set together with <see cref="RedirectUri"/>, Desktop sign-in uses Tinadec's unified
+    /// GitHub-backed official account flow (<c>/api/v1/auth/github/start</c> + <c>/api/v1/official/handoff/exchange</c>).
+    /// </summary>
+    public string DenvOfficialUrl { get; set; } = "";
+
     /// <summary>Issuer root, e.g. <c>https://auth.lincube.top/oidc</c>.</summary>
     public string Authority { get; set; } = "";
 
@@ -23,18 +30,23 @@ public sealed class TinadecOidcOptions
 
     /// <summary>
     /// Optional OIDC subject allowlist for Web owner binding. When both allowlists are empty,
-    /// any authenticated subject is accepted (preserving Desktop Logto sign-in).
+    /// any authenticated subject is accepted (preserving Desktop sign-in).
     /// </summary>
     public string[] AllowedSubjects { get; set; } = [];
 
     /// <summary>Optional OIDC verified-email allowlist (case-insensitive) for Web owner binding.</summary>
     public string[] AllowedEmails { get; set; } = [];
 
-    public bool Enabled =>
-        !string.IsNullOrWhiteSpace(Authority) &&
-        !string.IsNullOrWhiteSpace(ClientId) &&
-        !string.IsNullOrWhiteSpace(ClientSecret) &&
+    public bool IsDenvOfficialMode =>
+        !string.IsNullOrWhiteSpace(DenvOfficialUrl) &&
         !string.IsNullOrWhiteSpace(RedirectUri);
+
+    public bool Enabled =>
+        IsDenvOfficialMode ||
+        (!string.IsNullOrWhiteSpace(Authority) &&
+         !string.IsNullOrWhiteSpace(ClientId) &&
+         !string.IsNullOrWhiteSpace(ClientSecret) &&
+         !string.IsNullOrWhiteSpace(RedirectUri));
 
     internal bool IsAllowedIdentity(
         OidcIdentity identity,

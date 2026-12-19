@@ -2148,7 +2148,7 @@ export default {
     title: "設定",
     back: "返回",
     personal: "個人",
-    personalLogin: "登入",
+    personalLogin: "使用 GitHub 登入 / 註冊",
     personalLogout: "登出",
     personalNotLoggedIn: "未登入",
     personalAvatar: "頭像",
