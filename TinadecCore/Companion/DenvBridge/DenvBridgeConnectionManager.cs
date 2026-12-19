@@ -1688,6 +1688,24 @@ public sealed class DenvBridgeConnectionManager : BackgroundService
                         uri_or_blob_id = evt.Artifact.UriOrBlobId,
                         meta = evt.Artifact.Meta
                     },
+                    DenvNodeBusFrameTypes.SessionComplete => new
+                    {
+                        dispatch_id = evt.DispatchId,
+                        thread_id = evt.ThreadId,
+                        office_session_id = evt.OfficeSessionId,
+                        summary = evt.Summary ?? string.Empty,
+                        session_ref = evt.SessionRef,
+                        artifacts = (evt.Artifacts ?? []).Select(a => new
+                        {
+                            dispatch_id = evt.DispatchId,
+                            thread_id = evt.ThreadId,
+                            artifact_id = a.ArtifactId,
+                            kind = a.Kind,
+                            title = a.Title,
+                            uri_or_blob_id = a.UriOrBlobId,
+                            meta = a.Meta
+                        }).ToList()
+                    },
                     _ => evt
                 };
                 await session.SendFrameAsync(frameType, null, payload, ct).ConfigureAwait(false);

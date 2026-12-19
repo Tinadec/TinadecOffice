@@ -554,140 +554,169 @@ public sealed class DenvWorkSessionGateway : IDenvWorkSessionGateway
         CancellationToken ct)
     {
         Guid? parsedProjectId = Guid.TryParse(request.ProjectId?.Trim(), out var pid) && pid != Guid.Empty ? pid : null;
-        await using var scope = await AcquireProjectOrDefaultScopeAsync(parsedProjectId, ct).ConfigureAwait(false);
-        var sp = scope.Services;
-
-        var sessionStore = sp.GetRequiredService<ProjectSessionStore>();
-        var coordinator = sp.GetRequiredService<IFullDuplexRunCoordinator>();
-        var tenant = sp.GetService<ITenantContextAccessor>()?.Current;
-        var tenantId = tenant?.TenantId ?? Guid.Empty;
-
-        Guid? modeVersionId = Guid.TryParse(request.ModeVersionId?.Trim(), out var mvid) && mvid != Guid.Empty ? mvid : null;
-        if (modeVersionId is null && !string.IsNullOrWhiteSpace(request.ModeSlug))
-        {
-            var workGw = sp.GetService<ICompanionWorkGateway>() ?? _services.GetService<ICompanionWorkGateway>();
-            if (workGw is not null)
-            {
-                var modesRes = await workGw.ListModesAsync(null, ct).ConfigureAwait(false);
-                modeVersionId = modesRes.Value?
-                    .FirstOrDefault(m => string.Equals(m.Slug, request.ModeSlug.Trim(), StringComparison.OrdinalIgnoreCase))
-                    ?.ModeVersionId;
-            }
-        }
-
-        Guid sessionId;
-        string sessionTitle;
-        if (Guid.TryParse(request.OfficeSessionId?.Trim(), out var existingSid) && existingSid != Guid.Empty)
-        {
-            var existing = await sessionStore.GetSessionAsync(existingSid, ct).ConfigureAwait(false);
-            if (existing is null)
-            {
-                return RejectDispatch(dispatchId, threadId, DenvWorkExecutorKinds.TinadecMode, "session_not_found",
-                    $"Office session '{existingSid}' was not found.");
-            }
-            sessionId = existing.Id;
-            sessionTitle = existing.Title;
-            modeVersionId ??= existing.ModeVersionId;
-        }
-        else
-        {
-            var effectiveModeId = modeVersionId ?? await ResolveDefaultModeVersionIdAsync(sp, ct).ConfigureAwait(false);
-            if (effectiveModeId is null || effectiveModeId == Guid.Empty)
-            {
-                return RejectDispatch(dispatchId, threadId, DenvWorkExecutorKinds.TinadecMode, "agent_mode_not_configured",
-                    "No published Agent Mode is configured on this Office node.");
-            }
-            modeVersionId = effectiveModeId;
-            var (nodeKey, templateSlug) = await ResolveConversationIdentityAsync(sp, effectiveModeId.Value, ct).ConfigureAwait(false);
-            var title = request.Text.Trim();
-            if (title.Length > 72) title = title[..72] + "…";
-            var created = await sessionStore.CreateSessionAsync(
-                projectId: parsedProjectId,
-                title: title,
-                modeVersionId: effectiveModeId.Value,
-                conversationNodeKey: nodeKey,
-                conversationTemplateSlug: templateSlug,
-                cancellationToken: ct,
-                permissionMode: ResolveEffectivePermissionMode(request)).ConfigureAwait(false);
-            sessionId = created.Id;
-            sessionTitle = created.Title;
-        }
-
-        Guid? actorCompanionId = Guid.TryParse(request.ActorCompanionId?.Trim(), out var cid) && cid != Guid.Empty ? cid : null;
-        if (actorCompanionId is { } boundComp)
-        {
-            _memoryBackflow?.BindActorCompanion(tenantId, sessionId, boundComp);
-        }
-
-        var spaceOptions = request.Worktree is { } wt
-            ? new SpaceRunOptions(Worktree: wt, WorkflowModeVersionId: modeVersionId)
-            : null;
-        var clientMessageId = !string.IsNullOrWhiteSpace(request.IdempotencyKey)
-            ? request.IdempotencyKey.Trim()
-            : $"denv-session-{dispatchId}";
-
-        RunSubmission submission;
+        var scope = await AcquireProjectOrDefaultScopeAsync(parsedProjectId, ct).ConfigureAwait(false);
         try
         {
-            submission = await coordinator.SubmitAsync(new FullDuplexInvocation(
-                SessionId: sessionId,
-                Content: request.Text.Trim(),
-                ClientMessageId: clientMessageId,
-                PermissionMode: ResolveEffectivePermissionMode(request),
-                TargetRunId: null,
-                ExpectedContextRevision: null,
-                ModeVersionId: modeVersionId,
-                SpaceOptions: spaceOptions), ct).ConfigureAwait(false);
-        }
-        catch (RunAdmissionException ex)
-        {
-            return RejectDispatch(dispatchId, threadId, DenvWorkExecutorKinds.TinadecMode, ex.Code.ToLowerInvariant(), ex.Message);
-        }
-        catch (Exception ex)
-        {
-            return RejectDispatch(dispatchId, threadId, DenvWorkExecutorKinds.TinadecMode, "dispatch_failed", ex.Message);
-        }
+            var sp = scope.Services;
 
-        if (actorCompanionId is { } activeComp)
-        {
-            _memoryBackflow?.BindActorCompanion(tenantId, sessionId, activeComp, submission.RunId);
+            var sessionStore = sp.GetRequiredService<ProjectSessionStore>();
+            var coordinator = sp.GetRequiredService<IFullDuplexRunCoordinator>();
+            var tenant = sp.GetService<ITenantContextAccessor>()?.Current;
+            var tenantId = tenant?.TenantId ?? Guid.Empty;
+
+            Guid? modeVersionId = Guid.TryParse(request.ModeVersionId?.Trim(), out var mvid) && mvid != Guid.Empty ? mvid : null;
+            if (modeVersionId is null && !string.IsNullOrWhiteSpace(request.ModeSlug))
+            {
+                var workGw = sp.GetService<ICompanionWorkGateway>() ?? _services.GetService<ICompanionWorkGateway>();
+                if (workGw is not null)
+                {
+                    var modesRes = await workGw.ListModesAsync(null, ct).ConfigureAwait(false);
+                    modeVersionId = modesRes.Value?
+                        .FirstOrDefault(m => string.Equals(m.Slug, request.ModeSlug.Trim(), StringComparison.OrdinalIgnoreCase))
+                        ?.ModeVersionId;
+                }
+            }
+
+            Guid sessionId;
+            string sessionTitle;
+            if (Guid.TryParse(request.OfficeSessionId?.Trim(), out var existingSid) && existingSid != Guid.Empty)
+            {
+                var existing = await sessionStore.GetSessionAsync(existingSid, ct).ConfigureAwait(false);
+                if (existing is null && parsedProjectId is null)
+                {
+                    var located = await TryAcquireScopeContainingSessionAsync(existingSid, ct).ConfigureAwait(false);
+                    if (located is not null)
+                    {
+                        await scope.DisposeAsync().ConfigureAwait(false);
+                        scope = located.Value.Scope;
+                        sp = scope.Services;
+                        sessionStore = sp.GetRequiredService<ProjectSessionStore>();
+                        coordinator = sp.GetRequiredService<IFullDuplexRunCoordinator>();
+                        tenant = sp.GetService<ITenantContextAccessor>()?.Current;
+                        tenantId = tenant?.TenantId ?? Guid.Empty;
+                        parsedProjectId = located.Value.ProjectId;
+                        existing = located.Value.Session;
+                    }
+                }
+                if (existing is null)
+                {
+                    return RejectDispatch(dispatchId, threadId, DenvWorkExecutorKinds.TinadecMode, "session_not_found",
+                        $"Office session '{existingSid}' was not found.");
+                }
+                sessionId = existing.Id;
+                sessionTitle = existing.Title;
+                modeVersionId ??= existing.ModeVersionId;
+                parsedProjectId ??= existing.ProjectId;
+            }
+            else
+            {
+                var effectiveModeId = modeVersionId ?? await ResolveDefaultModeVersionIdAsync(sp, ct).ConfigureAwait(false);
+                if (effectiveModeId is null || effectiveModeId == Guid.Empty)
+                {
+                    return RejectDispatch(dispatchId, threadId, DenvWorkExecutorKinds.TinadecMode, "agent_mode_not_configured",
+                        "No published Agent Mode is configured on this Office node.");
+                }
+                modeVersionId = effectiveModeId;
+                var (nodeKey, templateSlug) = await ResolveConversationIdentityAsync(sp, effectiveModeId.Value, ct).ConfigureAwait(false);
+                var title = request.Text.Trim();
+                if (title.Length > 72) title = title[..72] + "…";
+                var created = await sessionStore.CreateSessionAsync(
+                    projectId: parsedProjectId,
+                    title: title,
+                    modeVersionId: effectiveModeId.Value,
+                    conversationNodeKey: nodeKey,
+                    conversationTemplateSlug: templateSlug,
+                    cancellationToken: ct,
+                    permissionMode: ResolveEffectivePermissionMode(request)).ConfigureAwait(false);
+                sessionId = created.Id;
+                sessionTitle = created.Title;
+            }
+
+            Guid? actorCompanionId = Guid.TryParse(request.ActorCompanionId?.Trim(), out var cid) && cid != Guid.Empty ? cid : null;
+            if (actorCompanionId is { } boundComp)
+            {
+                _memoryBackflow?.BindActorCompanion(tenantId, sessionId, boundComp);
+            }
+
+            var spaceOptions = request.Worktree is { } wt
+                ? new SpaceRunOptions(Worktree: wt, WorkflowModeVersionId: modeVersionId)
+                : null;
+            var clientMessageId = !string.IsNullOrWhiteSpace(request.IdempotencyKey)
+                ? request.IdempotencyKey.Trim()
+                : $"denv-session-{dispatchId}";
+
+            RunSubmission submission;
+            try
+            {
+                submission = await coordinator.SubmitAsync(new FullDuplexInvocation(
+                    SessionId: sessionId,
+                    Content: request.Text.Trim(),
+                    ClientMessageId: clientMessageId,
+                    PermissionMode: ResolveEffectivePermissionMode(request),
+                    TargetRunId: null,
+                    ExpectedContextRevision: null,
+                    ModeVersionId: modeVersionId,
+                    SpaceOptions: spaceOptions), ct).ConfigureAwait(false);
+            }
+            catch (RunAdmissionException ex)
+            {
+                return RejectDispatch(dispatchId, threadId, DenvWorkExecutorKinds.TinadecMode, ex.Code.ToLowerInvariant(), ex.Message);
+            }
+            catch (Exception ex)
+            {
+                return RejectDispatch(dispatchId, threadId, DenvWorkExecutorKinds.TinadecMode, "dispatch_failed", ex.Message);
+            }
+
+            if (actorCompanionId is { } activeComp)
+            {
+                _memoryBackflow?.BindActorCompanion(tenantId, sessionId, activeComp, submission.RunId);
+            }
+
+            var promptContext = request.Text.Trim();
+            if (promptContext.Length > 320) promptContext = promptContext[..320];
+
+            var officeSessionIdStr = sessionId.ToString("D");
+            var tracked = new TrackedDispatch(
+                DispatchId: dispatchId,
+                ThreadId: threadId,
+                SpaceId: request.SpaceId ?? string.Empty,
+                ConversationId: request.ConversationId ?? string.Empty,
+                NodeId: string.Empty,
+                OfficeSessionId: officeSessionIdStr,
+                ProjectId: parsedProjectId,
+                RunGuid: submission.RunId,
+                ExecutorKind: DenvWorkExecutorKind.TinadecMode,
+                ActorCompanionId: actorCompanionId,
+                SessionTitle: sessionTitle,
+                ModeName: request.ModeSlug ?? "tinadec_mode",
+                TenantId: tenantId,
+                ExternalAdapter: null,
+                PromptContext: promptContext);
+
+            RegisterTrackedDispatch(tracked);
+            _ = Task.Run(() => PumpNativeRunStreamAsync(tracked, submission.RunId), CancellationToken.None);
+
+            return new DenvWorkSessionDispatchResultDto
+            {
+                Accepted = true,
+                DispatchId = dispatchId,
+                ThreadId = threadId,
+                OfficeSessionId = officeSessionIdStr,
+                RunId = submission.RunId.ToString("D"),
+                ExecutorKind = DenvWorkExecutorKinds.TinadecMode,
+                Status = DenvWorkThreadStatuses.Running
+            };
         }
-
-        var officeSessionIdStr = sessionId.ToString("D");
-        var tracked = new TrackedDispatch(
-            DispatchId: dispatchId,
-            ThreadId: threadId,
-            SpaceId: request.SpaceId ?? string.Empty,
-            ConversationId: request.ConversationId ?? string.Empty,
-            NodeId: string.Empty,
-            OfficeSessionId: officeSessionIdStr,
-            ProjectId: parsedProjectId,
-            RunGuid: submission.RunId,
-            ExecutorKind: DenvWorkExecutorKind.TinadecMode,
-            ActorCompanionId: actorCompanionId,
-            SessionTitle: sessionTitle,
-            ModeName: request.ModeSlug ?? "tinadec_mode",
-            TenantId: tenantId,
-            ExternalAdapter: null);
-
-        RegisterTrackedDispatch(tracked);
-        _ = Task.Run(() => PumpNativeRunStreamAsync(tracked, submission.RunId), CancellationToken.None);
-
-        return new DenvWorkSessionDispatchResultDto
+        finally
         {
-            Accepted = true,
-            DispatchId = dispatchId,
-            ThreadId = threadId,
-            OfficeSessionId = officeSessionIdStr,
-            RunId = submission.RunId.ToString("D"),
-            ExecutorKind = DenvWorkExecutorKinds.TinadecMode,
-            Status = DenvWorkThreadStatuses.Running
-        };
+            await scope.DisposeAsync().ConfigureAwait(false);
+        }
     }
 
     private async Task PumpNativeRunStreamAsync(TrackedDispatch tracked, Guid runId)
     {
-        var summaryBuilder = new StringBuilder();
+        var outputBuilder = new StringBuilder();
+        var toolOutputBuilder = new StringBuilder();
         try
         {
             await using var scope = await AcquireProjectOrDefaultScopeAsync(tracked.ProjectId, CancellationToken.None).ConfigureAwait(false);
@@ -705,7 +734,7 @@ public sealed class DenvWorkSessionGateway : IDenvWorkSessionGateway
                     case "delta" or "answer_delta" or "answer.delta":
                         if (!string.IsNullOrEmpty(chunk.Delta))
                         {
-                            if (summaryBuilder.Length < 2000) summaryBuilder.Append(chunk.Delta);
+                            if (outputBuilder.Length < 65536) outputBuilder.Append(chunk.Delta);
                             tracked.Publish(new DenvWorkSessionStreamEventDto
                             {
                                 EventType = DenvNodeBusFrameTypes.SessionDelta,
@@ -741,6 +770,10 @@ public sealed class DenvWorkSessionGateway : IDenvWorkSessionGateway
                         break;
 
                     case "tool_call" or "tool_event" or "tool.execution":
+                        if (!string.IsNullOrEmpty(chunk.Delta) && toolOutputBuilder.Length < 32768)
+                        {
+                            toolOutputBuilder.AppendLine(chunk.Delta);
+                        }
                         tracked.Publish(new DenvWorkSessionStreamEventDto
                         {
                             EventType = DenvNodeBusFrameTypes.ChatToolEvent,
@@ -760,7 +793,32 @@ public sealed class DenvWorkSessionGateway : IDenvWorkSessionGateway
 
                     case "done" or "completed":
                     {
-                        var finalSummary = summaryBuilder.Length > 0 ? summaryBuilder.ToString().Trim() : "Run completed.";
+                        var fullOutput = outputBuilder.ToString().Trim();
+                        var finalSummary = fullOutput.Length == 0
+                            ? "Run completed."
+                            : (fullOutput.Length <= 4000 ? fullOutput : fullOutput[..4000] + "...");
+
+                        var extractedArtifacts = DenvSessionArtifactExtractor.Extract(
+                            fullOutput,
+                            toolOutputBuilder.ToString(),
+                            tracked.DispatchId,
+                            tracked.PromptContext);
+
+                        foreach (var artifact in extractedArtifacts)
+                        {
+                            tracked.Publish(new DenvWorkSessionStreamEventDto
+                            {
+                                EventType = DenvNodeBusFrameTypes.SessionArtifact,
+                                DispatchId = tracked.DispatchId,
+                                ThreadId = tracked.ThreadId,
+                                OfficeSessionId = tracked.OfficeSessionId,
+                                RunId = runId.ToString("D"),
+                                Seq = tracked.NextSeq(),
+                                Artifact = artifact,
+                                TimestampUnixMs = nowMs
+                            });
+                        }
+
                         if (_memoryBackflow is not null && Guid.TryParse(tracked.OfficeSessionId, out var sid))
                         {
                             await _memoryBackflow.PersistUnifiedCompletionMemoryAsync(
@@ -784,7 +842,7 @@ public sealed class DenvWorkSessionGateway : IDenvWorkSessionGateway
                             Seq = tracked.NextSeq(),
                             Summary = finalSummary,
                             SessionRef = tracked.OfficeSessionId,
-                            Artifacts = [],
+                            Artifacts = extractedArtifacts,
                             TimestampUnixMs = nowMs
                         });
                         tracked.Complete();
@@ -923,6 +981,9 @@ public sealed class DenvWorkSessionGateway : IDenvWorkSessionGateway
         Guid? parsedProjectId = Guid.TryParse(request.ProjectId?.Trim(), out var pid) && pid != Guid.Empty ? pid : null;
         Guid? actorCompanionId = Guid.TryParse(request.ActorCompanionId?.Trim(), out var cid) && cid != Guid.Empty ? cid : null;
 
+        var promptContext = request.Text.Trim();
+        if (promptContext.Length > 320) promptContext = promptContext[..320];
+
         var tracked = new TrackedDispatch(
             DispatchId: dispatchId,
             ThreadId: threadId,
@@ -937,7 +998,8 @@ public sealed class DenvWorkSessionGateway : IDenvWorkSessionGateway
             SessionTitle: request.Text.Length <= 72 ? request.Text : request.Text[..72] + "…",
             ModeName: agentId,
             TenantId: tenantId,
-            ExternalAdapter: adapter);
+            ExternalAdapter: adapter,
+            PromptContext: promptContext);
 
         RegisterTrackedDispatch(tracked);
         _ = Task.Run(() => PumpExternalCliStreamAsync(tracked, adapter, handle.LocalSessionId), CancellationToken.None);
@@ -956,6 +1018,9 @@ public sealed class DenvWorkSessionGateway : IDenvWorkSessionGateway
 
     private async Task PumpExternalCliStreamAsync(TrackedDispatch tracked, IExternalAgentAdapter adapter, string localSessionId)
     {
+        var outputBuilder = new StringBuilder();
+        var emittedArtifacts = new List<DenvSessionArtifactDto>();
+        var seenArtifactUris = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         try
         {
             await foreach (var evt in adapter.StreamSessionAsync(localSessionId, CancellationToken.None).ConfigureAwait(false))
@@ -964,6 +1029,10 @@ public sealed class DenvWorkSessionGateway : IDenvWorkSessionGateway
                 switch (evt.Kind)
                 {
                     case ExternalAgentStreamEventKinds.Delta:
+                        if (!string.IsNullOrEmpty(evt.Text) && outputBuilder.Length < 65536)
+                        {
+                            outputBuilder.Append(evt.Text);
+                        }
                         tracked.Publish(new DenvWorkSessionStreamEventDto
                         {
                             EventType = DenvNodeBusFrameTypes.SessionDelta,
@@ -1004,6 +1073,11 @@ public sealed class DenvWorkSessionGateway : IDenvWorkSessionGateway
                         break;
 
                     case ExternalAgentStreamEventKinds.Artifact when evt.Artifact is not null:
+                        if (!string.IsNullOrWhiteSpace(evt.Artifact.UriOrBlobId))
+                        {
+                            seenArtifactUris.Add(evt.Artifact.UriOrBlobId.Trim());
+                        }
+                        emittedArtifacts.Add(evt.Artifact);
                         tracked.Publish(new DenvWorkSessionStreamEventDto
                         {
                             EventType = DenvNodeBusFrameTypes.SessionArtifact,
@@ -1037,7 +1111,48 @@ public sealed class DenvWorkSessionGateway : IDenvWorkSessionGateway
                         break;
 
                     case ExternalAgentStreamEventKinds.Completed:
-                        if (_memoryBackflow is not null && !string.IsNullOrWhiteSpace(evt.Text))
+                    {
+                        var streamedText = outputBuilder.ToString().Trim();
+                        var rawSummary = !string.IsNullOrWhiteSpace(evt.Text)
+                            ? evt.Text.Trim()
+                            : streamedText;
+                        var finalSummary = string.IsNullOrWhiteSpace(rawSummary)
+                            ? "External CLI session completed."
+                            : (rawSummary.Length <= 4000 ? rawSummary : rawSummary[..4000] + "...");
+
+                        var combinedOutput = string.IsNullOrWhiteSpace(evt.Text)
+                            ? streamedText
+                            : string.IsNullOrWhiteSpace(streamedText)
+                                ? evt.Text.Trim()
+                                : string.Concat(streamedText, "\n", evt.Text.Trim());
+
+                        var extracted = DenvSessionArtifactExtractor.Extract(
+                            combinedOutput,
+                            null,
+                            tracked.DispatchId,
+                            tracked.PromptContext);
+
+                        foreach (var artifact in extracted)
+                        {
+                            if (!string.IsNullOrWhiteSpace(artifact.UriOrBlobId)
+                                && !seenArtifactUris.Add(artifact.UriOrBlobId.Trim()))
+                            {
+                                continue;
+                            }
+                            emittedArtifacts.Add(artifact);
+                            tracked.Publish(new DenvWorkSessionStreamEventDto
+                            {
+                                EventType = DenvNodeBusFrameTypes.SessionArtifact,
+                                DispatchId = tracked.DispatchId,
+                                ThreadId = tracked.ThreadId,
+                                OfficeSessionId = tracked.OfficeSessionId,
+                                Seq = tracked.NextSeq(),
+                                Artifact = artifact,
+                                TimestampUnixMs = nowMs
+                            });
+                        }
+
+                        if (_memoryBackflow is not null && !string.IsNullOrWhiteSpace(finalSummary))
                         {
                             await _memoryBackflow.PersistUnifiedCompletionMemoryAsync(
                                 tenantId: tracked.TenantId,
@@ -1046,7 +1161,7 @@ public sealed class DenvWorkSessionGateway : IDenvWorkSessionGateway
                                 runId: null,
                                 sessionTitle: tracked.SessionTitle,
                                 modeName: tracked.ModeName,
-                                summary: evt.Text,
+                                summary: finalSummary,
                                 actorCompanionId: tracked.ActorCompanionId,
                                 externalRunKey: tracked.DispatchId).ConfigureAwait(false);
                         }
@@ -1058,13 +1173,14 @@ public sealed class DenvWorkSessionGateway : IDenvWorkSessionGateway
                             ThreadId = tracked.ThreadId,
                             OfficeSessionId = tracked.OfficeSessionId,
                             Seq = tracked.NextSeq(),
-                            Summary = evt.Text ?? "External CLI session completed.",
+                            Summary = finalSummary,
                             SessionRef = tracked.OfficeSessionId,
-                            Artifacts = [],
+                            Artifacts = emittedArtifacts,
                             TimestampUnixMs = nowMs
                         });
                         tracked.Complete();
                         return;
+                    }
 
                     case ExternalAgentStreamEventKinds.Error:
                         tracked.Publish(new DenvWorkSessionStreamEventDto
@@ -1202,17 +1318,98 @@ public sealed class DenvWorkSessionGateway : IDenvWorkSessionGateway
 
     private async Task<string?> ResolveWorkspaceRootAsync(string? projectIdRaw, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(projectIdRaw)) return null;
-        if (Guid.TryParse(projectIdRaw.Trim(), out var projectId))
+        var trimmed = projectIdRaw?.Trim() ?? string.Empty;
+        if (Guid.TryParse(trimmed, out var projectId) && projectId != Guid.Empty)
         {
             await using var scope = await AcquireProjectOrDefaultScopeAsync(projectId, ct).ConfigureAwait(false);
             if (scope.Services.GetService<ProjectSessionStore>() is { } store)
             {
                 var proj = await store.GetProjectAnyStatusAsync(projectId, ct).ConfigureAwait(false);
-                if (proj is not null && proj.LifecycleStatus == LifecycleStatuses.Active)
+                if (proj is not null && proj.LifecycleStatus == LifecycleStatuses.Active && !string.IsNullOrWhiteSpace(proj.RootPath))
                     return proj.RootPath;
             }
+            return null;
         }
+
+        // Support Denv project IDs (`prj_...`), project names, or authorized workspace root paths.
+        await using var defaultScope = await AcquireProjectOrDefaultScopeAsync(null, ct).ConfigureAwait(false);
+        if (defaultScope.Services.GetService<ProjectSessionStore>() is { } defaultStore)
+        {
+            var activeProjects = await defaultStore.ListProjectsAsync(LifecycleStatuses.Active, ct).ConfigureAwait(false);
+            var matched = MatchActiveProjectWorkspace(activeProjects, trimmed);
+            if (!string.IsNullOrWhiteSpace(matched))
+                return matched;
+        }
+
+        if (_services.GetService<IStorageScopeRegistry>() is { } registry)
+        {
+            foreach (var desc in registry.List())
+            {
+                if (desc.ProjectId is null || desc.ProjectId == Guid.Empty) continue;
+                await using var lease = await registry.AcquireAsync(desc.StorageId, ct).ConfigureAwait(false);
+                if (lease.Services.GetService<ProjectSessionStore>() is { } pStore)
+                {
+                    var activeProjects = await pStore.ListProjectsAsync(LifecycleStatuses.Active, ct).ConfigureAwait(false);
+                    var matched = MatchActiveProjectWorkspace(activeProjects, trimmed);
+                    if (!string.IsNullOrWhiteSpace(matched))
+                        return matched;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static string? MatchActiveProjectWorkspace(IReadOnlyList<ProjectRecord> activeProjects, string projectKey)
+    {
+        if (activeProjects.Count == 0) return null;
+
+        if (!string.IsNullOrWhiteSpace(projectKey))
+        {
+            var exact = activeProjects.FirstOrDefault(p =>
+                !string.IsNullOrWhiteSpace(p.RootPath)
+                && (string.Equals(p.Name, projectKey, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(p.RootPath.TrimEnd('\\', '/'), projectKey.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase)));
+            if (exact is not null)
+                return exact.RootPath;
+        }
+
+        // Denv control-plane dispatches carry Denv project IDs (`prj_...`) rather than Office GUIDs.
+        if (string.IsNullOrWhiteSpace(projectKey) || projectKey.StartsWith("prj_", StringComparison.OrdinalIgnoreCase))
+        {
+            return activeProjects
+                .Where(p => !string.IsNullOrWhiteSpace(p.RootPath))
+                .OrderByDescending(p => p.UpdatedAt)
+                .Select(p => p.RootPath)
+                .FirstOrDefault();
+        }
+
+        return null;
+    }
+
+    private async Task<(ScopeHandle Scope, Guid? ProjectId, SessionRecord Session)?> TryAcquireScopeContainingSessionAsync(
+        Guid sessionId,
+        CancellationToken ct)
+    {
+        if (_services.GetService<IStorageScopeRegistry>() is not { } registry)
+            return null;
+
+        foreach (var desc in registry.List())
+        {
+            if (string.Equals(desc.StorageId, "user", StringComparison.OrdinalIgnoreCase))
+                continue;
+            var lease = await registry.AcquireAsync(desc.StorageId, ct).ConfigureAwait(false);
+            if (lease.Services.GetService<ProjectSessionStore>() is { } store)
+            {
+                var found = await store.GetSessionAsync(sessionId, ct).ConfigureAwait(false);
+                if (found is not null)
+                {
+                    return (new ScopeHandle(lease.Services, lease), desc.ProjectId, found);
+                }
+            }
+            await lease.DisposeAsync().ConfigureAwait(false);
+        }
+
         return null;
     }
 
@@ -1338,7 +1535,8 @@ public sealed class DenvWorkSessionGateway : IDenvWorkSessionGateway
         string SessionTitle,
         string ModeName,
         Guid TenantId,
-        IExternalAgentAdapter? ExternalAdapter)
+        IExternalAgentAdapter? ExternalAdapter,
+        string PromptContext = "")
     {
         private readonly object _lock = new();
         private readonly List<DenvWorkSessionStreamEventDto> _history = [];
@@ -1360,6 +1558,7 @@ public sealed class DenvWorkSessionGateway : IDenvWorkSessionGateway
         public string ModeName { get; } = ModeName;
         public Guid TenantId { get; } = TenantId;
         public IExternalAgentAdapter? ExternalAdapter { get; } = ExternalAdapter;
+        public string PromptContext { get; } = PromptContext;
 
         public long NextSeq() => Interlocked.Increment(ref _seq);
 
