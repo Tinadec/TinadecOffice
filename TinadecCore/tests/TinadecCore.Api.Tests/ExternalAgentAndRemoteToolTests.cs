@@ -254,7 +254,7 @@ public sealed class ExternalAgentAndRemoteToolTests
 
     // ── Doubles ──
 
-    private sealed class ScriptedRunner(ScriptedExternalProcess proc) : IExternalAgentProcessRunner
+    private sealed class ScriptedRunner(IExternalAgentRunningProcess proc) : IExternalAgentProcessRunner
     {
         public Task<(bool Found, string? ExecutablePath, string Version, string? StatusReason)> ProbeExecutableAsync(
             IReadOnlyList<string> executableNames,
@@ -391,5 +391,242 @@ public sealed class ExternalAgentAndRemoteToolTests
         public Task<ConversationRecallResultDto> RecallConversationHistoryAsync(Guid sessionId, ConversationRecallRequest request, Guid? callerProjectId = null, CancellationToken cancellationToken = default) => throw new NotImplementedException();
         public Task<ContextMemoryInspectDto> InspectAsync(Guid? projectId = null, string? workspaceRoot = null, Guid? companionId = null, CancellationToken cancellationToken = default) => throw new NotImplementedException();
         public Task<ContextMemoryApplyResultDto> ApplySelfConfigAsync(ContextMemoryApplyRequest request, Guid? callerSessionId = null, Guid? callerRunId = null, Guid? callerProjectId = null, string? callerWorkspaceRoot = null, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    }
+
+    [Fact]
+    public async Task ExternalAgentRegistry_SupportsAntigravityCodexCursorCopilotAndRealStreamJsonParsing()
+    {
+        var workspaceDir = ApiTestStorage.CreateRoot("ext-multica-ws");
+        Directory.CreateDirectory(workspaceDir);
+        try
+        {
+            // 1. Antigravity (`agy`) stream-json with conversation_id, text_delta, tool_info
+            var agyProc = new ScriptedExternalProcess(
+            [
+                "{\"conversation_id\":\"conv_agy_42\",\"step_type\":\"planner\",\"state\":\"running\",\"text_delta\":\"Hello from Antigravity\"}",
+                "{\"conversation_id\":\"conv_agy_42\",\"tool_name\":\"read_file\",\"tool_info\":{\"name\":\"read_file\",\"output\":\"ok\"}}"
+            ]);
+            var agyRegistry = ExternalAgentAdapterRegistry.CreateBuiltIn(new ScriptedRunner(agyProc));
+            Assert.NotNull(agyRegistry.FindAdapter("antigravity"));
+            Assert.NotNull(agyRegistry.FindAdapter("agy"));
+            Assert.NotNull(agyRegistry.FindAdapter("cursor"));
+            Assert.NotNull(agyRegistry.FindAdapter("cursor-agent"));
+            Assert.NotNull(agyRegistry.FindAdapter("copilot"));
+            Assert.NotNull(agyRegistry.FindAdapter("gh-copilot"));
+
+            var agyAdapter = agyRegistry.FindAdapter("agy")!;
+            var agyHandle = await agyAdapter.StartOrResumeAsync(new ExternalAgentSessionStartRequestDto
+            {
+                DispatchId = "dsp_agy_1",
+                AgentId = ExternalAgentKnownIds.Antigravity,
+                WorkspaceRoot = workspaceDir,
+                Prompt = "Inspect project"
+            });
+
+            var agyEvents = new List<ExternalAgentStreamEventDto>();
+            await foreach (var evt in agyAdapter.StreamSessionAsync(agyHandle.LocalSessionId))
+                agyEvents.Add(evt);
+
+            Assert.Contains(agyEvents, e => e.Kind == ExternalAgentStreamEventKinds.Delta && e.Text == "Hello from Antigravity" && e.ExternalSessionId == "conv_agy_42");
+            Assert.Contains(agyEvents, e => e.Kind == ExternalAgentStreamEventKinds.ToolResult);
+            Assert.Contains(agyEvents, e => e.Kind == ExternalAgentStreamEventKinds.Completed && e.ExternalSessionId == "conv_agy_42");
+
+            // 2. Codex exec --json with thread.started, file_change artifact, and agent_message
+            var codexProc = new ScriptedExternalProcess(
+            [
+                "{\"type\":\"thread.started\",\"thread_id\":\"th_codex_77\"}",
+                "{\"type\":\"item.completed\",\"item\":{\"type\":\"file_change\",\"changes\":[{\"path\":\"src/App.cs\",\"kind\":\"update\"}]}}",
+                "{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"Updated App.cs\"}}"
+            ]);
+            var codexRegistry = ExternalAgentAdapterRegistry.CreateBuiltIn(new ScriptedRunner(codexProc));
+            var codexAdapter = codexRegistry.FindAdapter("codex")!;
+            var codexHandle = await codexAdapter.StartOrResumeAsync(new ExternalAgentSessionStartRequestDto
+            {
+                DispatchId = "dsp_codex_1",
+                AgentId = ExternalAgentKnownIds.Codex,
+                WorkspaceRoot = workspaceDir,
+                Prompt = "Update App.cs"
+            });
+
+            var codexEvents = new List<ExternalAgentStreamEventDto>();
+            await foreach (var evt in codexAdapter.StreamSessionAsync(codexHandle.LocalSessionId))
+                codexEvents.Add(evt);
+
+            Assert.Contains(codexEvents, e => e.Kind == ExternalAgentStreamEventKinds.Artifact && e.Artifact?.UriOrBlobId == "src/App.cs");
+            Assert.Contains(codexEvents, e => e.Kind == ExternalAgentStreamEventKinds.Delta && e.Text == "Updated App.cs");
+            Assert.Contains(codexEvents, e => e.Kind == ExternalAgentStreamEventKinds.Completed && e.ExternalSessionId == "th_codex_77");
+        }
+        finally
+        {
+            try { Directory.Delete(workspaceDir, true); } catch { }
+        }
+    }
+
+    [Fact]
+    public async Task AcpExternalAgentAdapter_PerformsFullBidirectionalHandshakeFsCallbacksPermissionGateAndWarmReuse()
+    {
+        var workspaceDir = ApiTestStorage.CreateRoot("acp-bidi-ws");
+        Directory.CreateDirectory(workspaceDir);
+        File.WriteAllText(Path.Combine(workspaceDir, "note.txt"), "hello-acp");
+        try
+        {
+            var interactiveProc = new InteractiveAcpFakeProcess();
+            var runner = new ScriptedRunner(interactiveProc);
+            var adapter = new AcpExternalAgentAdapter(runner);
+            await adapter.ProbeAsync(new ExternalAgentProbeRequestDto { WorkspaceRoot = workspaceDir });
+
+            var handle = await adapter.StartOrResumeAsync(new ExternalAgentSessionStartRequestDto
+            {
+                LocalSessionId = "acp_warm_1",
+                DispatchId = "dsp_acp_1",
+                AgentId = "acp:opencode",
+                WorkspaceRoot = workspaceDir,
+                Prompt = "Read note.txt and edit",
+                PermissionMode = "ask"
+            });
+
+            Assert.Equal("acp_srv_ses_1", handle.ExternalSessionId);
+
+            var events = new List<ExternalAgentStreamEventDto>();
+            await foreach (var evt in adapter.StreamSessionAsync(handle.LocalSessionId))
+            {
+                events.Add(evt);
+                if (evt.Kind == ExternalAgentStreamEventKinds.GateRequested && evt.GateRequest is not null)
+                {
+                    var decision = await adapter.SubmitGateDecisionAsync(new ExternalAgentGateDecisionRequestDto
+                    {
+                        LocalSessionId = handle.LocalSessionId,
+                        GateId = evt.GateRequest.GateId,
+                        Nonce = evt.GateRequest.Nonce,
+                        Decision = DenvInteractionGateDecisions.Approved
+                    });
+                    Assert.True(decision.Accepted);
+                }
+            }
+
+            Assert.Contains(events, e => e.Kind == ExternalAgentStreamEventKinds.Delta && e.Text == "Turn1 OK");
+            Assert.Contains(events, e => e.Kind == ExternalAgentStreamEventKinds.Completed && e.ExternalSessionId == "acp_srv_ses_1");
+            Assert.True(interactiveProc.SawFsReadContent("hello-acp"));
+            Assert.True(interactiveProc.SawTraversalBlocked());
+
+            // Warm multi-turn reuse on the same live ACP subprocess
+            var handle2 = await adapter.StartOrResumeAsync(new ExternalAgentSessionStartRequestDto
+            {
+                LocalSessionId = "acp_warm_1",
+                DispatchId = "dsp_acp_2",
+                AgentId = "acp:opencode",
+                WorkspaceRoot = workspaceDir,
+                Prompt = "Second turn"
+            });
+
+            var events2 = new List<ExternalAgentStreamEventDto>();
+            await foreach (var evt in adapter.StreamSessionAsync(handle2.LocalSessionId))
+                events2.Add(evt);
+
+            Assert.Contains(events2, e => e.Kind == ExternalAgentStreamEventKinds.Delta && e.Text == "Turn2 OK");
+            Assert.Contains(events2, e => e.Kind == ExternalAgentStreamEventKinds.Completed);
+
+            await adapter.CancelAsync(new ExternalAgentCancelRequestDto { LocalSessionId = "acp_warm_1", DispatchId = "dsp_acp_2", Reason = "done" });
+        }
+        finally
+        {
+            try { Directory.Delete(workspaceDir, true); } catch { }
+        }
+    }
+
+    private sealed class InteractiveAcpFakeProcess : IExternalAgentRunningProcess
+    {
+        private readonly System.IO.Pipes.AnonymousPipeServerStream _outWrite;
+        private readonly System.IO.Pipes.AnonymousPipeClientStream _outRead;
+        private readonly StreamWriter _writer;
+        private readonly StreamReader _stdout;
+        private readonly StreamReader _stderr = new(new MemoryStream());
+        private readonly TaskCompletionSource<int> _exitTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly ConcurrentQueue<string> _received = new();
+        private int _promptTurn;
+
+        public InteractiveAcpFakeProcess()
+        {
+            _outWrite = new System.IO.Pipes.AnonymousPipeServerStream(System.IO.Pipes.PipeDirection.Out);
+            _outRead = new System.IO.Pipes.AnonymousPipeClientStream(System.IO.Pipes.PipeDirection.In, _outWrite.GetClientHandleAsString());
+            _writer = new StreamWriter(_outWrite, new UTF8Encoding(false)) { AutoFlush = true };
+            _stdout = new StreamReader(_outRead, Encoding.UTF8);
+        }
+
+        public int? ProcessId => 9999;
+        public StreamReader StandardOutput => _stdout;
+        public StreamReader StandardError => _stderr;
+
+        public bool SawFsReadContent(string expected) => _received.Any(l => l.Contains(expected, StringComparison.Ordinal));
+        public bool SawTraversalBlocked() => _received.Any(l => l.Contains("-32001", StringComparison.Ordinal));
+
+        public async Task WriteLineToStdinAsync(string line, CancellationToken cancellationToken = default)
+        {
+            _received.Enqueue(line);
+            using var doc = JsonDocument.Parse(line);
+            var root = doc.RootElement;
+
+            if (root.TryGetProperty("method", out var mEl))
+            {
+                var method = mEl.GetString();
+                var id = root.TryGetProperty("id", out var idEl) ? idEl.GetInt64() : 0;
+
+                if (method == "initialize")
+                {
+                    await _writer.WriteLineAsync($"{{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":{{\"protocolVersion\":1,\"agentCapabilities\":{{\"loadSession\":true}}}}}}");
+                }
+                else if (method == "session/new")
+                {
+                    await _writer.WriteLineAsync($"{{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":{{\"sessionId\":\"acp_srv_ses_1\"}}}}");
+                }
+                else if (method == "session/prompt")
+                {
+                    var turn = Interlocked.Increment(ref _promptTurn);
+                    if (turn == 1)
+                    {
+                        // Server requests fs/read_text_file (valid + traversal) and session/request_permission
+                        await _writer.WriteLineAsync("{\"jsonrpc\":\"2.0\",\"id\":101,\"method\":\"fs/read_text_file\",\"params\":{\"path\":\"note.txt\"}}");
+                        await _writer.WriteLineAsync("{\"jsonrpc\":\"2.0\",\"id\":102,\"method\":\"fs/write_text_file\",\"params\":{\"path\":\"../escape.txt\",\"content\":\"nope\"}}");
+                        await _writer.WriteLineAsync("{\"jsonrpc\":\"2.0\",\"id\":103,\"method\":\"session/request_permission\",\"params\":{\"toolCall\":{\"title\":\"Run edit\",\"kind\":\"edit\"},\"options\":[{\"optionId\":\"allow_once\",\"kind\":\"allow_once\"}]}}");
+                        // Hold prompt id in closure via next stdin permission reply
+                        _pendingPromptId = id;
+                    }
+                    else
+                    {
+                        await _writer.WriteLineAsync("{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"acp_srv_ses_1\",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"Turn2 OK\"}}}}");
+                        await _writer.WriteLineAsync($"{{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":{{\"stopReason\":\"end_turn\"}}}}");
+                    }
+                }
+                else if (method == "session/cancel")
+                {
+                    KillTree();
+                }
+            }
+            else if (root.TryGetProperty("id", out var respIdEl) && respIdEl.ValueKind == JsonValueKind.Number && respIdEl.GetInt64() == 103)
+            {
+                await _writer.WriteLineAsync("{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"acp_srv_ses_1\",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"Turn1 OK\"}}}}");
+                await _writer.WriteLineAsync($"{{\"jsonrpc\":\"2.0\",\"id\":{_pendingPromptId},\"result\":{{\"stopReason\":\"end_turn\"}}}}");
+            }
+        }
+
+        private long _pendingPromptId;
+
+        public Task<int> WaitForExitAsync(CancellationToken cancellationToken = default) => _exitTcs.Task.WaitAsync(cancellationToken);
+
+        public void KillTree()
+        {
+            try { _writer.Dispose(); } catch { }
+            try { _outWrite.Dispose(); } catch { }
+            _exitTcs.TrySetResult(0);
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            KillTree();
+            try { _stdout.Dispose(); } catch { }
+            try { _outRead.Dispose(); } catch { }
+            _stderr.Dispose();
+            return ValueTask.CompletedTask;
+        }
     }
 }

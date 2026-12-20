@@ -136,7 +136,7 @@ public sealed class ModelsModuleRegistrar : IModuleRegistrar
         // The terminal host belongs here too: choosing and reaching a model backend is this module's
         // job, and DmaEA may only consume a port. It cannot be shared with the copy inside
         // TinadecTools, which is a separate executable with zero project references.
-        builder.Services.AddSingleton<IHarnessTerminalHost, ConPtyTerminalHost>();
+        builder.Services.AddSingleton<IHarnessTerminalHost, PlatformHarnessTerminalHost>();
         builder.RegisterModule(new ModuleDescriptor
         {
             ModuleId = ModuleId,

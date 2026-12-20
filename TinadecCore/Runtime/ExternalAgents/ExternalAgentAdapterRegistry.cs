@@ -55,13 +55,16 @@ public sealed class ExternalAgentAdapterRegistry : IExternalAgentAdapterRegistry
             return acp;
         }
 
-        // Alias normalization (e.g. "claude" -> "claude_code", "gemini" -> "gemini_cli")
+        // Alias normalization (e.g. "agy" -> "antigravity", "claude" -> "claude_code", "gemini" -> "gemini_cli")
         var normalizedAlias = key.ToLowerInvariant() switch
         {
+            "agy" or "antigravity-cli" => ExternalAgentKnownIds.Antigravity,
             "claude" or "claude-code" => ExternalAgentKnownIds.ClaudeCode,
             "codex-cli" => ExternalAgentKnownIds.Codex,
             "open-code" => ExternalAgentKnownIds.OpenCode,
             "gemini" or "gemini-cli" => ExternalAgentKnownIds.GeminiCli,
+            "cursor-agent" or "cursor-cli" => ExternalAgentKnownIds.Cursor,
+            "gh-copilot" or "github-copilot" or "copilot-cli" => ExternalAgentKnownIds.Copilot,
             _ => null
         };
         if (normalizedAlias is not null && _byId.TryGetValue(normalizedAlias, out var aliased))

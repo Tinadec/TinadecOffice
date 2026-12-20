@@ -13,10 +13,13 @@ public static class ExternalAgentAdapterKinds
 /// <summary>Well-known external agent identifiers supported by built-in adapters.</summary>
 public static class ExternalAgentKnownIds
 {
+    public const string Antigravity = "antigravity";
     public const string ClaudeCode = "claude_code";
     public const string Codex = "codex";
     public const string OpenCode = "opencode";
     public const string GeminiCli = "gemini_cli";
+    public const string Cursor = "cursor";
+    public const string Copilot = "copilot";
     public const string AcpPrefix = "acp:";
 }
 
@@ -173,6 +176,10 @@ public sealed class ExternalAgentStreamEventDto
 {
     [JsonPropertyName("local_session_id")]
     public string LocalSessionId { get; init; } = string.Empty;
+
+    [JsonPropertyName("external_session_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ExternalSessionId { get; init; }
 
     [JsonPropertyName("dispatch_id")]
     public string DispatchId { get; init; } = string.Empty;

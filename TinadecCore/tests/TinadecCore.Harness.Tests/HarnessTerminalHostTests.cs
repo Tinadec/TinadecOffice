@@ -66,7 +66,8 @@ public sealed class HarnessTerminalHostTests
     public void Port_IsRegisteredByTheModelsModule_AndSaysWhichPlatformsItHosts()
     {
         var host = ResolveHost();
-        Assert.Equal(OperatingSystem.IsWindows(), host.IsSupported);
+        var expected = OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS();
+        Assert.Equal(expected, host.IsSupported);
     }
 
     [Fact]
@@ -75,9 +76,11 @@ public sealed class HarnessTerminalHostTests
         var host = ResolveHost();
         if (host.IsSupported)
         {
-            // Windows has the backend, so the honest reading of this seam is that it does not refuse: a
-            // child started here runs, exits, and reports the number it exited with.
-            using var session = host.Start(new HarnessTerminalRequest("cmd.exe", ["/d", "/c", "exit 7"], Path.GetTempPath(), null));
+            // Supported hosts (Windows ConPTY, Linux/macOS POSIX PTY) run the child and report its real exit code.
+            var request = OperatingSystem.IsWindows()
+                ? new HarnessTerminalRequest("cmd.exe", ["/d", "/c", "exit 7"], Path.GetTempPath(), null)
+                : new HarnessTerminalRequest("/bin/sh", ["-c", "exit 7"], Path.GetTempPath(), null);
+            using var session = host.Start(request);
             Assert.True(session.WaitForExit(TimeSpan.FromSeconds(60)), "the terminal child never exited");
             Assert.Equal(7, session.ExitCode);
             Assert.True(session.HasExited);

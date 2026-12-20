@@ -1174,7 +1174,7 @@ public sealed class DenvWorkSessionGateway : IDenvWorkSessionGateway
                             OfficeSessionId = tracked.OfficeSessionId,
                             Seq = tracked.NextSeq(),
                             Summary = finalSummary,
-                            SessionRef = tracked.OfficeSessionId,
+                            SessionRef = !string.IsNullOrWhiteSpace(evt.ExternalSessionId) ? evt.ExternalSessionId : tracked.OfficeSessionId,
                             Artifacts = emittedArtifacts,
                             TimestampUnixMs = nowMs
                         });
