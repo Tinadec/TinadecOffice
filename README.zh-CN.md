@@ -53,6 +53,76 @@ TinadecOffice 是面向**多智能体协作**的产品族：桌面客户端、�
 - **按你的方式调度模型**——模型与智能体中心：路由、provider（OpenAI Chat/Responses、Anthropic Messages 等）、逐智能体策略、不可变版本发布。
 - **在一个真正的工作台里干活**——可分离面板窗口、智能体终端、run 时间线、TinaChat 频道与桌面发现/深链唤起（`tinadec-office://`）。
 
+## 界面预览
+
+<sub>以下截图由真实 TinadecOffice 桌面端界面配合示例模板数据采集（深色主题，1920px WebP）。</sub>
+
+### OpenUI 智能交互卡片
+
+智能体可直接在对话流中流式输出 **OpenUI Lang**（` ```openui `），原生渲染状态指标看板、对比矩阵、实时 Mermaid 流程图、语法高亮 Diff、可展开空间节点与交互审批/表单控件。
+
+<p align="center">
+  <img src="docs/images/screenshots/zh-openui-dashboard.webp" alt="TinadecOffice OpenUI Lang 看板：StatusCard 指标卡、对比矩阵、Mermaid 流程图与语法高亮代码差异" width="100%" />
+</p>
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <p align="center"><b>内联 Diff、空间节点与操作按钮</b></p>
+      <img src="docs/images/screenshots/zh-openui-spatial.webp" alt="OpenUI 代码差异、可展开 SpatialSlice 迷你节点图与 ActionGroup 操作按钮" width="100%" />
+      <p align="center"><sub>语法高亮 <code>CodeDiffBlock</code>、可展开 <code>SpatialSlice</code> 迷你节点图（支持一键 Accept / Dismiss 与展开画布）以及 <code>ActionGroup</code> 操作栏。</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <p align="center"><b>高风险审批门、表单、滑块与清单</b></p>
+      <img src="docs/images/screenshots/zh-openui-controls.webp" alt="OpenUI ApprovalConfirm 审批卡片、Form 表单、Selector 多选、Slider 滑块与 ScheduleTodoCard 清单" width="100%" />
+      <p align="center"><sub>内置 <code>ApprovalConfirm</code> 高风险审批门、发布参数 <code>Form</code>、策略多选 <code>Selector</code>、并发 <code>Slider</code> 与可勾选 <code>ScheduleTodoCard</code>。</sub></p>
+    </td>
+  </tr>
+</table>
+
+### 多智能体协作与全局任务看板
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <p align="center"><b>团队协作工作台</b></p>
+      <img src="docs/images/screenshots/zh-workbench.webp" alt="TinadecOffice 团队协作工作台：并行子智能体汇总、变更对比表、计划进度与右侧工具面板" width="100%" />
+      <p align="center"><sub>并行 DmaEA 子智能体汇总（<code>search#1</code>、<code>engineering#1</code>）、结构化变更对比表、计划进度（<code>3/3</code>）与右侧开发快捷面板。</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <p align="center"><b>跨项目全局任务看板</b></p>
+      <img src="docs/images/screenshots/zh-board.webp" alt="TinadecOffice 跨项目全局任务看板：待规划、就绪待领、进行中、待验收四列视图" width="100%" />
+      <p align="center"><sub>覆盖待规划 / 就绪待领 / 进行中 / 待验收队列，汇总标签、子任务清单与实时运行状态。</sub></p>
+    </td>
+  </tr>
+</table>
+
+### 桌面宠物与伙伴工作台
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <p align="center"><b>统一伙伴形象库（精灵图 + Live2D）</b></p>
+      <img src="docs/images/screenshots/zh-pets-library.webp" alt="TinadecOffice 伙伴形象库：内置 deepseek酱 与 GPT-Geptia 姬佩缇雅 动态宠物、四位置独立尺寸滑块与 Live2D Cubism Core 导入" width="100%" />
+      <p align="center"><sub>内置动态宠物（<code>deepseek酱</code>、<code>GPT-Geptia 姬佩缇雅</code>），支持输入框 / 舞台 / 侧栏 / 悬浮球四处独立尺寸调节与自备 Live2D Cubism Core SDK 导入。</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <p align="center"><b>伙伴工作台（Partner Desk）</b></p>
+      <img src="docs/images/screenshots/zh-partner-desk.webp" alt="TinadecOffice 伙伴工作台：Tina 与 Nova 伙伴对话及工作会话派发入口" width="100%" />
+      <p align="center"><sub>独立的伴侣协作空间，支持日常沟通、定时巡检、频道与 Denv 连接以及一键派发项目会话。</sub></p>
+    </td>
+  </tr>
+</table>
+
+<details>
+<summary><b>更多截图 —— 欢迎页启动台（Welcome Launchpad）</b></summary>
+
+<p align="center">
+  <img src="docs/images/screenshots/zh-welcome.webp" alt="TinadecOffice 欢迎页启动台：项目/伙伴切换、输入框桌宠与右侧快捷入口" width="100%" />
+</p>
+
+</details>
+
 ## 架构
 
 ### 前后端，严格分离

@@ -53,6 +53,76 @@ TinadecOffice is a **product family for multi-agent collaboration**: every piece
 - **Drive models your way** — a model & agent center with routes, providers (OpenAI Chat/Responses & Anthropic Messages), per-agent policies and immutable version publishing.
 - **Work in a real workbench** — detachable panel windows, an agent terminal, run timelines, TinaChat rooms, and desktop discovery/deep-link integration (`tinadec-office://`).
 
+## Screenshots
+
+<sub>Captured from the live TinadecOffice desktop UI with sample template data (dark theme, 1920px WebP).</sub>
+
+### OpenUI interactive responses
+
+Agents stream **OpenUI Lang** (` ```openui `) directly inside chat replies — rendering native status dashboards, comparison matrices, live Mermaid flowcharts, syntax-highlighted diffs, expandable spatial slices, and interactive approval/config controls.
+
+<p align="center">
+  <img src="docs/images/screenshots/en-openui-dashboard.webp" alt="TinadecOffice OpenUI Lang dashboard with StatusCard grid, ComparisonTable, live Mermaid flowchart, and syntax-highlighted CodeDiffBlock" width="100%" />
+</p>
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <p align="center"><b>Inline diff, SpatialSlice &amp; actions</b></p>
+      <img src="docs/images/screenshots/en-openui-spatial.webp" alt="OpenUI inline code diff, expandable SpatialSlice mini node graph with Accept/Dismiss buttons, and ActionGroup" width="100%" />
+      <p align="center"><sub>Syntax-highlighted <code>CodeDiffBlock</code>, expandable <code>SpatialSlice</code> mini-graph (with one-click Accept / Dismiss &amp; Expand Canvas), and <code>ActionGroup</code> buttons.</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <p align="center"><b>Interactive approvals, forms &amp; checklists</b></p>
+      <img src="docs/images/screenshots/en-openui-controls.webp" alt="OpenUI ApprovalConfirm card, Form, multi-select Selector, Slider, and ScheduleTodoCard rendered inside chat" width="100%" />
+      <p align="center"><sub>High-risk <code>ApprovalConfirm</code> gate, release parameter <code>Form</code>, multi-select <code>Selector</code>, concurrency <code>Slider</code>, and checkable <code>ScheduleTodoCard</code>.</sub></p>
+    </td>
+  </tr>
+</table>
+
+### Multi-agent workbench &amp; task board
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <p align="center"><b>Team workbench</b></p>
+      <img src="docs/images/screenshots/en-workbench.webp" alt="TinadecOffice team workbench showing parallel sub-agent output, diff table, plan progress, and developer tool dock" width="100%" />
+      <p align="center"><sub>Parallel DmaEA sub-agent summaries (<code>search#1</code>, <code>engineering#1</code>), diff table, plan progress (<code>3/3</code>), and quick-launch tool dock.</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <p align="center"><b>Global task board</b></p>
+      <img src="docs/images/screenshots/en-board.webp" alt="TinadecOffice global task board across Backlog, Ready, In Progress, and In Review columns" width="100%" />
+      <p align="center"><sub>Cross-project Backlog / Ready / In Progress / In Review queue with labels, checklists, and live run indicators.</sub></p>
+    </td>
+  </tr>
+</table>
+
+### Desktop pets &amp; Partner Desk
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <p align="center"><b>Unified Companion Avatar &amp; Pet Library</b></p>
+      <img src="docs/images/screenshots/en-pets-library.webp" alt="TinadecOffice Unified Companion Avatar Library showing deepseek and GPT-Geptia chibi pets, live display size sliders, and BYO Live2D Cubism Core import" width="100%" />
+      <p align="center"><sub>Built-in animated pixel/chibi pets (<code>deepseek酱</code>, <code>GPT-Geptia</code>), per-slot live size sliders (composer, stage, sidebar, capsule), and BYO Live2D Cubism Core SDK support.</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <p align="center"><b>Partner Desk</b></p>
+      <img src="docs/images/screenshots/en-partner-desk.webp" alt="TinadecOffice Partner Desk with Tina and Nova companion conversations" width="100%" />
+      <p align="center"><sub>Dedicated companion workspace for daily check-ins, schedules, Denv channel bridges, and dispatching project sessions.</sub></p>
+    </td>
+  </tr>
+</table>
+
+<details>
+<summary><b>More screenshots — Welcome Launchpad</b></summary>
+
+<p align="center">
+  <img src="docs/images/screenshots/en-welcome.webp" alt="TinadecOffice Welcome Launchpad with project/companion toggle, composer pet, and developer tool dock" width="100%" />
+</p>
+
+</details>
+
 ## Architecture
 
 ### Frontend and backend, strictly separated
