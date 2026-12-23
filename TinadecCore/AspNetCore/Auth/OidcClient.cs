@@ -45,13 +45,14 @@ public sealed class OidcClient
     }
 
     public Task<string> BuildAuthorizationUrlAsync(string state, string nonce, CancellationToken ct) =>
-        BuildAuthorizationUrlAsync(state, nonce, redirectUriOverride: null, ct);
+        BuildAuthorizationUrlAsync(state, nonce, redirectUriOverride: null, ct, codeVerifier: null);
 
     public async Task<string> BuildAuthorizationUrlAsync(
         string state,
         string nonce,
         string? redirectUriOverride,
-        CancellationToken ct)
+        CancellationToken ct,
+        string? codeVerifier = null)
     {
         var effectiveRedirectUri = string.IsNullOrWhiteSpace(redirectUriOverride)
             ? _options.RedirectUri
@@ -64,7 +65,8 @@ public sealed class OidcClient
             return $"{officialBase}/api/v1/auth/github/start?intent=desktop_login&return_to={Uri.EscapeDataString(returnTo)}";
         }
         var d = await GetDiscoveryAsync(ct).ConfigureAwait(false);
-        var query = string.Join('&',
+        var queryParts = new List<string>
+        {
             "response_type=code",
             $"client_id={Uri.EscapeDataString(_options.ClientId)}",
             $"redirect_uri={Uri.EscapeDataString(effectiveRedirectUri)}",
@@ -72,21 +74,30 @@ public sealed class OidcClient
             // identity session could never be renewed and the user was sent back to the browser.
             "scope=openid%20profile%20email%20offline_access",
             $"state={Uri.EscapeDataString(state)}",
-            $"nonce={Uri.EscapeDataString(nonce)}");
-        return $"{d.AuthorizationEndpoint}?{query}";
+            $"nonce={Uri.EscapeDataString(nonce)}",
+        };
+        if (!string.IsNullOrWhiteSpace(codeVerifier))
+        {
+            var challengeBytes = SHA256.HashData(Encoding.ASCII.GetBytes(codeVerifier));
+            var challenge = Convert.ToBase64String(challengeBytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+            queryParts.Add($"code_challenge={Uri.EscapeDataString(challenge)}");
+            queryParts.Add("code_challenge_method=S256");
+        }
+        return $"{d.AuthorizationEndpoint}?{string.Join('&', queryParts)}";
     }
 
     public Task<(OidcIdentity Identity, OidcTokenSet Tokens)?> ExchangeAsync(
         string code,
         string expectedNonce,
         CancellationToken ct) =>
-        ExchangeAsync(code, expectedNonce, redirectUriOverride: null, ct);
+        ExchangeAsync(code, expectedNonce, redirectUriOverride: null, ct, codeVerifier: null);
 
     public async Task<(OidcIdentity Identity, OidcTokenSet Tokens)?> ExchangeAsync(
         string code,
         string expectedNonce,
         string? redirectUriOverride,
-        CancellationToken ct)
+        CancellationToken ct,
+        string? codeVerifier = null)
     {
         if (_options.IsDenvOfficialMode)
         {
@@ -97,20 +108,26 @@ public sealed class OidcClient
             ? _options.RedirectUri
             : redirectUriOverride.Trim();
 
-        using var request = new HttpRequestMessage(HttpMethod.Post, d.TokenEndpoint);
-        request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
+        var form = new Dictionary<string, string>
         {
             ["grant_type"] = "authorization_code",
             ["code"] = code,
             ["redirect_uri"] = effectiveRedirectUri,
             ["client_id"] = _options.ClientId,
-        });
-        // Logto's Traditional Web apps authenticate the confidential client with
-        // client_secret_basic by default (RFC 6749 §2.3.1): the id/secret go in the
-        // Authorization header, not the POST body.
-        request.Headers.Authorization = new AuthenticationHeaderValue(
-            "Basic",
-            Convert.ToBase64String(Encoding.UTF8.GetBytes($"{_options.ClientId}:{_options.ClientSecret}")));
+        };
+        if (!string.IsNullOrWhiteSpace(codeVerifier))
+            form["code_verifier"] = codeVerifier;
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, d.TokenEndpoint);
+        request.Content = new FormUrlEncodedContent(form);
+        // Confidential Traditional Web apps authenticate with client_secret_basic (RFC 6749 §2.3.1);
+        // Native PKCE public clients omit client_secret and prove possession via code_verifier.
+        if (!string.IsNullOrWhiteSpace(_options.ClientSecret))
+        {
+            request.Headers.Authorization = new AuthenticationHeaderValue(
+                "Basic",
+                Convert.ToBase64String(Encoding.UTF8.GetBytes($"{_options.ClientId}:{_options.ClientSecret}")));
+        }
 
         using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
@@ -161,9 +178,12 @@ public sealed class OidcClient
             ["refresh_token"] = refreshToken,
             ["client_id"] = _options.ClientId,
         });
-        request.Headers.Authorization = new AuthenticationHeaderValue(
-            "Basic",
-            Convert.ToBase64String(Encoding.UTF8.GetBytes($"{_options.ClientId}:{_options.ClientSecret}")));
+        if (!string.IsNullOrWhiteSpace(_options.ClientSecret))
+        {
+            request.Headers.Authorization = new AuthenticationHeaderValue(
+                "Basic",
+                Convert.ToBase64String(Encoding.UTF8.GetBytes($"{_options.ClientId}:{_options.ClientSecret}")));
+        }
 
         using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
         if (response.StatusCode is System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.Unauthorized)

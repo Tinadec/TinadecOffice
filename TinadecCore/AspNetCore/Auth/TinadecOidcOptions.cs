@@ -22,7 +22,7 @@ public sealed class TinadecOidcOptions
     /// <summary>Logto application id (Traditional Web client).</summary>
     public string ClientId { get; set; } = "";
 
-    /// <summary>Client secret exchanged server-side for authorization codes.</summary>
+    /// <summary>Client secret exchanged server-side for confidential clients. Leave empty for Native PKCE public clients.</summary>
     public string ClientSecret { get; set; } = "";
 
     /// <summary>Post-login callback URL, always the Gateway origin, e.g. <c>http://127.0.0.1:48730/auth/callback</c>.</summary>
@@ -41,11 +41,12 @@ public sealed class TinadecOidcOptions
         !string.IsNullOrWhiteSpace(DenvOfficialUrl) &&
         !string.IsNullOrWhiteSpace(RedirectUri);
 
+    public bool IsPublicClient => string.IsNullOrWhiteSpace(ClientSecret);
+
     public bool Enabled =>
         IsDenvOfficialMode ||
         (!string.IsNullOrWhiteSpace(Authority) &&
          !string.IsNullOrWhiteSpace(ClientId) &&
-         !string.IsNullOrWhiteSpace(ClientSecret) &&
          !string.IsNullOrWhiteSpace(RedirectUri));
 
     internal bool IsAllowedIdentity(

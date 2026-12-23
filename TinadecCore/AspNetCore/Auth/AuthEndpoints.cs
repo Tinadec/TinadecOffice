@@ -80,7 +80,7 @@ public static class AuthEndpoints
             context.Response.Headers.RetryAfter = "60";
             return Results.Json(new { code = "too_many_logins", message = ex.Message }, statusCode: 429);
         }
-        var url = await client.BuildAuthorizationUrlAsync(login.State, login.Nonce, redirectUri, ct).ConfigureAwait(false);
+        var url = await client.BuildAuthorizationUrlAsync(login.State, login.Nonce, redirectUri, ct, store.PeekCodeVerifier(login.State)).ConfigureAwait(false);
         return Results.Json(new { authorizeUrl = url, state = login.State });
     }
 
@@ -100,7 +100,7 @@ public static class AuthEndpoints
             context.Response.Headers.RetryAfter = "60";
             return Results.Json(new { code = "too_many_logins", message = ex.Message }, statusCode: 429);
         }
-        var url = await client.BuildAuthorizationUrlAsync(login.State, login.Nonce, redirectUri, ct).ConfigureAwait(false);
+        var url = await client.BuildAuthorizationUrlAsync(login.State, login.Nonce, redirectUri, ct, store.PeekCodeVerifier(login.State)).ConfigureAwait(false);
         return Results.Redirect(url);
     }
 
@@ -122,7 +122,7 @@ public static class AuthEndpoints
             return Results.Json(new { code = "invalid_state", message = "The login attempt has expired or was never started." }, statusCode: 400);
 
         (OidcIdentity Identity, OidcTokenSet Tokens)? result = null;
-        try { result = await client.ExchangeAsync(code, pending.Nonce, pending.RedirectUri, ct).ConfigureAwait(false); }
+        try { result = await client.ExchangeAsync(code, pending.Nonce, pending.RedirectUri, ct, pending.CodeVerifier).ConfigureAwait(false); }
         catch (Exception ex) { logger.LogError(ex, "OIDC authorization-code exchange failed: {Message}", ex.Message); result = null; }
 
         if (result is null)
@@ -174,7 +174,7 @@ public static class AuthEndpoints
 
         var effectiveRedirect = !string.IsNullOrWhiteSpace(body.RedirectUri) ? body.RedirectUri.Trim() : pending.RedirectUri;
         (OidcIdentity Identity, OidcTokenSet Tokens)? result = null;
-        try { result = await client.ExchangeAsync(body.Code, pending.Nonce, effectiveRedirect, ct).ConfigureAwait(false); }
+        try { result = await client.ExchangeAsync(body.Code, pending.Nonce, effectiveRedirect, ct, pending.CodeVerifier).ConfigureAwait(false); }
         catch (Exception ex) { loggerFactory.CreateLogger("TinadecOidc").LogError(ex, "OIDC code exchange failed: {Message}", ex.Message); result = null; }
 
         if (result is null)

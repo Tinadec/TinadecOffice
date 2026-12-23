@@ -65,7 +65,8 @@ public sealed class OidcSessionStore
         string? ReturnTo,
         string? Mode,
         string[]? AllowedSubjects,
-        string[]? AllowedEmails);
+        string[]? AllowedEmails,
+        string? CodeVerifier = null);
 
     private sealed record PendingLogin(
         string Nonce,
@@ -74,7 +75,8 @@ public sealed class OidcSessionStore
         string? ReturnTo = null,
         string? Mode = null,
         string[]? AllowedSubjects = null,
-        string[]? AllowedEmails = null);
+        string[]? AllowedEmails = null,
+        string? CodeVerifier = null);
     private sealed record CompletedLogin(string SessionToken, DateTimeOffset ExpiresAt);
     /// <summary>
     /// <paramref name="AccessToken"/> is Logto's opaque OP token, kept so the host can
@@ -176,6 +178,7 @@ public sealed class OidcSessionStore
     {
         var state = RandomToken();
         var nonce = RandomToken();
+        var codeVerifier = RandomToken();
         lock (_sync)
         {
             SweepExpiredLocked(_clock.GetUtcNow());
@@ -187,9 +190,20 @@ public sealed class OidcSessionStore
                 returnTo,
                 mode,
                 allowedSubjects,
-                allowedEmails);
+                allowedEmails,
+                codeVerifier);
         }
         return (state, nonce);
+    }
+
+    internal string? PeekCodeVerifier(string state)
+    {
+        lock (_sync)
+        {
+            return _pending.TryGetValue(state, out var pending) && pending.ExpiresAt > _clock.GetUtcNow()
+                ? pending.CodeVerifier
+                : null;
+        }
     }
 
     public string? ConsumeNonce(string state) => ConsumePendingLogin(state)?.Nonce;
@@ -199,7 +213,7 @@ public sealed class OidcSessionStore
         lock (_sync)
         {
             PendingLoginContext? context = _pending.Remove(state, out var pending) && pending.ExpiresAt > _clock.GetUtcNow()
-                ? new PendingLoginContext(pending.Nonce, pending.RedirectUri, pending.ReturnTo, pending.Mode, pending.AllowedSubjects, pending.AllowedEmails)
+                ? new PendingLoginContext(pending.Nonce, pending.RedirectUri, pending.ReturnTo, pending.Mode, pending.AllowedSubjects, pending.AllowedEmails, pending.CodeVerifier)
                 : null;
             SweepExpiredLocked(_clock.GetUtcNow());
             return context;
