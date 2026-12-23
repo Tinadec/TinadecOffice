@@ -76,6 +76,10 @@ public sealed class OidcClient
             $"state={Uri.EscapeDataString(state)}",
             $"nonce={Uri.EscapeDataString(nonce)}",
         };
+        if (!string.IsNullOrWhiteSpace(_options.Resource))
+        {
+            queryParts.Add($"resource={Uri.EscapeDataString(_options.Resource.Trim())}");
+        }
         if (!string.IsNullOrWhiteSpace(codeVerifier))
         {
             var challengeBytes = SHA256.HashData(Encoding.ASCII.GetBytes(codeVerifier));
@@ -117,6 +121,8 @@ public sealed class OidcClient
         };
         if (!string.IsNullOrWhiteSpace(codeVerifier))
             form["code_verifier"] = codeVerifier;
+        if (!string.IsNullOrWhiteSpace(_options.Resource))
+            form["resource"] = _options.Resource.Trim();
 
         using var request = new HttpRequestMessage(HttpMethod.Post, d.TokenEndpoint);
         request.Content = new FormUrlEncodedContent(form);
@@ -172,12 +178,15 @@ public sealed class OidcClient
         var d = await GetDiscoveryAsync(ct).ConfigureAwait(false);
 
         using var request = new HttpRequestMessage(HttpMethod.Post, d.TokenEndpoint);
-        request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
+        var refreshForm = new Dictionary<string, string>
         {
             ["grant_type"] = "refresh_token",
             ["refresh_token"] = refreshToken,
             ["client_id"] = _options.ClientId,
-        });
+        };
+        if (!string.IsNullOrWhiteSpace(_options.Resource))
+            refreshForm["resource"] = _options.Resource.Trim();
+        request.Content = new FormUrlEncodedContent(refreshForm);
         if (!string.IsNullOrWhiteSpace(_options.ClientSecret))
         {
             request.Headers.Authorization = new AuthenticationHeaderValue(

@@ -156,6 +156,31 @@ public sealed class DenvBridgeBindingStore
         }
     }
 
+    /// <summary>
+    /// Lists bindings visible to the current signed-in Lincube account: manual <c>pairing_code</c>
+    /// bindings (legacy / enterprise) plus <c>lincube_account</c> bindings owned by <paramref name="accountSubject"/>.
+    /// Bindings belonging to a different Lincube account are strictly excluded.
+    /// </summary>
+    public IReadOnlyList<DenvBridgeBindingRecord> ListForTenantAndAccount(Guid tenantId, string? accountSubject)
+    {
+        lock (_gate)
+        {
+            return _doc.Bindings
+                .Where(x => x.TenantId == tenantId && IsVisibleToAccount(x, accountSubject))
+                .Select(Clone)
+                .ToList();
+        }
+    }
+
+    public static bool IsVisibleToAccount(DenvBridgeBindingRecord binding, string? accountSubject)
+    {
+        if (!string.Equals(binding.AuthSource, "lincube_account", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (string.IsNullOrWhiteSpace(accountSubject))
+            return false;
+        return string.Equals(binding.AccountSubject, accountSubject, StringComparison.Ordinal);
+    }
+
     public DenvBridgeBindingRecord? GetById(string bindingId)
     {
         lock (_gate)
@@ -328,6 +353,9 @@ public sealed class DenvBridgeBindingStore
         SpaceName = src.SpaceName,
         NodeName = src.NodeName,
         LocalDeviceId = src.LocalDeviceId,
+        AccountSubject = src.AccountSubject,
+        ClientAppId = src.ClientAppId,
+        AuthSource = string.IsNullOrWhiteSpace(src.AuthSource) ? "pairing_code" : src.AuthSource,
         HostLabel = src.HostLabel,
         GatewayUrl = src.GatewayUrl,
         Paused = src.Paused,

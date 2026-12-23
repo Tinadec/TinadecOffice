@@ -1,7 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using TinadecCore.Companion.DenvBridge;
 
 namespace TinadecCore.AspNetCore.Auth;
 
@@ -140,6 +142,10 @@ public static class AuthEndpoints
         await store.EnsureLoadedAsync().ConfigureAwait(false);
         var session = await store.CreateSessionAsync(result.Value.Identity, result.Value.Tokens).ConfigureAwait(false);
         store.CompleteLogin(state, session);
+        if (context.RequestServices.GetService<DenvBridgeConnectionManager>() is { } denvMgr)
+        {
+            await denvMgr.SetActiveAccountAsync(result.Value.Identity.Subject, options.Value.ClientId, ct).ConfigureAwait(false);
+        }
 
         if (string.Equals(pending.Mode, "web", StringComparison.OrdinalIgnoreCase)
             && TryNormalizeRelativeReturnTo(pending.ReturnTo, out var safeReturnTo))
@@ -226,6 +232,10 @@ public static class AuthEndpoints
                 .ConfigureAwait(false);
             if (session is null)
                 return Results.Json(new { code = "unauthorized", message = "No active login session." }, statusCode: 401);
+            if (context.RequestServices.GetService<DenvBridgeConnectionManager>() is { } denvMgr)
+            {
+                await denvMgr.SetActiveAccountAsync(session.Identity.Subject, context.RequestServices.GetService<IOptions<TinadecOidcOptions>>()?.Value.ClientId, ct).ConfigureAwait(false);
+            }
             return Results.Ok(new
             {
                 session.Identity.Subject,
@@ -293,6 +303,10 @@ public static class AuthEndpoints
     {
         await store.EnsureLoadedAsync().ConfigureAwait(false);
         await store.RevokeAsync(context.Request.Headers[SessionHeader].ToString()).ConfigureAwait(false);
+        if (context.RequestServices.GetService<DenvBridgeConnectionManager>() is { } denvMgr)
+        {
+            await denvMgr.SetActiveAccountAsync(null, null, context.RequestAborted).ConfigureAwait(false);
+        }
         return Results.NoContent();
     }
 

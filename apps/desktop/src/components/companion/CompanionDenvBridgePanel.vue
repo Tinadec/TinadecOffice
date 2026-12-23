@@ -19,6 +19,11 @@ import {
   type CompanionDenvSyncItemDto,
   type OfficeDenvBindingDto,
 } from '@/composables/useDenvBindings'
+import {
+  companionDenvBridgeApi,
+  type DenvNetworkDirectoryDto,
+  type DenvNetworkDirectoryItemDto,
+} from '@/lib/companionDenvBridgeApi'
 import { requestSettingsSection } from '@/lib/pageRequests'
 import { toErrorState } from '@/composables/useErrorState'
 import type { CompanionSummary } from '@/lib/companionApi'
@@ -58,6 +63,63 @@ const syncMapByBinding = ref<Record<string, Record<string, boolean>>>({})
 const syncLoadingBinding = ref<string | null>(null)
 const syncSavingKey = ref<Record<string, boolean>>({})
 
+const directory = ref<DenvNetworkDirectoryDto | null>(null)
+const directoryLoading = ref(false)
+const directoryError = ref('')
+const connectingKey = ref<string | null>(null)
+const customNetworkUrl = ref('')
+
+async function loadNetworkDirectory() {
+  directoryLoading.value = true
+  directoryError.value = ''
+  try {
+    directory.value = await companionDenvBridgeApi.listNetworks()
+  } catch (error) {
+    directory.value = null
+    const msg = error instanceof Error ? error.message : String(error)
+    directoryError.value = msg.includes('account_required') ? '' : msg
+  } finally {
+    directoryLoading.value = false
+  }
+}
+
+async function connectDirectoryNetwork(net: DenvNetworkDirectoryItemDto) {
+  const key = `${net.server_url}:${net.space_id}`
+  if (connectingKey.value) return
+  connectingKey.value = key
+  directoryError.value = ''
+  try {
+    await companionDenvBridgeApi.connectNetwork({
+      server_url: net.server_url,
+      space_id: net.space_id,
+      channel_id: net.channel_id,
+    })
+    await Promise.all([loadBindings(), loadNetworkDirectory()])
+    notify.success(`已接入 ${net.name}`)
+  } catch (error) {
+    directoryError.value = toErrorState(error, '接入 Denv 网络失败').message
+  } finally {
+    connectingKey.value = null
+  }
+}
+
+async function connectCustomNetwork() {
+  const url = customNetworkUrl.value.trim()
+  if (!url || connectingKey.value) return
+  connectingKey.value = url
+  directoryError.value = ''
+  try {
+    const binding = await companionDenvBridgeApi.connectNetwork({ server_url: url })
+    customNetworkUrl.value = ''
+    await Promise.all([loadBindings(), loadNetworkDirectory()])
+    notify.success(`已接入 ${binding.space_name}`)
+  } catch (error) {
+    directoryError.value = toErrorState(error, '接入自定义 Denv 网络失败').message
+  } finally {
+    connectingKey.value = null
+  }
+}
+
 const activeCompanions = computed(() =>
   props.companions.filter((bot) => bot.status !== 'archived'),
 )
@@ -75,6 +137,8 @@ function statusLabel(binding: OfficeDenvBindingDto): { text: string; cls: string
       return { text: t('companionCenter.denvBridge.statusReconnecting'), cls: 'is-reconnecting' }
     case 'paused':
       return { text: t('companionCenter.denvBridge.statusPaused'), cls: 'is-paused' }
+    case 'account_required':
+      return { text: '需登录 Lincube', cls: 'is-paused' }
     case 'credential_error':
       return { text: t('companionCenter.denvBridge.statusCredentialError'), cls: 'is-error' }
     case 'binding_store_corrupt':
@@ -94,6 +158,7 @@ async function loadBindings() {
   } catch (error) {
     loadError.value = toErrorState(error, t('settings.companions.loadFailed')).message
   }
+  void loadNetworkDirectory()
 }
 
 async function loadSyncOverviewForBinding(bindingId: string) {
@@ -235,6 +300,84 @@ onMounted(() => {
 
     <div class="bridge-scroll">
       <div class="bridge-inner">
+        <!-- Lincube Account Multi-Network Discovery & Custom URL Connect -->
+        <section class="bridge-card" data-testid="denv-network-directory-section">
+          <div class="bridge-card-head">
+            <h3>Lincube 账号与 Denv 网络</h3>
+            <UiBadge v-if="directory?.device_id" variant="secondary">
+              {{ directory.device_id.slice(0, 14) }}
+            </UiBadge>
+          </div>
+
+          <p v-if="directoryError" role="alert" class="bridge-error" data-testid="denv-directory-error">
+            {{ directoryError }}
+          </p>
+
+          <div v-if="directoryLoading && !directory" class="bridge-empty" role="status">
+            {{ t('common.loading') }}
+          </div>
+
+          <div v-else-if="directory" class="bridge-binding-list">
+            <div class="binding-meta" style="padding: 2px 0 6px;">
+              <span>当前账号：{{ directory.account.display_name || directory.account.handle }}</span>
+              <span v-if="directory.account.email">{{ directory.account.email }}</span>
+            </div>
+
+            <div
+              v-for="net in directory.networks"
+              :key="`${net.server_url}:${net.space_id}`"
+              class="bridge-binding-item"
+              style="padding: 10px 12px;"
+            >
+              <div class="binding-main-row">
+                <div class="binding-info">
+                  <div class="binding-title-row">
+                    <strong class="binding-name">{{ net.name }}</strong>
+                    <span class="binding-status-pill" :class="net.connected ? 'is-connected' : 'is-offline'">
+                      {{ net.host_mode === 'official_cloud' ? '官方云' : '自部署' }}
+                    </span>
+                  </div>
+                  <div class="binding-meta">
+                    <span class="binding-url">{{ net.server_url }}</span>
+                  </div>
+                </div>
+                <UiButton
+                  size="sm"
+                  :variant="net.connected ? 'outline' : 'default'"
+                  :disabled="net.connected || connectingKey === `${net.server_url}:${net.space_id}`"
+                  @click="connectDirectoryNetwork(net)"
+                >
+                  {{ net.connected ? '已接入' : (connectingKey === `${net.server_url}:${net.space_id}` ? '接入中…' : '接入') }}
+                </UiButton>
+              </div>
+            </div>
+
+            <form
+              style="display:flex;gap:8px;margin-top:6px;align-items:center;"
+              @submit.prevent="connectCustomNetwork"
+            >
+              <input
+                v-model="customNetworkUrl"
+                type="url"
+                placeholder="自定义自部署 Denv 地址，例如 https://denv.example.com"
+                style="flex:1;min-width:0;height:32px;padding:0 10px;border-radius:6px;border:1px solid var(--border);background:var(--background);color:var(--foreground);font-size:12px;"
+              >
+              <UiButton
+                type="submit"
+                size="sm"
+                variant="outline"
+                :disabled="!customNetworkUrl.trim() || Boolean(connectingKey)"
+              >
+                {{ connectingKey === customNetworkUrl.trim() ? '接入中…' : '用 Lincube 接入' }}
+              </UiButton>
+            </form>
+          </div>
+
+          <div v-else class="bridge-empty" style="padding: 12px 0;">
+            <span>登录后可自动发现你的官方云与自部署 Denv 网络，也可直接输入自定义地址接入（手动配对码请前往网络管理）。</span>
+          </div>
+        </section>
+
         <!-- Lightweight Connected Denv Channels & Companion Quick Sync -->
         <section class="bridge-card" data-testid="denv-bridge-bindings-section">
           <div class="bridge-card-head">

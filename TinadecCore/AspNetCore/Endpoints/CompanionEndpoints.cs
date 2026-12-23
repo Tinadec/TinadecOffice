@@ -1,6 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.Extensions.Options;
 using TinadecCore.Abstractions.Ports;
+using TinadecCore.AspNetCore.Auth;
 using TinadecCore.Companion;
 using TinadecCore.Companion.DenvBridge;
 using TinadecCore.Contracts.Dtos;
@@ -104,6 +106,63 @@ public static class CompanionEndpoints
             Run(async () => Ok(await mgr.DiscoverAsync(tenant.Current.TenantId, ct).ConfigureAwait(false))));
         app.MapGet("/api/companions/denv-bridge/bindings", (DenvBridgeConnectionManager mgr, ITenantContextAccessor tenant, CancellationToken ct) =>
             Run(async () => Ok(new { items = await mgr.ListBindingsAsync(tenant.Current.TenantId, ct).ConfigureAwait(false) })));
+        app.MapGet("/api/companions/denv-bridge/networks", (
+            HttpContext http,
+            DenvBridgeConnectionManager mgr,
+            OidcSessionStore oidcStore,
+            OidcClient oidcClient,
+            IOptions<TinadecOidcOptions> oidcOptions,
+            ITenantContextAccessor tenant,
+            CancellationToken ct) =>
+            Run(async () =>
+            {
+                var sessionToken = http.Request.Headers["X-Tinadec-Session"].ToString();
+                var session = string.IsNullOrWhiteSpace(sessionToken)
+                    ? null
+                    : await OidcSessionRefresh.EnsureFreshAsync(oidcStore, oidcClient, sessionToken, ct).ConfigureAwait(false);
+                if (session is null || string.IsNullOrWhiteSpace(session.AccessToken))
+                {
+                    return Results.Json(new { code = "account_required", message = "Sign in with your Lincube account to browse Denv networks." }, JsonOptions, statusCode: 401);
+                }
+                await mgr.SetActiveAccountAsync(session.Identity.Subject, oidcOptions.Value.ClientId, ct).ConfigureAwait(false);
+                var hubUrl = string.IsNullOrWhiteSpace(oidcOptions.Value.DenvNetworkHubUrl)
+                    ? "https://denv.lincube.top"
+                    : oidcOptions.Value.DenvNetworkHubUrl;
+                var dir = await mgr.ListNetworksAsync(tenant.Current.TenantId, hubUrl, session.Identity.Subject, session.AccessToken, ct).ConfigureAwait(false);
+                return Ok(dir);
+            }));
+        app.MapPost("/api/companions/denv-bridge/connect-network", (
+            HttpContext http,
+            DenvConnectNetworkRequest req,
+            DenvBridgeConnectionManager mgr,
+            OidcSessionStore oidcStore,
+            OidcClient oidcClient,
+            IOptions<TinadecOidcOptions> oidcOptions,
+            ITenantContextAccessor tenant,
+            CancellationToken ct) =>
+            Run(async () =>
+            {
+                var sessionToken = http.Request.Headers["X-Tinadec-Session"].ToString();
+                var session = string.IsNullOrWhiteSpace(sessionToken)
+                    ? null
+                    : await OidcSessionRefresh.EnsureFreshAsync(oidcStore, oidcClient, sessionToken, ct).ConfigureAwait(false);
+                if (session is null || string.IsNullOrWhiteSpace(session.AccessToken))
+                {
+                    return Results.Json(new { code = "account_required", message = "Sign in with your Lincube account to connect a Denv network." }, JsonOptions, statusCode: 401);
+                }
+                var hubUrl = string.IsNullOrWhiteSpace(oidcOptions.Value.DenvNetworkHubUrl)
+                    ? "https://denv.lincube.top"
+                    : oidcOptions.Value.DenvNetworkHubUrl;
+                var binding = await mgr.ConnectNetworkAsync(
+                    tenant.Current.TenantId,
+                    hubUrl,
+                    session.Identity.Subject,
+                    oidcOptions.Value.ClientId,
+                    session.AccessToken,
+                    req,
+                    ct).ConfigureAwait(false);
+                return Results.Json(new { binding }, JsonOptions, statusCode: 201);
+            }));
         app.MapPost("/api/companions/denv-bridge/pair", (DenvBridgePairRequest req, DenvBridgeConnectionManager mgr, ITenantContextAccessor tenant, CancellationToken ct) =>
             Run(async () => Results.Json(new { binding = await mgr.PairAsync(tenant.Current.TenantId, req, ct).ConfigureAwait(false) }, JsonOptions, statusCode: 201)));
         app.MapPost("/api/companions/denv-bridge/bindings/{bindingId}/reconnect", (string bindingId, DenvBridgeConnectionManager mgr, ITenantContextAccessor tenant, CancellationToken ct) =>

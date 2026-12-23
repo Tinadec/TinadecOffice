@@ -54,6 +54,8 @@ contextBridge.exposeInMainWorld('tinadec', {
   logout: () => ipcRenderer.invoke('tinadec:logout'),
   getAuthState: () => ipcRenderer.invoke('tinadec:get-auth-state'),
   updateProfile: (patch) => ipcRenderer.invoke('tinadec:update-profile', patch),
+  listDenvNetworks: () => ipcRenderer.invoke('tinadec:list-denv-networks'),
+  connectDenvNetwork: (input) => ipcRenderer.invoke('tinadec:connect-denv-network', input),
 
   // --- Window and tray preferences ---
   saveCloseToTray: (enabled) => ipcRenderer.invoke('tinadec:close-to-tray-save', enabled),

@@ -64,6 +64,9 @@ public sealed class DenvBridgeConnectionManager : BackgroundService
     private readonly ConcurrentDictionary<string, TaskCompletionSource<RemoteToolInvokeResultDto>> _pendingRemoteToolCalls = new(StringComparer.Ordinal);
     private CancellationToken _hostStopToken;
     private int _eventsSubscribed;
+    private string? _activeAccountSubject;
+    private string? _activeClientAppId;
+    private readonly object _accountLock = new();
 
     public DenvBridgeConnectionManager(
         DenvBridgeBindingStore store,
@@ -113,6 +116,52 @@ public sealed class DenvBridgeConnectionManager : BackgroundService
         _nodeCatalogProvider = nodeCatalogProvider;
         _workSessionGateway = workSessionGateway;
     }
+
+    public string? ActiveAccountSubject
+    {
+        get { lock (_accountLock) return _activeAccountSubject; }
+    }
+
+    public async Task SetActiveAccountAsync(string? accountSubject, string? clientAppId = null, CancellationToken ct = default)
+    {
+        var normalizedSub = string.IsNullOrWhiteSpace(accountSubject) ? null : accountSubject.Trim();
+        var normalizedApp = string.IsNullOrWhiteSpace(clientAppId) ? null : clientAppId.Trim();
+        lock (_accountLock)
+        {
+            if (string.Equals(_activeAccountSubject, normalizedSub, StringComparison.Ordinal)
+                && string.Equals(_activeClientAppId, normalizedApp, StringComparison.Ordinal))
+            {
+                return;
+            }
+            _activeAccountSubject = normalizedSub;
+            _activeClientAppId = normalizedApp;
+        }
+
+        if (_store.IsStoreCorrupt) return;
+        foreach (var binding in _store.ListAll())
+        {
+            if (!string.Equals(binding.AuthSource, "lincube_account", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var matches = !string.IsNullOrWhiteSpace(normalizedSub)
+                && string.Equals(binding.AccountSubject, normalizedSub, StringComparison.Ordinal);
+
+            if (!matches)
+            {
+                if (_sessions.TryRemove(binding.Id, out var active))
+                {
+                    await active.StopAsync().ConfigureAwait(false);
+                }
+            }
+            else if (!binding.Paused && _options.AutoConnectOnStartup)
+            {
+                StartOrRestartSession(binding);
+            }
+        }
+    }
+
+    private bool IsBindingAllowedForCurrentAccount(DenvBridgeBindingRecord binding) =>
+        DenvBridgeBindingStore.IsVisibleToAccount(binding, ActiveAccountSubject);
 
     public static string FormatPeerDeviceId(string bindingId) => $"{DenvPeerDevicePrefix}{bindingId.Trim()}";
 
@@ -189,6 +238,8 @@ public sealed class DenvBridgeConnectionManager : BackgroundService
             {
                 foreach (var binding in _store.ListAll())
                 {
+                    if (!IsBindingAllowedForCurrentAccount(binding))
+                        continue;
                     StartOrRestartSession(binding);
                 }
             }
@@ -265,7 +316,10 @@ public sealed class DenvBridgeConnectionManager : BackgroundService
             ];
         }
 
-        var bindings = _store.ListForTenant(tenantId);
+        var activeSub = ActiveAccountSubject;
+        var bindings = string.IsNullOrWhiteSpace(activeSub)
+            ? _store.ListForTenant(tenantId)
+            : _store.ListForTenantAndAccount(tenantId, activeSub);
         var list = new List<DenvBridgeBindingDto>(bindings.Count);
         foreach (var b in bindings)
         {
@@ -369,10 +423,220 @@ public sealed class DenvBridgeConnectionManager : BackgroundService
         return ToBindingDto(saved, companions, policy);
     }
 
+    public async Task<DenvNetworkDirectoryDto> ListNetworksAsync(
+        Guid tenantId,
+        string officialHubUrl,
+        string accountSubject,
+        string logtoAccessToken,
+        CancellationToken ct = default)
+    {
+        var hubBase = officialHubUrl.Trim().TrimEnd('/');
+        if (string.IsNullOrWhiteSpace(hubBase))
+            throw new CompanionException("validation_error", "Denv network hub URL is not configured.", 400);
+        if (string.IsNullOrWhiteSpace(logtoAccessToken))
+            throw new CompanionException("account_required", "Sign in with your Lincube account to browse Denv networks.", 401);
+
+        var localIdentity = await TryEnsureLocalPeerIdentityAsync(ct).ConfigureAwait(false);
+        using var req = new HttpRequestMessage(HttpMethod.Get, $"{hubBase}/api/v1/office-bridge/networks");
+        req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", logtoAccessToken);
+        req.Headers.Accept.Add(new System.Net.Http.Headers.MediaTypeWithQualityHeaderValue("application/json"));
+        req.Headers.TryAddWithoutValidation("User-Agent", "TinadecOffice");
+        if (!string.IsNullOrWhiteSpace(localIdentity?.LocalDeviceId))
+            req.Headers.TryAddWithoutValidation("X-Office-Device-Id", localIdentity.LocalDeviceId);
+
+        using var resp = await _httpClient.SendAsync(req, ct).ConfigureAwait(false);
+        if (!resp.IsSuccessStatusCode)
+        {
+            var errBody = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            var errMsg = ExtractRemoteErrorMessage(errBody) ?? $"Official network directory returned {(int)resp.StatusCode}.";
+            throw new CompanionException("denv_networks_failed", errMsg, (int)resp.StatusCode >= 400 && (int)resp.StatusCode < 500 ? (int)resp.StatusCode : 502);
+        }
+
+        var raw = await resp.Content.ReadFromJsonAsync<DenvNetworkDirectoryDto>(WireJson, ct).ConfigureAwait(false)
+            ?? throw new CompanionException("denv_networks_invalid", "Empty response from Official network directory.", 502);
+
+        var existing = _store.ListForTenantAndAccount(tenantId, accountSubject);
+        var annotated = raw.Networks.Select(net =>
+        {
+            var netUrl = (net.ServerUrl ?? string.Empty).Trim().TrimEnd('/');
+            var match = existing.FirstOrDefault(b =>
+                string.Equals(b.ServerUrl.TrimEnd('/'), netUrl, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(b.SpaceId, net.SpaceId, StringComparison.Ordinal));
+            return net with
+            {
+                Connected = match is not null,
+                BindingId = match?.Id,
+            };
+        }).ToList();
+
+        return raw with
+        {
+            DeviceId = string.IsNullOrWhiteSpace(raw.DeviceId) ? localIdentity?.LocalDeviceId : raw.DeviceId,
+            Networks = annotated,
+        };
+    }
+
+    public async Task<DenvBridgeBindingDto> ConnectNetworkAsync(
+        Guid tenantId,
+        string officialHubUrl,
+        string accountSubject,
+        string clientAppId,
+        string logtoAccessToken,
+        DenvConnectNetworkRequest request,
+        CancellationToken ct = default)
+    {
+        if (_store.IsStoreCorrupt)
+        {
+            throw new CompanionException(
+                "binding_store_corrupt",
+                $"Cannot save new binding while binding store is corrupt: {_store.StoreError}",
+                500);
+        }
+        var hubBase = officialHubUrl.Trim().TrimEnd('/');
+        if (string.IsNullOrWhiteSpace(hubBase))
+            throw new CompanionException("validation_error", "Denv network hub URL is not configured.", 400);
+        if (string.IsNullOrWhiteSpace(logtoAccessToken))
+            throw new CompanionException("account_required", "Sign in with your Lincube account to connect a Denv network.", 401);
+
+        var targetUrl = string.IsNullOrWhiteSpace(request.ServerUrl) ? hubBase : request.ServerUrl.Trim().TrimEnd('/');
+        if (!Uri.TryCreate(targetUrl, UriKind.Absolute, out var targetUri) || (targetUri.Scheme != "http" && targetUri.Scheme != "https"))
+            throw new CompanionException("validation_error", "server_url must be a valid http(s) URL.", 400);
+
+        await SetActiveAccountAsync(accountSubject, clientAppId, ct).ConfigureAwait(false);
+        var localIdentity = await TryEnsureLocalPeerIdentityAsync(ct).ConfigureAwait(false);
+        var defaultHost = string.IsNullOrWhiteSpace(localIdentity?.DisplayName) ? _options.HostLabel : localIdentity.DisplayName;
+        var hostLabel = string.IsNullOrWhiteSpace(request.HostLabel) ? defaultHost : request.HostLabel.Trim();
+        var nodeName = string.IsNullOrWhiteSpace(request.NodeName)
+            ? (string.IsNullOrWhiteSpace(localIdentity?.DisplayName) ? $"TinadecOffice ({hostLabel})" : localIdentity.DisplayName)
+            : request.NodeName.Trim();
+        var gatewayUrl = string.IsNullOrWhiteSpace(request.GatewayUrl) ? _options.DefaultGatewayUrl : request.GatewayUrl.Trim().TrimEnd('/');
+
+        // 1. Ask Official Cloud for either direct Official binding or a short-lived self-host pair_ticket.
+        using var officialReq = new HttpRequestMessage(HttpMethod.Post, $"{hubBase}/api/v1/office-bridge/official-pair");
+        officialReq.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", logtoAccessToken);
+        officialReq.Headers.TryAddWithoutValidation("User-Agent", "TinadecOffice");
+        if (!string.IsNullOrWhiteSpace(localIdentity?.LocalDeviceId))
+            officialReq.Headers.TryAddWithoutValidation("X-Office-Device-Id", localIdentity.LocalDeviceId);
+        officialReq.Content = JsonContent.Create(new
+        {
+            server_url = targetUrl,
+            space_id = request.SpaceId,
+            channel_id = request.ChannelId,
+            node_name = nodeName,
+            host_label = hostLabel,
+            gateway_url = gatewayUrl,
+            device_id = localIdentity?.LocalDeviceId,
+            node_kind = "office_desktop",
+            os = DetectNodeOs(),
+            arch = DetectNodeArch(),
+            version = _options.ServiceVersion,
+            protocol_version = 1,
+            capabilities = new[] { "chat", "companion_sync", "workspace_delegation" },
+        }, options: WireJson);
+
+        using var officialResp = await _httpClient.SendAsync(officialReq, ct).ConfigureAwait(false);
+        if (!officialResp.IsSuccessStatusCode)
+        {
+            var errBody = await officialResp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            var errMsg = ExtractRemoteErrorMessage(errBody) ?? $"Official cloud rejected network bind ({(int)officialResp.StatusCode}).";
+            throw new CompanionException("denv_pair_failed", errMsg, (int)officialResp.StatusCode >= 400 && (int)officialResp.StatusCode < 500 ? (int)officialResp.StatusCode : 502);
+        }
+
+        using var doc = await JsonDocument.ParseAsync(await officialResp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false), cancellationToken: ct).ConfigureAwait(false);
+        var root = doc.RootElement;
+        var mode = root.TryGetProperty("mode", out var mEl) ? mEl.GetString() : "direct";
+
+        DenvPairRedeemResponse redeemed;
+        if (string.Equals(mode, "ticket", StringComparison.OrdinalIgnoreCase))
+        {
+            var pairTicket = root.TryGetProperty("pair_ticket", out var ptEl) ? ptEl.GetString() : null;
+            if (string.IsNullOrWhiteSpace(pairTicket))
+                throw new CompanionException("denv_pair_invalid", "Official cloud did not return a pair_ticket.", 502);
+
+            using var selfReq = new HttpRequestMessage(HttpMethod.Post, $"{targetUrl}/api/v1/office-bridge/pair-with-ticket");
+            selfReq.Headers.TryAddWithoutValidation("User-Agent", "TinadecOffice");
+            selfReq.Content = JsonContent.Create(new
+            {
+                pair_ticket = pairTicket,
+                space_id = request.SpaceId,
+                node_name = nodeName,
+                host_label = hostLabel,
+                gateway_url = gatewayUrl,
+                device_id = localIdentity?.LocalDeviceId,
+                node_kind = "office_desktop",
+                os = DetectNodeOs(),
+                arch = DetectNodeArch(),
+                version = _options.ServiceVersion,
+                protocol_version = 1,
+                capabilities = new[] { "chat", "companion_sync", "workspace_delegation" },
+            }, options: WireJson);
+
+            using var selfResp = await _httpClient.SendAsync(selfReq, ct).ConfigureAwait(false);
+            if (!selfResp.IsSuccessStatusCode)
+            {
+                var errBody = await selfResp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                var errMsg = ExtractRemoteErrorMessage(errBody) ?? $"Target Denv server rejected ticket pairing ({(int)selfResp.StatusCode}).";
+                throw new CompanionException("denv_pair_failed", errMsg, (int)selfResp.StatusCode >= 400 && (int)selfResp.StatusCode < 500 ? (int)selfResp.StatusCode : 502);
+            }
+            redeemed = await selfResp.Content.ReadFromJsonAsync<DenvPairRedeemResponse>(WireJson, ct).ConfigureAwait(false)
+                ?? throw new CompanionException("denv_pair_invalid", "Target Denv server returned an empty pairing response.", 502);
+        }
+        else
+        {
+            redeemed = JsonSerializer.Deserialize<DenvPairRedeemResponse>(root.GetRawText(), WireJson)
+                ?? throw new CompanionException("denv_pair_invalid", "Official cloud returned an empty pairing response.", 502);
+        }
+
+        if (string.IsNullOrWhiteSpace(redeemed.NodeId) || string.IsNullOrWhiteSpace(redeemed.NodeToken))
+            throw new CompanionException("denv_pair_invalid", "Pairing response missing node_id or node_token.", 502);
+
+        var wsUrl = string.IsNullOrWhiteSpace(redeemed.WsUrl)
+            ? BuildWsUrlFromHttp(targetUrl)
+            : redeemed.WsUrl.StartsWith("/", StringComparison.Ordinal)
+                ? BuildWsOriginFromHttp(targetUrl) + redeemed.WsUrl
+                : redeemed.WsUrl;
+
+        var bindingId = Guid.NewGuid().ToString("N");
+        var secretRef = await _store.SaveNodeTokenAsync(bindingId, redeemed.NodeToken, ct).ConfigureAwait(false);
+        var record = new DenvBridgeBindingRecord
+        {
+            Id = bindingId,
+            TenantId = tenantId,
+            NodeId = redeemed.NodeId,
+            NodeTokenSecretRef = secretRef,
+            LegacyPlaintextNodeToken = null,
+            ServerUrl = targetUrl,
+            WsUrl = wsUrl,
+            SpaceId = redeemed.SpaceId,
+            SpaceName = string.IsNullOrWhiteSpace(redeemed.SpaceName) ? redeemed.SpaceId : redeemed.SpaceName,
+            NodeName = nodeName,
+            LocalDeviceId = localIdentity?.LocalDeviceId,
+            AccountSubject = accountSubject,
+            ClientAppId = clientAppId,
+            AuthSource = "lincube_account",
+            HostLabel = hostLabel,
+            GatewayUrl = gatewayUrl,
+            Paused = false,
+            CreatedAt = DateTimeOffset.UtcNow,
+        };
+        var saved = _store.AddOrUpdate(record);
+        await ProjectBindingGrantToPeersAsync(saved, localIdentity, ct).ConfigureAwait(false);
+        SubscribeCompanionEvents();
+        StartOrRestartSession(saved);
+
+        var companions = await _companionService.ListActiveCompanionsCoreAsync(tenantId, ct).ConfigureAwait(false);
+        var policy = await TryGetBindingPolicyAsync(saved.Id, ct).ConfigureAwait(false);
+        return ToBindingDto(saved, companions, policy);
+    }
+
     public async Task<DenvBridgeBindingDto> ReconnectAsync(Guid tenantId, string bindingId, CancellationToken ct = default)
     {
         var binding = _store.GetForTenant(tenantId, bindingId)
             ?? throw new CompanionException("denv_binding_not_found", "Denv bridge binding not found.", 404);
+        if (!IsBindingAllowedForCurrentAccount(binding))
+        {
+            throw new CompanionException("account_required", "Please sign in with the matching Lincube account to reconnect this network.", 401);
+        }
         if (binding.Paused)
         {
             binding.Paused = false;
@@ -3031,7 +3295,10 @@ public sealed class DenvBridgeConnectionManager : BackgroundService
     {
         var syncedCount = activeCompanions.Count(c => ResolveEffectiveCompanionSync(b.Id, c.Id, policy));
         _sessions.TryGetValue(b.Id, out var s);
-        var status = s?.Status ?? (b.Paused ? "paused" : "offline");
+        var accountMismatch = string.Equals(b.AuthSource, "lincube_account", StringComparison.OrdinalIgnoreCase)
+            && !IsBindingAllowedForCurrentAccount(b);
+        var status = accountMismatch ? "account_required" : (s?.Status ?? (b.Paused ? "paused" : "offline"));
+        var lastError = accountMismatch ? "Sign in with Lincube account to resume this network." : s?.LastError;
         return new DenvBridgeBindingDto(
             Id: b.Id,
             NodeId: b.NodeId,
@@ -3040,13 +3307,16 @@ public sealed class DenvBridgeConnectionManager : BackgroundService
             SpaceName: b.SpaceName,
             Status: status,
             Paused: b.Paused,
-            LastError: s?.LastError,
+            LastError: lastError,
             LastConnectedAt: s?.LastConnectedAt,
             LastHeartbeatAt: s?.LastHeartbeatAt,
             SyncedCompanionCount: syncedCount,
             TotalCompanionCount: activeCompanions.Count,
             CreatedAt: b.CreatedAt,
-            LocalDeviceId: b.LocalDeviceId);
+            LocalDeviceId: b.LocalDeviceId,
+            AccountSubject: b.AccountSubject,
+            ClientAppId: b.ClientAppId,
+            AuthSource: string.IsNullOrWhiteSpace(b.AuthSource) ? "pairing_code" : b.AuthSource);
     }
 
     private static DenvRecruitmentCardWire MapRecruitmentCard(CompanionRecruitmentEventRecord ev, string? denvConvId, string? topicId) =>

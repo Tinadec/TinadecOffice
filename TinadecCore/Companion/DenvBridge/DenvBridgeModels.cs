@@ -42,6 +42,10 @@ public sealed class DenvBridgeBindingRecord
     public string SpaceName { get; set; } = string.Empty;
     public string NodeName { get; set; } = string.Empty;
     public string? LocalDeviceId { get; set; }
+    public string? AccountSubject { get; set; }
+    public string? ClientAppId { get; set; }
+    /// <summary>"lincube_account" when bound via unified Lincube identity, or "pairing_code" for manual/enterprise pairing.</summary>
+    public string AuthSource { get; set; } = "pairing_code";
     public string HostLabel { get; set; } = string.Empty;
     public string GatewayUrl { get; set; } = string.Empty;
     public bool Paused { get; set; }
@@ -145,7 +149,44 @@ public sealed record DenvBridgeBindingDto(
     int SyncedCompanionCount,
     int TotalCompanionCount,
     DateTimeOffset CreatedAt,
-    string? LocalDeviceId = null);
+    string? LocalDeviceId = null,
+    string? AccountSubject = null,
+    string? ClientAppId = null,
+    string AuthSource = "pairing_code");
+
+public sealed record DenvNetworkDirectoryItemDto(
+    string ChannelId,
+    string SpaceId,
+    string Name,
+    string HostMode,
+    string ServerUrl,
+    bool Online,
+    bool IsOwner,
+    long CreatedAt,
+    bool Connected = false,
+    string? BindingId = null);
+
+public sealed record DenvNetworkDirectoryAccountDto(
+    string UserId,
+    string LogtoSub,
+    string ClientId,
+    string Handle,
+    string DisplayName,
+    string Email,
+    string? AvatarUrl);
+
+public sealed record DenvNetworkDirectoryDto(
+    DenvNetworkDirectoryAccountDto Account,
+    string? DeviceId,
+    IReadOnlyList<DenvNetworkDirectoryItemDto> Networks);
+
+public sealed record DenvConnectNetworkRequest(
+    string? ServerUrl = null,
+    string? SpaceId = null,
+    string? ChannelId = null,
+    string? NodeName = null,
+    string? HostLabel = null,
+    string? GatewayUrl = null);
 
 public sealed record DenvBridgeCompanionSyncItemDto(
     string BindingId,

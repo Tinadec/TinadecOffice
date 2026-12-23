@@ -9,6 +9,7 @@ export type DenvBridgeStatus =
   | 'paused'
   | 'offline'
   | 'unbound'
+  | 'account_required'
   | 'error'
   | 'credential_error'
   | 'binding_store_corrupt'
@@ -45,6 +46,44 @@ export interface OfficeDenvBindingDto {
   synced_companion_count: number
   total_companion_count: number
   created_at: string
+  local_device_id?: string | null
+  account_subject?: string | null
+  client_app_id?: string | null
+  auth_source?: 'lincube_account' | 'pairing_code' | string
+}
+
+export interface DenvNetworkDirectoryItemDto {
+  channel_id: string
+  space_id: string
+  name: string
+  host_mode: string
+  server_url: string
+  online: boolean
+  is_owner: boolean
+  created_at: number
+  connected: boolean
+  binding_id?: string | null
+}
+
+export interface DenvNetworkDirectoryDto {
+  account: {
+    user_id: string
+    logto_sub: string
+    client_id: string
+    handle: string
+    display_name: string
+    email: string
+    avatar_url?: string | null
+  }
+  device_id?: string | null
+  networks: DenvNetworkDirectoryItemDto[]
+}
+
+export interface DenvConnectNetworkInput {
+  server_url?: string
+  space_id?: string
+  channel_id?: string
+  node_name?: string
 }
 
 export interface OfficeDenvPairInput {
@@ -160,6 +199,10 @@ function normalizeBinding(raw: unknown): OfficeDenvBindingDto | null {
     synced_companion_count: asNumber(r.synced_companion_count ?? r.syncedCompanionCount, 0),
     total_companion_count: asNumber(r.total_companion_count ?? r.totalCompanionCount, 0),
     created_at: asString(r.created_at ?? r.createdAt),
+    local_device_id: asNullableString(r.local_device_id ?? r.localDeviceId),
+    account_subject: asNullableString(r.account_subject ?? r.accountSubject),
+    client_app_id: asNullableString(r.client_app_id ?? r.clientAppId),
+    auth_source: asString(r.auth_source ?? r.authSource, 'pairing_code'),
   }
 }
 
@@ -404,5 +447,32 @@ export const companionDenvBridgeApi = {
     } catch {
       return companionDenvBridgeApi.listExternalAgents()
     }
+  },
+
+  listNetworks: async (): Promise<DenvNetworkDirectoryDto> => {
+    if (typeof window.tinadec?.listDenvNetworks === 'function') {
+      return (await window.tinadec.listDenvNetworks()) as DenvNetworkDirectoryDto
+    }
+    return request<DenvNetworkDirectoryDto>('/api/companions/denv-bridge/networks')
+  },
+
+  connectNetwork: async (input: DenvConnectNetworkInput): Promise<OfficeDenvBindingDto> => {
+    let raw: unknown
+    if (typeof window.tinadec?.connectDenvNetwork === 'function') {
+      raw = await window.tinadec.connectDenvNetwork(input)
+    } else {
+      raw = await request<unknown>('/api/companions/denv-bridge/connect-network', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      })
+    }
+    const bindingRaw = (raw && typeof raw === 'object' && 'binding' in raw)
+      ? (raw as { binding: unknown }).binding
+      : raw
+    const normalized = normalizeBinding(bindingRaw)
+    if (!normalized) {
+      throw new Error('Denv server returned an invalid binding payload.')
+    }
+    return normalized
   },
 }

@@ -268,6 +268,35 @@ async function updateProfile({ nickname, avatarUrl } = {}) {
   return currentIdentity();
 }
 
+async function listDenvNetworks() {
+  restoreSession();
+  if (!sessionToken) throw new Error('account_required');
+  const res = await fetch(`${gatewayUrl()}/api/companions/denv-bridge/networks`, {
+    method: 'GET',
+    headers: authHeaders({ accept: 'application/json', 'x-tinadec-session': sessionToken }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.message || data.detail || `/networks -> ${res.status}`);
+  }
+  return data;
+}
+
+async function connectDenvNetwork(input = {}) {
+  restoreSession();
+  if (!sessionToken) throw new Error('account_required');
+  const res = await fetch(`${gatewayUrl()}/api/companions/denv-bridge/connect-network`, {
+    method: 'POST',
+    headers: authHeaders({ accept: 'application/json', 'content-type': 'application/json', 'x-tinadec-session': sessionToken }),
+    body: JSON.stringify(input),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.message || data.detail || `/connect-network -> ${res.status}`);
+  }
+  return data;
+}
+
 async function logout() {
   restoreSession();
   const token = sessionToken;
@@ -304,6 +333,8 @@ module.exports = {
   logout,
   getAuthState,
   updateProfile,
+  listDenvNetworks,
+  connectDenvNetwork,
   __resetForTests,
   __validationForTests,
 };

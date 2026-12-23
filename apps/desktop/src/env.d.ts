@@ -376,6 +376,10 @@ declare global {
       getAuthState: () => Promise<AuthState>;
       /** Write nickname/avatar to the Logto account; rejects when the session is gone. */
       updateProfile: (patch: { nickname?: string; avatarUrl?: string }) => Promise<LoginIdentity>;
+      /** Discover Official Cloud + self-hosted Denv networks bound to the active Lincube account. */
+      listDenvNetworks?: () => Promise<unknown>;
+      /** Connect a Denv network (from directory or custom URL) using the active Lincube account. */
+      connectDenvNetwork?: (input: { server_url?: string; space_id?: string; channel_id?: string; node_name?: string }) => Promise<unknown>;
       /** Local-only transparent pet windows. */
       pets: PetWindowApi;
       /** Per-session desktop partner windows (the work session's main agent embodied). */

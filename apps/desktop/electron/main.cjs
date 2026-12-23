@@ -70,7 +70,7 @@ initializeTrustedHostRequests({
   isManagedHost: () => trustedHostReady && Boolean(canonicalLocalGatewayUrl(process.env.TINADEC_RESOLVED_GATEWAY_URL)),
 });
 const layoutStore = require('./layoutStore.cjs');
-const { configureAuth, openLogin, logout, getAuthState, updateProfile } = require('./auth.cjs');
+const { configureAuth, openLogin, logout, getAuthState, updateProfile, listDenvNetworks, connectDenvNetwork } = require('./auth.cjs');
 // Before any auth call: restoreSession is lazy (getAuthState triggers it), so nothing has run yet.
 configureAuth({ hostControlToken: hostControl.serviceToken });
 const {
@@ -485,6 +485,18 @@ ipcMain.handle('tinadec:update-profile', async (event, patch) => {
     throw new Error('Profile changes require the trusted main host page.');
   }
   return updateProfile(patch);
+});
+ipcMain.handle('tinadec:list-denv-networks', async (event) => {
+  if (getMainWindow()?.webContents !== event.sender || !isTrustedHostSender(event)) {
+    throw new Error('Denv network discovery requires the trusted main host page.');
+  }
+  return listDenvNetworks();
+});
+ipcMain.handle('tinadec:connect-denv-network', async (event, input) => {
+  if (getMainWindow()?.webContents !== event.sender || !isTrustedHostSender(event)) {
+    throw new Error('Connecting a Denv network requires the trusted main host page.');
+  }
+  return connectDenvNetwork(input);
 });
 
 ipcMain.on('tinadec:minimize', (event) => {

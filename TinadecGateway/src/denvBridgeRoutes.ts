@@ -47,6 +47,30 @@ const denvBridgeRoutes: BridgeRoute[] = [
     summary: 'List bound TinadecDenv servers (v1 alias)',
   },
   {
+    method: 'GET',
+    path: '/api/companions/denv-bridge/networks',
+    corePath: '/api/companions/denv-bridge/networks',
+    summary: 'Discover Denv networks (Official Cloud + self-hosted) bound to the active Lincube account',
+  },
+  {
+    method: 'GET',
+    path: '/api/v1/companions/denv-bridge/networks',
+    corePath: '/api/companions/denv-bridge/networks',
+    summary: 'Discover Denv networks for active Lincube account (v1 alias)',
+  },
+  {
+    method: 'POST',
+    path: '/api/companions/denv-bridge/connect-network',
+    corePath: '/api/companions/denv-bridge/connect-network',
+    summary: 'Bind a Denv network (directory item or custom URL) using the active Lincube account',
+  },
+  {
+    method: 'POST',
+    path: '/api/v1/companions/denv-bridge/connect-network',
+    corePath: '/api/companions/denv-bridge/connect-network',
+    summary: 'Bind a Denv network using the active Lincube account (v1 alias)',
+  },
+  {
     method: 'POST',
     path: '/api/companions/denv-bridge/pair',
     summary: 'Redeem a TinadecDenv pairing code and establish persistent WS bridge',
