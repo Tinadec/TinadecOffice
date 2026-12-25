@@ -583,27 +583,10 @@ public sealed class LiveExplainerService : IHostedService, IDisposable
                 }
             }
 
-            if (checkpoint?.ModelUsage is { } cpUsage)
-            {
-                var used = (cpUsage.TotalTokens ?? 0L) > 0
-                    ? cpUsage.TotalTokens!.Value
-                    : (cpUsage.InputTokens ?? 0L) + (cpUsage.OutputTokens ?? 0L);
-                if (used > 0)
-                {
-                    var pressured = tracker.UpdateWaterlineLocked((int)Math.Min(int.MaxValue, used), null, DateTimeOffset.UtcNow);
-                    changed = true;
-                    if (pressured)
-                    {
-                        (latestSignal, latestAlert) = tracker.RecordGovernanceSignalLocked(
-                            GovernanceSignalCodes.ContextPressure,
-                            "warning",
-                            $"上下文水位达到 {tracker.ContextWaterline.UsagePercent:F1}%",
-                            null,
-                            null);
-                        immediateL1 = true;
-                    }
-                }
-            }
+            // Note: checkpoint.ModelUsage is CUMULATIVE across all turns and agents in the run.
+            // Feeding cumulative tokens into ContextWaterline caused false 100% CONTEXT_PRESSURE
+            // alerts against the single-window context limit; waterline updates come solely from
+            // per-request chunk.Usage snapshots in OnChunkObserved.
 
             // Process lifecycle events (compaction points, governance red-lines, teammate direct control).
             foreach (var evt in newEvents)
@@ -949,10 +932,17 @@ public sealed class LiveExplainerService : IHostedService, IDisposable
         }
 
         var userPrompt = promptBuilder.ToString();
+        var nowUtc = DateTimeOffset.UtcNow;
         lock (tracker.SyncRoot)
         {
             if (string.Equals(tracker.LastNarratedPromptSignature, userPrompt, StringComparison.Ordinal)
                 || string.Equals(tracker.InFlightPromptSignature, userPrompt, StringComparison.Ordinal))
+            {
+                return;
+            }
+            if (string.Equals(tracker.LastFailedPromptSignature, userPrompt, StringComparison.Ordinal)
+                && tracker.LastFailedAtUtc is { } failedAt
+                && nowUtc - failedAt < TimeSpan.FromSeconds(30))
             {
                 return;
             }
@@ -983,6 +973,8 @@ public sealed class LiveExplainerService : IHostedService, IDisposable
             {
                 if (string.Equals(tracker.InFlightPromptSignature, userPrompt, StringComparison.Ordinal))
                     tracker.InFlightPromptSignature = null;
+                tracker.LastFailedPromptSignature = userPrompt;
+                tracker.LastFailedAtUtc = DateTimeOffset.UtcNow;
             }
             return;
         }
@@ -993,6 +985,8 @@ public sealed class LiveExplainerService : IHostedService, IDisposable
             {
                 if (string.Equals(tracker.InFlightPromptSignature, userPrompt, StringComparison.Ordinal))
                     tracker.InFlightPromptSignature = null;
+                tracker.LastFailedPromptSignature = userPrompt;
+                tracker.LastFailedAtUtc = DateTimeOffset.UtcNow;
             }
             return;
         }
@@ -1007,6 +1001,8 @@ public sealed class LiveExplainerService : IHostedService, IDisposable
             tracker.ExplainerModel = result.ModelId;
             tracker.LastNarratedSeq = tracker.CurrentSeq + 1;
             tracker.LastNarratedPromptSignature = userPrompt;
+            tracker.LastFailedPromptSignature = null;
+            tracker.LastFailedAtUtc = null;
             if (string.Equals(tracker.InFlightPromptSignature, userPrompt, StringComparison.Ordinal))
                 tracker.InFlightPromptSignature = null;
 
@@ -1380,6 +1376,8 @@ public sealed class LiveExplainerService : IHostedService, IDisposable
         public long LastNarratedSeq { get; set; }
         public string? LastNarratedPromptSignature { get; set; }
         public string? InFlightPromptSignature { get; set; }
+        public string? LastFailedPromptSignature { get; set; }
+        public DateTimeOffset? LastFailedAtUtc { get; set; }
         public string? LastScoutSignature { get; set; }
         public string? LastScoutNote { get; set; }
         public long LastEventCursor { get; set; }

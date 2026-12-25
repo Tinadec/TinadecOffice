@@ -163,8 +163,20 @@ internal sealed partial class FullDuplexRunEngine
         if (verdict.Decision == SupervisionDecision.Revise && checkpoint.SupervisionRound < configuration.Supervision.MaxRevisionRounds)
         {
             var reviseIndexes = verdict.ReviseTaskIndexes.Where(index => index >= 0 && index < checkpoint.Tasks.Count).ToArray();
-            var replanned = await TryReplanFromSupervisionAsync(run, configuration, checkpoint, verdict, reviseIndexes, cancellationToken).ConfigureAwait(false);
-            if (!replanned)
+            var replanOutcome = await TryReplanFromSupervisionAsync(run, configuration, checkpoint, verdict, reviseIndexes, cancellationToken).ConfigureAwait(false);
+            if (replanOutcome == ReplanOutcome.Declined)
+            {
+                // Planner explicitly parsed `[]` — stop re-dispatching the same blocked task.
+                await AppendEventAsync(runId, "supervision.replan_declined", "The planner returned an empty array; keeping task outcome as-is and finalizing.", new
+                {
+                    run_id = run.RunId,
+                    revision_round = checkpoint.SupervisionRound,
+                    task_keys = reviseIndexes.Select(index => checkpoint.Tasks[index].TaskKey).ToArray()
+                }, cancellationToken).ConfigureAwait(false);
+                checkpoint.Phase = "finalizing";
+                return await SaveCheckpointAsync(checkpoint, checkpoint.CheckpointRevision, "replan-declined", cancellationToken).ConfigureAwait(false);
+            }
+            if (replanOutcome == ReplanOutcome.Failed)
             {
                 foreach (var index in reviseIndexes)
                 {
@@ -433,7 +445,9 @@ internal sealed partial class FullDuplexRunEngine
         };
     }
 
-    private async Task<bool> TryReplanFromSupervisionAsync(
+    private enum ReplanOutcome { Replanned, Declined, Failed }
+
+    private async Task<ReplanOutcome> TryReplanFromSupervisionAsync(
         RunState run,
         FrozenRunConfigurationV1 configuration,
         FullDuplexCheckpointV1 checkpoint,
@@ -441,7 +455,7 @@ internal sealed partial class FullDuplexRunEngine
         int[] reviseIndexes,
         CancellationToken cancellationToken)
     {
-        if (checkpoint.Lanes.Any(lane => lane.Escalated)) return false;
+        if (checkpoint.Lanes.Any(lane => lane.Escalated)) return ReplanOutcome.Failed;
 
         // Explore-First Team (#33): wake flagged persistent teammates on the shared board
         // retaining their isolated worktrees and bounded context rather than running PlanningAgent.
@@ -487,9 +501,9 @@ internal sealed partial class FullDuplexRunEngine
                         supervision_round = checkpoint.SupervisionRound,
                         reasons = verdict.Reasons
                     }, cancellationToken).ConfigureAwait(false);
-                return true;
+                return ReplanOutcome.Replanned;
             }
-            return false;
+            return ReplanOutcome.Failed;
         }
 
         var author = await EnsureConversationAuthorAsync(run, configuration, checkpoint, cancellationToken).ConfigureAwait(false);
@@ -524,6 +538,11 @@ internal sealed partial class FullDuplexRunEngine
                     configuration,
                     cancellationToken).ConfigureAwait(false);
                 replanParseError = planner.LastParseErrorDetail;
+                if (planner.LastPlanWasParsed && planned.Length == 0)
+                {
+                    checkpoint.ModelUsage = HarnessRuntimeAdapter.AddUsage(checkpoint.ModelUsage, planner.LastUsage);
+                    return ReplanOutcome.Declined;
+                }
                 RefuseSilentPlanningFallbackOnDeclaredEdges(configuration, planned);
                 checkpoint.ModelUsage = HarnessRuntimeAdapter.AddUsage(checkpoint.ModelUsage, planner.LastUsage);
                 checkpoint.Tasks = MergeReplannedGraph(checkpoint.Tasks,
@@ -548,7 +567,7 @@ internal sealed partial class FullDuplexRunEngine
         if (lastError is not null)
         {
             _logger.TryLogWarning(lastError, "Supervision replan produced no valid graph for run {RunId}; falling back to task reset.", run.RunId);
-            return false;
+            return ReplanOutcome.Failed;
         }
 
         checkpoint.PlanRevision++;
@@ -568,7 +587,7 @@ internal sealed partial class FullDuplexRunEngine
             checkpoint.UserGoal,
             cancellationToken).ConfigureAwait(false);
         await EvaluateAndDispatchOperationsAsync(OperationalTriggerPoint.TaskGraphCreated, run, configuration, checkpoint, cancellationToken).ConfigureAwait(false);
-        return true;
+        return ReplanOutcome.Replanned;
     }
 
     private static string SupervisionReplanInstructions(
@@ -1255,8 +1274,17 @@ internal sealed partial class FullDuplexRunEngine
             {
                 var body = entry["criterion_evidence:".Length..];
                 var split = body.IndexOf("||", StringComparison.Ordinal);
-                builder.Append("\n    - ✓ ")
-                    .Append(split < 0 ? Bound(body) : $"{Bound(body[..split])} — {Bound(body[(split + 2)..])}");
+                if (split < 0)
+                {
+                    builder.Append("\n    - ✓ ").Append(Bound(body));
+                }
+                else
+                {
+                    var criterion = Bound(body[..split]);
+                    var detail = Bound(body[(split + 2)..]);
+                    var mark = IsUnmetCriterionEvidence(detail) ? "✗" : "✓";
+                    builder.Append($"\n    - {mark} {criterion} — {detail}");
+                }
             }
             else if (entry.StartsWith("missing_criterion_evidence:", StringComparison.Ordinal))
             {
@@ -1269,6 +1297,17 @@ internal sealed partial class FullDuplexRunEngine
         {
             var text = value.ReplaceLineEndings(" ").Trim();
             return text.Length <= MeetingEvidenceLineLimit ? text : text[..MeetingEvidenceLineLimit] + "…";
+        }
+
+        static bool IsUnmetCriterionEvidence(string detail)
+        {
+            var trimmed = detail.TrimStart();
+            string[] prefixes =
+            [
+                "未满足", "未完成", "失败", "受阻", "缺少证据", "无法验证", "未能验证",
+                "unmet", "not satisfied", "not met", "not completed", "missing", "blocked", "failed", "unable to verify"
+            ];
+            return prefixes.Any(prefix => trimmed.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
         }
     }
 

@@ -314,6 +314,30 @@ public sealed class DmaeaOrchestrationTests
     }
 
     [Fact]
+    public void FormatTaskEvidenceForMeeting_MarksUnmetCriterionEvidenceWithCross()
+    {
+        var task = new DurableTaskNode
+        {
+            TaskId = Guid.NewGuid(),
+            TaskKey = "verify-ps",
+            Title = "Verify with PowerShell",
+            Status = "blocked",
+            ResultStatus = "blocked",
+            ResultSummary = "UAC cancelled",
+            Evidence =
+            [
+                "criterion_evidence: Files updated || Config.ps1 written",
+                "criterion_evidence: PowerShell test passes || 未满足：两次调用 shell 均因 UAC 取消失败"
+            ]
+        };
+
+        var formatted = FullDuplexRunEngine.FormatTaskEvidenceForMeeting(task);
+
+        Assert.Contains("- ✓ Files updated — Config.ps1 written", formatted, StringComparison.Ordinal);
+        Assert.Contains("- ✗ PowerShell test passes — 未满足：两次调用 shell 均因 UAC 取消失败", formatted, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void WorkerOutcomeProtocol_ReplacesPureDsmlToolTextWithABlockedSummary()
     {
         const string output = """
