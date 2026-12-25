@@ -71,6 +71,8 @@ jobs:
     if: inputs.prebuilt_dist_artifact == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    outputs:
+      dist_artifact: ${{ steps.dist-meta.outputs.name }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -101,10 +103,15 @@ jobs:
       - name: Build Desktop frontend
         run: bun run --cwd apps/desktop build:vite
 
+      - name: Name prebuilt Desktop frontend dist artifact
+        id: dist-meta
+        shell: bash
+        run: echo "name=desktop-dist-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
+
       - name: Upload prebuilt Desktop frontend dist
         uses: actions/upload-artifact@v7
         with:
-          name: desktop-dist-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ${{ steps.dist-meta.outputs.name }}
           path: apps/desktop/dist
           retention-days: 1
           if-no-files-found: error
@@ -286,7 +293,7 @@ jobs:
       - name: Download prebuilt Desktop frontend dist
         uses: actions/download-artifact@v8
         with:
-          name: ${{ inputs.prebuilt_dist_artifact != '' && inputs.prebuilt_dist_artifact || format('desktop-dist-{0}-{1}', github.run_id, github.run_attempt) }}
+          name: ${{ inputs.prebuilt_dist_artifact != '' && inputs.prebuilt_dist_artifact || needs.build-frontend.outputs.dist_artifact }}
           path: apps/desktop/dist
 
       - name: Inject ephemeral package version
