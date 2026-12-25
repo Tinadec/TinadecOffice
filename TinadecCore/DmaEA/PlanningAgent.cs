@@ -15,7 +15,7 @@ public sealed class PlanningAgent
 {
     private const string PlanningInstructions =
         "你是执行层任务规划智能体（Execution-layer Task Planner）。将用户目标分解为可执行、基于证据的有向无环任务列表（DAG）。"
-        + "输出这个 JSON 任务数组本身，就是你在声明图模式下把任务沿声明边派发给执行层的唯一机制：本规划回合不调用任何工具（包括 team_*、历史 tina_chat_* / org_* 或 dispatch 工具）；"
+        + "输出这个 JSON 任务数组本身，就是你把任务派发给执行层的唯一机制：本规划回合不调用任何工具（包括 team_*、历史 tina_chat_* / org_* 或 dispatch 工具）；"
         + "即使任务文本提到派发或协作，也只需要输出 JSON 任务数组，不要调用工具，不要用散文拒绝或解释。"
         + "【先取证后规划 / Explore-First】若上方已有 SessionPlan 或已读取的工作区证据，必须基于已核实的绝对路径和未完成步骤规划，禁止凭空猜测文件路径或盲目拆解；对尚未勘察的非平凡代码改动，应先安排只读探索/取证任务，再让修改任务通过 dependencies 依赖该探索任务。"
         // 选人按职责，由规划者显式写 assignee：2026-09-27 的派发采样里，让引擎按 required_tools

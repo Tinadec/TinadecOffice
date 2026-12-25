@@ -189,9 +189,16 @@ public static class FileSystemTools
                 if (!File.Exists(path))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    await using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                    await output.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
-                    await output.FlushAsync(CancellationToken.None).ConfigureAwait(false);
+                    await using (var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                    {
+                        await output.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
+                        await output.FlushAsync(CancellationToken.None).ConfigureAwait(false);
+                    }
+                    int? added = args.ContentBase64 is null ? CountTextLines(bytes) : null;
+                    int? removed = args.ContentBase64 is null ? 0 : null;
+                    using var createdFile = FileToolRuntime.OpenRead(path, cancellationToken);
+                    var createdHash = await createdFile.ComputeFileHashAsync(CancellationToken.None).ConfigureAwait(false);
+                    return new FileMutationResponse { Success = true, FileHash = createdHash, AddedLines = added, RemovedLines = removed };
                 }
                 else
                 {
@@ -204,14 +211,18 @@ public static class FileSystemTools
                         throw new InvalidOperationException(
                             $"REJECT write_file: file_hash mismatch, expected {args.FileHash}, actual {actualHash}.");
 
+                    int? added = null;
+                    int? removed = null;
+                    if (args.ContentBase64 is null)
+                    {
+                        var existingBytes = await writableFile.ReadAllBytesAsync(cancellationToken).ConfigureAwait(false);
+                        (added, removed) = ComputeLineDiffStats(existingBytes, bytes);
+                    }
+
                     await writableFile.ReplaceBytes(0, writableFile.Length, bytes).ConfigureAwait(false);
                     var overwrittenHash = await writableFile.ComputeFileHashAsync(CancellationToken.None).ConfigureAwait(false);
-                    return new FileMutationResponse { Success = true, FileHash = overwrittenHash };
+                    return new FileMutationResponse { Success = true, FileHash = overwrittenHash, AddedLines = added, RemovedLines = removed };
                 }
-
-                using var writtenFile = FileToolRuntime.OpenRead(path, cancellationToken);
-                var fileHash = await writtenFile.ComputeFileHashAsync(CancellationToken.None).ConfigureAwait(false);
-                return new FileMutationResponse { Success = true, FileHash = fileHash };
             }
         }
         catch (OperationCanceledException)
@@ -222,6 +233,39 @@ public static class FileSystemTools
         {
             return new FileMutationResponse { Success = false, Error = ex.Message };
         }
+    }
+
+    private static int CountTextLines(byte[] bytes)
+    {
+        if (bytes.Length == 0) return 0;
+        return SplitNormalizedLines(Encoding.UTF8.GetString(bytes)).Length;
+    }
+
+    private static (int Added, int Removed) ComputeLineDiffStats(byte[] oldBytes, byte[] newBytes)
+    {
+        var oldLines = oldBytes.Length == 0 ? [] : SplitNormalizedLines(Encoding.UTF8.GetString(oldBytes));
+        var newLines = newBytes.Length == 0 ? [] : SplitNormalizedLines(Encoding.UTF8.GetString(newBytes));
+
+        var prefix = 0;
+        var minLen = Math.Min(oldLines.Length, newLines.Length);
+        while (prefix < minLen && string.Equals(oldLines[prefix], newLines[prefix], StringComparison.Ordinal))
+            prefix++;
+
+        var suffix = 0;
+        while (suffix < minLen - prefix
+            && string.Equals(oldLines[oldLines.Length - 1 - suffix], newLines[newLines.Length - 1 - suffix], StringComparison.Ordinal))
+            suffix++;
+
+        var removed = oldLines.Length - prefix - suffix;
+        var added = newLines.Length - prefix - suffix;
+        return (Math.Max(0, added), Math.Max(0, removed));
+    }
+
+    private static string[] SplitNormalizedLines(string text)
+    {
+        var normalized = text.Replace("\r\n", "\n").Replace('\r', '\n');
+        if (normalized.EndsWith('\n')) normalized = normalized[..^1];
+        return normalized.Length == 0 ? [] : normalized.Split('\n');
     }
 
     private static FileSystemEntry CreateEntry(string path)

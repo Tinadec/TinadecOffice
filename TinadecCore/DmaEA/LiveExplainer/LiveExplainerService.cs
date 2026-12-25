@@ -871,14 +871,43 @@ public sealed class LiveExplainerService : IHostedService, IDisposable
             consecutiveFailures = tracker.ConsecutiveToolFailures;
         }
 
+        // Skip empty initial windows (nothing to narrate beyond run_status/current_phase).
+        var hasMeaningfulFacts = !string.IsNullOrWhiteSpace(userGoal)
+            || !string.IsNullOrWhiteSpace(planSummary)
+            || !string.IsNullOrWhiteSpace(rawThought)
+            || semanticWindow.Count > 0
+            || touchedSnapshot.Count > 0
+            || teammatesSnapshot.Count > 0
+            || signalsSnapshot.Count > 0;
+        if (!isTerminalPass && !hasMeaningfulFacts)
+        {
+            return;
+        }
+
         // L2: On-demand Ephemeral Read-Only Scouts (0-2 max) only for hard/complex slices.
+        // Deduplicate by exact assignment signature so repeated passes do not fire identical scouts.
         var scoutAssignments = LiveExplainerSemanticFolder.BuildScoutAssignments(
             touchedSnapshot, signalsSnapshot, teammatesSnapshot, semanticWindow, consecutiveFailures);
 
         string? scoutNote = null;
         if (scoutAssignments.Count > 0)
         {
-            scoutNote = await _scoutRunner.RunScoutsAsync(tracker.RunId, scoutAssignments, cancellationToken).ConfigureAwait(false);
+            var scoutSig = string.Join("\n---\n", scoutAssignments.Select(a => $"{a.ScoutId}:{a.FocusPrompt}"));
+            bool reuseScout;
+            lock (tracker.SyncRoot)
+            {
+                reuseScout = string.Equals(tracker.LastScoutSignature, scoutSig, StringComparison.Ordinal);
+                if (reuseScout) scoutNote = tracker.LastScoutNote;
+            }
+            if (!reuseScout)
+            {
+                scoutNote = await _scoutRunner.RunScoutsAsync(tracker.RunId, scoutAssignments, cancellationToken).ConfigureAwait(false);
+                lock (tracker.SyncRoot)
+                {
+                    tracker.LastScoutSignature = scoutSig;
+                    tracker.LastScoutNote = scoutNote;
+                }
+            }
         }
 
         var promptBuilder = new StringBuilder(1024);
@@ -919,6 +948,15 @@ public sealed class LiveExplainerService : IHostedService, IDisposable
             promptBuilder.AppendLine($"scout_condensed_facts: {scoutNote}");
         }
 
+        var userPrompt = promptBuilder.ToString();
+        lock (tracker.SyncRoot)
+        {
+            if (string.Equals(tracker.LastNarratedPromptSignature, userPrompt, StringComparison.Ordinal))
+            {
+                return;
+            }
+        }
+
         using var modelCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         modelCts.CancelAfter(_options.ModelCallTimeout);
 
@@ -932,7 +970,7 @@ public sealed class LiveExplainerService : IHostedService, IDisposable
                 Role = "lead_narrator",
                 IsObserverRun = true,
                 SystemPrompt = LeadNarratorSystemPrompt,
-                UserPrompt = promptBuilder.ToString(),
+                UserPrompt = userPrompt,
                 MaxOutputTokens = 512
             }, modelCts.Token).ConfigureAwait(false);
         }
@@ -956,6 +994,7 @@ public sealed class LiveExplainerService : IHostedService, IDisposable
             tracker.ExplainerActive = true;
             tracker.ExplainerModel = result.ModelId;
             tracker.LastNarratedSeq = tracker.CurrentSeq + 1;
+            tracker.LastNarratedPromptSignature = userPrompt;
 
             if (!string.IsNullOrWhiteSpace(parsed.Phase))
             {
@@ -1325,6 +1364,9 @@ public sealed class LiveExplainerService : IHostedService, IDisposable
         public string? ExplainerModel { get; set; }
         public long CurrentSeq { get; private set; }
         public long LastNarratedSeq { get; set; }
+        public string? LastNarratedPromptSignature { get; set; }
+        public string? LastScoutSignature { get; set; }
+        public string? LastScoutNote { get; set; }
         public long LastEventCursor { get; set; }
         public string Headline { get; set; } = "正在准备运行上下文与执行计划";
         public string CurrentPhase { get; set; } = LiveDigestPhases.Hypothesis;

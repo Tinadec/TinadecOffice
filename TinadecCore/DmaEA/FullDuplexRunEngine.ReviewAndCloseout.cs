@@ -579,7 +579,7 @@ internal sealed partial class FullDuplexRunEngine
     {
         var parts = new List<string>
         {
-            "Supervision rejected the previous execution and requests a revised plan (this is a replan, not a fresh plan).",
+            "The previous execution did not pass closeout checks and requests a revised plan (this is a replan, not a fresh plan).",
             $"Supervision round: {checkpoint.SupervisionRound}."
         };
         var reasons = verdict.Reasons.Where(reason => !string.IsNullOrWhiteSpace(reason)).ToArray();
@@ -1165,7 +1165,7 @@ internal sealed partial class FullDuplexRunEngine
         var evidence = string.Join("\n", checkpoint.Tasks.Select(FormatTaskEvidenceForMeeting));
         var findings = await ExplorationFindingsForMeetingAsync(run, configuration, cancellationToken).ConfigureAwait(false);
         var instructions = assembly.Instructions
-            + "\n\nYou are the conversation agent responsible for this run's reply. Reply directly and honestly in the user's language. Summarize completed work, evidence, limits, and next action. Do not claim tools ran if evidence does not say so."
+            + "\n\nYou are the conversation agent responsible for this run's reply. Reply directly and honestly, following the response language specified above. Summarize completed work, evidence, limits, and next action. Do not claim tools ran if evidence does not say so."
             + (findings is null ? string.Empty : " Settled findings cite evidence; uncited hints were withheld and must not be presented as conclusions.")
             + escalation;
         var prompt = $"Current user goal:\n{checkpoint.UserGoal}\n\nExecution evidence:\n{evidence}"

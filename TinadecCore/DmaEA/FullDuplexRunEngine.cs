@@ -38,7 +38,7 @@ internal sealed partial class FullDuplexRunEngine : BackgroundService, IFullDupl
     /// CAS-checked patch against the task's input context revision.
     /// </summary>
     private const string WorkerPatchProtocol =
-        "\n\nIf this task produced a durable fact, decision, or constraint that later tasks must respect, append exactly one final line in this format: CONTEXT_PATCH: <one-line summary> || <full detail>. Otherwise output no CONTEXT_PATCH line.";
+        "\n\nIf this task produced a durable fact, decision, or constraint that later tasks must respect, include exactly one line in this format BEFORE any final TASK_OUTCOME line: CONTEXT_PATCH: <one-line summary> || <full detail>. Otherwise output no CONTEXT_PATCH line.";
     private const string ContextPatchMarker = "CONTEXT_PATCH:";
 
     /// <summary>Consecutive empty worker responses tolerated before closeout.</summary>

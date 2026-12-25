@@ -199,10 +199,10 @@ internal class FileAccessor : IDisposable
         return contents;
     }
 
-    public async Task<string> ComputeFileHashAsync(CancellationToken cancellationToken = default)
+    public async Task<byte[]> ReadAllBytesAsync(CancellationToken cancellationToken = default)
     {
         if (_file.Length > int.MaxValue)
-            throw new InvalidOperationException($"文件 {_filepath} 太大，无法计算内存内哈希");
+            throw new InvalidOperationException($"文件 {_filepath} 太大，无法读取全部字节");
 
         var bytes = new byte[(int)_file.Length];
         var offset = 0;
@@ -215,7 +215,13 @@ internal class FileAccessor : IDisposable
             offset += bytesRead;
         }
 
-        return FileHashing.ComputeFileHash(bytes.AsSpan(0, offset));
+        return offset == bytes.Length ? bytes : bytes[..offset];
+    }
+
+    public async Task<string> ComputeFileHashAsync(CancellationToken cancellationToken = default)
+    {
+        var bytes = await ReadAllBytesAsync(cancellationToken).ConfigureAwait(false);
+        return FileHashing.ComputeFileHash(bytes);
     }
 
     /// <summary>

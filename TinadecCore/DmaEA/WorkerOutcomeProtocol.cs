@@ -57,7 +57,7 @@ internal static class WorkerOutcomeProtocol
                 MissingRequiredMarker: requireExplicit);
         }
         var lines = text.Split('\n').ToList();
-        var lastNonEmpty = lines.FindLastIndex(line => !string.IsNullOrWhiteSpace(line));
+        var lastNonEmpty = FindOutcomeLineIndex(lines);
         if (lastNonEmpty >= 0)
         {
             var finalLine = lines[lastNonEmpty].Trim();
@@ -122,6 +122,23 @@ internal static class WorkerOutcomeProtocol
     }
 
     internal sealed record SanitizedText(string Text, bool Removed);
+
+    /// <summary>
+    /// Locates the trailing <c>TASK_OUTCOME:</c> line while tolerating a trailing
+    /// <c>CONTEXT_PATCH:</c> line appended after it so the two worker protocols
+    /// never collide into a spurious <c>missing_marker</c> rejection.
+    /// </summary>
+    private static int FindOutcomeLineIndex(List<string> lines)
+    {
+        for (var index = lines.Count - 1; index >= 0; index--)
+        {
+            var trimmed = lines[index].Trim();
+            if (trimmed.Length == 0) continue;
+            if (trimmed.StartsWith("CONTEXT_PATCH:", StringComparison.OrdinalIgnoreCase)) continue;
+            return index;
+        }
+        return -1;
+    }
 
     private static IReadOnlyList<CriterionEvidence> ExtractCriterionEvidence(List<string> lines)
     {

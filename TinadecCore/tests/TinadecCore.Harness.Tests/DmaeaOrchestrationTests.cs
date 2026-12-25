@@ -301,6 +301,19 @@ public sealed class DmaeaOrchestrationTests
     }
 
     [Fact]
+    public void WorkerOutcomeProtocol_ToleratesTrailingContextPatchAfterTaskOutcome()
+    {
+        const string output = "已读取所有文件。\nCRITERION_EVIDENCE: Read files || 已读取\nTASK_OUTCOME: completed\nCONTEXT_PATCH: summary || detail";
+        var parsed = WorkerOutcomeProtocol.Parse(output, requireExplicit: true);
+
+        Assert.Equal("completed", parsed.Status);
+        Assert.True(parsed.Explicit);
+        Assert.False(parsed.MissingRequiredMarker);
+        Assert.Single(parsed.Criteria);
+        Assert.Contains("CONTEXT_PATCH: summary || detail", parsed.Summary, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void WorkerOutcomeProtocol_ReplacesPureDsmlToolTextWithABlockedSummary()
     {
         const string output = """

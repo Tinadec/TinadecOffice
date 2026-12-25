@@ -91,6 +91,10 @@ public sealed class FileMutationResponse
     [JsonPropertyName("success")] public bool Success { get; set; }
     [JsonPropertyName("error")] public string? Error { get; set; }
     [JsonPropertyName("file_hash")] public string FileHash { get; set; } = string.Empty;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("added_lines")] public int? AddedLines { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonPropertyName("removed_lines")] public int? RemovedLines { get; set; }
 }
 
 [JsonSourceGenerationOptions(WriteIndented = true)]
