@@ -708,6 +708,7 @@ internal sealed partial class FullDuplexRunEngine
 
             await using (await EnterCheckpointGateAsync(runGuid, cancellationToken).ConfigureAwait(false))
             {
+                var closeoutWasAlreadyRequested = task.CloseoutRequested;
                 if (roundLimit > 0 && task.ToolRounds > roundLimit)
                 {
                     RequestCloseout(task, RunErrorTaxonomy.ToolRoundLimit,
@@ -739,7 +740,8 @@ internal sealed partial class FullDuplexRunEngine
                         $"The worker returned {task.ConsecutiveEmptyResponses} consecutive empty responses.");
                 }
 
-                if (task.CloseoutRequested)
+                var modelAlreadyFinished = model.Calls.Count == 0 && !string.IsNullOrWhiteSpace(model.Text);
+                if (task.CloseoutRequested && (closeoutWasAlreadyRequested || !modelAlreadyFinished))
                 {
                     checkpoint = await SaveCheckpointAsync(checkpoint, checkpoint.CheckpointRevision, "worker-closeout", cancellationToken).ConfigureAwait(false);
                     shouldContinueLoop = true;

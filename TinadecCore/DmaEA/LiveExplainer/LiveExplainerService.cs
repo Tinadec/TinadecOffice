@@ -951,10 +951,12 @@ public sealed class LiveExplainerService : IHostedService, IDisposable
         var userPrompt = promptBuilder.ToString();
         lock (tracker.SyncRoot)
         {
-            if (string.Equals(tracker.LastNarratedPromptSignature, userPrompt, StringComparison.Ordinal))
+            if (string.Equals(tracker.LastNarratedPromptSignature, userPrompt, StringComparison.Ordinal)
+                || string.Equals(tracker.InFlightPromptSignature, userPrompt, StringComparison.Ordinal))
             {
                 return;
             }
+            tracker.InFlightPromptSignature = userPrompt;
         }
 
         using var modelCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -977,11 +979,21 @@ public sealed class LiveExplainerService : IHostedService, IDisposable
         catch
         {
             // Iron Law #2: 0 blocking, 0 exceptions onto the run when model times out or errors.
+            lock (tracker.SyncRoot)
+            {
+                if (string.Equals(tracker.InFlightPromptSignature, userPrompt, StringComparison.Ordinal))
+                    tracker.InFlightPromptSignature = null;
+            }
             return;
         }
 
         if (!result.Succeeded || string.IsNullOrWhiteSpace(result.Text))
         {
+            lock (tracker.SyncRoot)
+            {
+                if (string.Equals(tracker.InFlightPromptSignature, userPrompt, StringComparison.Ordinal))
+                    tracker.InFlightPromptSignature = null;
+            }
             return;
         }
 
@@ -995,6 +1007,8 @@ public sealed class LiveExplainerService : IHostedService, IDisposable
             tracker.ExplainerModel = result.ModelId;
             tracker.LastNarratedSeq = tracker.CurrentSeq + 1;
             tracker.LastNarratedPromptSignature = userPrompt;
+            if (string.Equals(tracker.InFlightPromptSignature, userPrompt, StringComparison.Ordinal))
+                tracker.InFlightPromptSignature = null;
 
             if (!string.IsNullOrWhiteSpace(parsed.Phase))
             {
@@ -1365,6 +1379,7 @@ public sealed class LiveExplainerService : IHostedService, IDisposable
         public long CurrentSeq { get; private set; }
         public long LastNarratedSeq { get; set; }
         public string? LastNarratedPromptSignature { get; set; }
+        public string? InFlightPromptSignature { get; set; }
         public string? LastScoutSignature { get; set; }
         public string? LastScoutNote { get; set; }
         public long LastEventCursor { get; set; }

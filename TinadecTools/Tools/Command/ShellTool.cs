@@ -37,7 +37,7 @@ internal static class ShellToolRegistration
             ShellToolId,
             HandleShellAsync,
             requiresApproval: true,
-            description: "Run a shell command with the run workspace as its working directory; cwd must be an absolute path inside the workspace. Output streams to the conversation terminal; pass long_lived=true for dev-server style commands that must keep running. Approval-gated.",
+            description: "Run a shell command with the run workspace as its working directory; cwd must be an absolute path inside the workspace. Uses cmd.exe (/d /s /c) by default on Windows and /bin/bash (-lc) on Linux/macOS (do not send PowerShell-only syntax such as '& \"exe\"' unless running powershell.exe/pwsh explicitly). Output streams to the conversation terminal; pass long_lived=true for dev-server style commands that must keep running. Approval-gated.",
             inputSchemaJson: ShellInputSchema,
             risk: "high",
             mutatesWorkspace: true,
