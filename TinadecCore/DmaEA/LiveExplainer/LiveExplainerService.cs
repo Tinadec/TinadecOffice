@@ -355,7 +355,12 @@ public sealed class LiveExplainerService : IHostedService, IDisposable
                     }
                 }
 
-                if (chunk.Usage is not null && TryExtractUsageTokens(chunk.Usage, out var usedTokens, out var maxTokens))
+                // "done"/"error" chunks carry cumulative run-wide billing usage (checkpoint.ModelUsage),
+                // not single-request context window occupancy.
+                if (!string.Equals(chunk.Kind, "done", StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(chunk.Kind, "error", StringComparison.OrdinalIgnoreCase)
+                    && chunk.Usage is not null
+                    && TryExtractUsageTokens(chunk.Usage, out var usedTokens, out var maxTokens))
                 {
                     var pressureTriggered = tracker.UpdateWaterlineLocked(usedTokens, maxTokens, chunk.OccurredAt == default ? DateTimeOffset.UtcNow : chunk.OccurredAt);
                     if (pressureTriggered)
@@ -636,7 +641,7 @@ public sealed class LiveExplainerService : IHostedService, IDisposable
 
                 if (isFirstObservation && !string.IsNullOrWhiteSpace(exec.ParametersHash))
                 {
-                    var argsKey = $"{exec.ToolId}:{exec.ParametersHash}";
+                    var argsKey = $"{exec.AgentInstanceId:N}:{exec.ToolId}:{exec.ParametersHash}";
                     if (string.Equals(tracker.LastToolArgsKey, argsKey, StringComparison.Ordinal))
                     {
                         tracker.ConsecutiveSameArgsCount++;

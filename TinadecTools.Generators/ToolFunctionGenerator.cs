@@ -241,6 +241,12 @@ public sealed class ToolFunctionGenerator : IIncrementalGenerator
     private static string BuildSchemaForType(ITypeSymbol type, int depth = 0, HashSet<string>? visited = null)
     {
         visited ??= [];
+        if (type is INamedTypeSymbol nullableNamed
+            && nullableNamed.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T
+            && nullableNamed.TypeArguments.Length == 1)
+        {
+            return BuildSchemaForType(nullableNamed.TypeArguments[0], depth, visited);
+        }
         if (type is IArrayTypeSymbol array)
         {
             return "{\"type\":\"array\",\"items\":" + BuildSchemaForType(array.ElementType, depth, visited) + "}";

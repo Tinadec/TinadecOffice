@@ -461,8 +461,12 @@ internal sealed partial class FullDuplexRunEngine
         // retaining their isolated worktrees and bounded context rather than running PlanningAgent.
         if (checkpoint.IsExploreFirstCoordinator)
         {
+            var feedbackReasons = verdict.Reasons
+                .Where(r => !string.IsNullOrWhiteSpace(r)
+                    && !r.StartsWith("The frozen roster carries no supervisor", StringComparison.Ordinal))
+                .ToArray();
             var feedback = "Supervision requested revision:\n"
-                + string.Join("\n", verdict.Reasons.Where(r => !string.IsNullOrWhiteSpace(r)).Select(r => $"- {r}"));
+                + string.Join("\n", (feedbackReasons.Length > 0 ? feedbackReasons : verdict.Reasons.Where(r => !string.IsNullOrWhiteSpace(r))).Select(r => $"- {r}"));
             var boardMsg = AppendBoardMessage(checkpoint, "supervisor", "all", "review", feedback, wake: true);
             var coordinatorTask = checkpoint.Tasks.FirstOrDefault(t => t.IsCoordinatorTask);
             var wokenAny = false;
@@ -1388,7 +1392,7 @@ internal sealed partial class FullDuplexRunEngine
             {
                 var status = string.IsNullOrWhiteSpace(turn.DispatchStatus) ? "completed" : turn.DispatchStatus;
                 var category = string.IsNullOrWhiteSpace(turn.ErrorCategory) ? string.Empty : $" ({turn.ErrorCategory})";
-                return TruncateEvidence($"{turn.ToolId} {status}{category}: {turn.ResultJson ?? string.Empty}");
+                return TruncateEvidence($"{turn.ToolId} {status}{category}: {ExecutionAgent.ModelFacingResult(turn.ResultJson ?? string.Empty)}");
             })
             .ToList();
         if (taskEvidence.Count == 0 && toolEvidence.Count == 0) return;

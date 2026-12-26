@@ -131,23 +131,24 @@ public static class FileWriter
     private static readonly Logger Logger = LogManager.GetLogger(typeof(FileWriter).FullName!);
 
     [ToolFunction("replace_lines", RequiresApproval = true,
-        Description = "Replace a contiguous 1-based line range (start_row..end_row) with the same number of new lines. Each content item is {content, hash}, where hash is the line_hash that read_file returned for the line being replaced, copied verbatim (e.g. \"12|ab34...\"). A stale hash is rejected before anything is written - re-read and retry. To change the number of lines, use insert_line or delete_line. Approval-gated.")]
+        Description = "Replace a contiguous 1-based line range (start_row..end_row) with the same number of new lines. Each content item is {content, hash}, where hash is the line_hash that read_file returned for the line being replaced, copied verbatim (e.g. \"12|AB\"). A stale hash is rejected before anything is written - re-read and retry. To change the number of lines, use insert_line or delete_line. Approval-gated.")]
     public static ValueTask<FileMutationResponse> ReplaceLinesAsync(
         ReplaceLinesParams args,
         CancellationToken cancellationToken)
     {
+        var expectedCount = args.Content?.Count ?? 0;
         return RunMutationAsync(args.FilePath, "replace_lines", async file =>
         {
-            var (startLine, endLine, expectedCount) = GetReplaceRange(args);
-            await ValidateLineAnchorsAsync(file, args.Content, startLine, endLine, expectedCount, cancellationToken)
+            var (startLine, endLine, rangeCount) = GetReplaceRange(args);
+            await ValidateLineAnchorsAsync(file, args.Content!, startLine, endLine, rangeCount, cancellationToken)
                 .ConfigureAwait(false);
 
             await file.ReplaceLines(
                     startLine,
                     endLine,
-                    args.Content.Select(line => line.Content).ToArray())
+                    args.Content!.Select(line => line.Content).ToArray())
                 .ConfigureAwait(false);
-        }, cancellationToken);
+        }, cancellationToken, addedLines: expectedCount, removedLines: expectedCount);
     }
 
     [ToolFunction("replace_bytes", RequiresApproval = true, Description = "Replace length bytes at start_offset with content (UTF-8). filepath is an absolute path inside the workspace; start_offset is a 0-based byte offset; file_hash is the current whole-file hash from the last read_file or edit. Prefer replace_lines/insert_line/delete_line for text. Approval-gated.")]
@@ -218,7 +219,9 @@ public static class FileWriter
 
                 throw new ArgumentException("position must be 'before' or 'after'.");
             },
-            cancellationToken);
+            cancellationToken,
+            addedLines: args.Content?.Count ?? 0,
+            removedLines: 0);
     }
 
     [ToolFunction("delete_line", RequiresApproval = true,
@@ -227,6 +230,7 @@ public static class FileWriter
         DeleteLineParams args,
         CancellationToken cancellationToken)
     {
+        var deletedCount = args.EndRow >= args.StartRow && args.StartRow >= 1 ? args.EndRow - args.StartRow + 1 : 0;
         return RunHashCheckedMutationAsync(
             args.FilePath,
             "delete_line",
@@ -234,7 +238,9 @@ public static class FileWriter
             file => file.DeleteLines(
                 ToZeroBasedLine(args.StartRow, nameof(args.StartRow)),
                 ToZeroBasedLine(args.EndRow, nameof(args.EndRow))),
-            cancellationToken);
+            cancellationToken,
+            addedLines: 0,
+            removedLines: deletedCount);
     }
 
     private static ValueTask<FileMutationResponse> RunHashCheckedMutationAsync(
@@ -242,7 +248,9 @@ public static class FileWriter
         string operation,
         string expectedFileHash,
         Func<FileAccessor, Task> mutation,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        int? addedLines = null,
+        int? removedLines = null)
     {
         return RunMutationAsync(filePath, operation, async file =>
         {
@@ -254,14 +262,16 @@ public static class FileWriter
             }
 
             await mutation(file).ConfigureAwait(false);
-        }, cancellationToken);
+        }, cancellationToken, addedLines, removedLines);
     }
 
     private static async ValueTask<FileMutationResponse> RunMutationAsync(
         string filePath,
         string operation,
         Func<FileAccessor, Task> mutation,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        int? addedLines = null,
+        int? removedLines = null)
     {
         try
         {
@@ -274,7 +284,13 @@ public static class FileWriter
                 await mutation(file).ConfigureAwait(false);
                 var newFileHash = await file.ComputeFileHashAsync(CancellationToken.None).ConfigureAwait(false);
                 Logger.Debug("{operation}写入{path}成功，新file_hash为{fileHash}", operation, path, newFileHash);
-                return new FileMutationResponse { Success = true, FileHash = newFileHash };
+                return new FileMutationResponse
+                {
+                    Success = true,
+                    FileHash = newFileHash,
+                    AddedLines = addedLines,
+                    RemovedLines = removedLines
+                };
             }
         }
         catch (OperationCanceledException ex)
