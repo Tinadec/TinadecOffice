@@ -166,7 +166,7 @@ export interface AgentPackEnvelope {
 }
 
 export const GRAPH_SEED_PACK_ID = 'tinadec.graph.seed-pack'
-export const GRAPH_SEED_PACK_VERSION = '4.0.3'
+export const GRAPH_SEED_PACK_VERSION = '4.0.4'
 
 export const graphSeedPackManifest = manifestJson as unknown as AgentPackManifest
 
@@ -179,7 +179,7 @@ export const graphSeedPackManifest = manifestJson as unknown as AgentPackManifes
 // The digest must be computed over the DTO-closed manifest, i.e. the raw file as
 // written — Core canonicalizes its DTO round-trip of this same body. See
 // packIntegrity.ts for the invariant and the gates that enforce it.
-export const GRAPH_SEED_PACK_DIGEST = 'dda04d023ee8067e6809911f18c6f2ecd6a88d211f98dd29c08cac1302beca8d'
+export const GRAPH_SEED_PACK_DIGEST = 'ac60368a9b3226576996ce4d1e49098485f3c0d739ebb194f700e93e64564865'
 
 export const graphSeedPackEnvelope: AgentPackEnvelope = {
   manifest: graphSeedPackManifest,

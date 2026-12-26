@@ -154,6 +154,56 @@ public sealed class RunInterruptsTests
         Assert.Null(trace.Completion.VerifiedAt);
     }
 
+    [Fact]
+    public void CorrectionTrace_HypothesisCannotBeConfirmedWithoutEvidence()
+    {
+        var trace = new CorrectionTraceState();
+        using var doc = System.Text.Json.JsonDocument.Parse("""
+            {"phase":"OBSERVE","reason":"Testing hypothesis","hypotheses":[{"id":"h1","statement":"Tax before discount","status":"confirmed","kill_criterion":"Still wrong after fix"}]}
+            """);
+        Assert.Null(CorrectionTracePolicy.ApplyProposal(trace, doc.RootElement));
+        var h1 = Assert.Single(trace.Hypotheses);
+        Assert.Equal("testing", h1.Status);
+        Assert.Equal("low", h1.Confidence);
+    }
+
+    [Fact]
+    public void SessionPlan_ComputeProgressExcludesExecutionPhase_AndLooksLikePathRejectsProse()
+    {
+        var progress = SessionPlanService.ComputeProgress(
+        [
+            new SessionPlanPhaseDto
+            {
+                Id = "phase-team",
+                Title = "Execution Plan",
+                Order = 1,
+                Steps =
+                [
+                    new() { Id = "step-1", Title = "One", Status = SessionPlanStatuses.StepPending },
+                    new() { Id = "step-2", Title = "Two", Status = SessionPlanStatuses.StepCompleted },
+                ]
+            },
+            new SessionPlanPhaseDto
+            {
+                Id = "phase-execution",
+                Title = "Execution",
+                Order = 2,
+                Steps =
+                [
+                    new() { Id = "step-plan", Title = "Plan", Status = SessionPlanStatuses.StepCompleted },
+                ]
+            }
+        ]);
+        Assert.Equal(2, progress.TotalSteps);
+        Assert.Equal(1, progress.CompletedSteps);
+        Assert.Equal(1, progress.PendingSteps);
+
+        Assert.False(SessionPlanService.LooksLikePath("### 结论\n修改 `src/pricing.js` 后复验"));
+        Assert.False(SessionPlanService.LooksLikePath("criterion_evidence:foo||src/pricing.js"));
+        Assert.True(SessionPlanService.LooksLikePath("src/pricing.js"));
+        Assert.True(SessionPlanService.LooksLikePath(@"C:\repo\demo-shop\src\pricing.js"));
+    }
+
     private sealed class Factory(IChatClient client) : IAgentChatClientFactory
     {
         public Task<ChatResolution> ResolveChatAsync(string routePurpose, CancellationToken cancellationToken = default) =>

@@ -385,12 +385,17 @@ internal static class CorrectionTracePolicy
                     trace.Hypotheses.Add(existing);
                 }
                 existing.Statement = Bound(statement, 2000);
-                existing.Status = String(item, "status")?.ToLowerInvariant() is "confirmed" or "rejected" ? String(item, "status")!.ToLowerInvariant() : "testing";
                 existing.KillCriterion = String(item, "kill_criterion") is { } kill ? Bound(kill, 1000) : existing.KillCriterion;
                 existing.EvidenceIds = StringArray(item, "evidence_ids")
                     .Where(evidenceId => trace.Evidence.Any(evidence => evidence.Id == evidenceId))
                     .Distinct(StringComparer.Ordinal)
                     .ToList();
+                var requestedStatus = String(item, "status")?.ToLowerInvariant();
+                existing.Status = requestedStatus == "rejected"
+                    ? "rejected"
+                    : requestedStatus == "confirmed" && existing.EvidenceIds.Count > 0
+                        ? "confirmed"
+                        : "testing";
                 existing.Confidence = existing.EvidenceIds.Count > 0 ? "medium" : "low";
             }
             trace.Hypotheses = trace.Hypotheses.Take(MaxHypotheses).ToList();

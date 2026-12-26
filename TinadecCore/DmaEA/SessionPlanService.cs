@@ -1668,9 +1668,12 @@ public sealed class SessionPlanService : ITeamTaskBoardPort
         return approved ? SessionPlanStatuses.Approved : SessionPlanStatuses.Draft;
     }
 
-    private static SessionPlanProgressDto ComputeProgress(IReadOnlyList<SessionPlanPhaseDto> phases)
+    internal static SessionPlanProgressDto ComputeProgress(IReadOnlyList<SessionPlanPhaseDto> phases)
     {
-        var steps = phases.SelectMany(p => p.Steps).ToArray();
+        var plannedPhases = phases.Any(p => !string.Equals(p.Id, "phase-execution", StringComparison.OrdinalIgnoreCase))
+            ? phases.Where(p => !string.Equals(p.Id, "phase-execution", StringComparison.OrdinalIgnoreCase))
+            : phases;
+        var steps = plannedPhases.SelectMany(p => p.Steps).ToArray();
         return new SessionPlanProgressDto
         {
             TotalSteps = steps.Length,
@@ -1745,8 +1748,15 @@ public sealed class SessionPlanService : ITeamTaskBoardPort
         artifacts.Add(candidate);
     }
 
-    private static bool LooksLikePath(string text) =>
-        text.Contains('/') || text.Contains('\\');
+    internal static bool LooksLikePath(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text) || text.Length > 260) return false;
+        if (text.Contains('\n') || text.Contains('\r') || text.Contains("||", StringComparison.Ordinal)
+            || text.Contains('`') || text.Contains("###", StringComparison.Ordinal))
+            return false;
+        if (!text.Contains('/') && !text.Contains('\\')) return false;
+        return Path.IsPathRooted(text) || !text.Any(char.IsWhiteSpace);
+    }
 
     private static string Truncate(string value, int maxLen) =>
         value.Length <= maxLen ? value : value[..maxLen];

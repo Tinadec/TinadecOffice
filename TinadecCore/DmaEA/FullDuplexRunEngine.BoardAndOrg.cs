@@ -1168,7 +1168,7 @@ internal sealed partial class FullDuplexRunEngine
                             new SessionPlanPhaseDto
                             {
                                 Id = "phase-team",
-                                Title = "Team Execution",
+                                Title = "Execution Plan",
                                 Order = 1,
                                 Steps = phaseSteps
                             }

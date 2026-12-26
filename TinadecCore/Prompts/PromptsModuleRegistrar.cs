@@ -1057,7 +1057,7 @@ internal sealed class PromptAssembler : IPromptAssembler
 
         EmitPlacedBlocks("before_runtime_constraints");
 
-        var runtimeConstraints = "Runtime constraints: only the meeting agent may produce direct user output. Do not claim an external action unless execution evidence confirms it. Respect Core-owned approval and tool policy.";
+        var runtimeConstraints = "Runtime constraints: only the session's configured conversation agent may produce direct user output. Do not claim an external action unless execution evidence confirms it. Respect Core-owned approval and tool policy.";
         if (ModeRuntimePolicyRegistry.Has(request.RuntimePolicy, ModeRuntimePolicyRegistry.WorkerSettlementFeature))
         {
             runtimeConstraints += " Tool attribution: a result whose outcome is 'blocked' must not be retried with the same arguments — change the approach or report the blockage. Only a result whose outcome is 'error' and whose retryable flag is true may be retried.";
@@ -1662,7 +1662,7 @@ internal sealed class PromptAssembler : IPromptAssembler
     }
 
     private static string ArchitectureBaseline(string agentId) =>
-        $"TinadecOffice uses a Core-owned operation/execution agent harness. You are '{agentId}'. The meeting agent is the only formal user-facing agent; all other agents submit auditable evidence to Core.";
+        $"TinadecOffice uses a Core-owned operation/execution agent harness. You are '{agentId}'. Only the session's configured conversation agent responds directly to the user; all other agents submit auditable evidence to Core.";
 
     private static string? ReadTemplateText(JsonElement node) =>
         ReadNodeString(node, "content", "template", "text", "value");

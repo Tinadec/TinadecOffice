@@ -77,7 +77,10 @@ public sealed class RunDossierService : IRunDossier
             .ConfigureAwait(false);
         truncated |= findingsTruncated;
 
-        var questions = BuildOpenQuestions(intents, tasks, hints);
+        var correctionQuestions = await ReadCorrectionOpenQuestionsAsync(query.RunId, cancellationToken)
+            .ConfigureAwait(false);
+
+        var questions = BuildOpenQuestions(intents, tasks, hints, correctionQuestions);
         if (intentsTruncated || tasksTruncated)
             notes.Add("Open questions are derived from the intents and tasks listed above; rows beyond the limit are not represented.");
         truncated |= questions.Count > MaxOpenQuestions;
@@ -329,12 +332,46 @@ public sealed class RunDossierService : IRunDossier
     /// never reached completion, and hints nothing cited. It is a projection of durable facts, not an
     /// opinion about the work — a dossier that invented questions would be worse than no dossier.
     /// </summary>
+    private async Task<IReadOnlyList<string>> ReadCorrectionOpenQuestionsAsync(
+        Guid runId,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var current = await _lifecycle.GetCurrentRunCheckpointAsync(runId.ToString(), cancellationToken)
+                .ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(current?.Content)) return [];
+            var checkpoint = System.Text.Json.JsonSerializer.Deserialize<FullDuplexCheckpointV1>(
+                current.Content,
+                FrozenRunConfigurationV1.JsonOptions);
+            var open = checkpoint?.Correction?.OpenQuestions;
+            if (open is not { Count: > 0 }) return [];
+            return open
+                .Where(q => q.AnsweredAt is null && !string.IsNullOrWhiteSpace(q.Question))
+                .Select(q =>
+                {
+                    var kind = q.Blocking ? "blocking" : "non-blocking";
+                    return $"correction question ({q.Id}, {kind}): {Clip(q.Question, 200)}";
+                })
+                .ToArray();
+        }
+        catch (Exception failure) when (failure is not OperationCanceledException)
+        {
+            _logger?.LogDebug(failure, "run_dossier: correction open questions read failed for run {RunId}", runId);
+            return [];
+        }
+    }
+
     private static List<string> BuildOpenQuestions(
         IReadOnlyList<RunDossierIntent> intents,
         IReadOnlyList<RunDossierTask> tasks,
-        IReadOnlyList<ExplorationNode> hints)
+        IReadOnlyList<ExplorationNode> hints,
+        IReadOnlyList<string>? correctionQuestions = null)
     {
         var questions = new List<string>();
+
+        if (correctionQuestions is { Count: > 0 })
+            questions.AddRange(correctionQuestions);
 
         foreach (var intent in intents.Where(intent => intent.Status == PlanIntentStatuses.Blocked))
         {

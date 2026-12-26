@@ -252,7 +252,7 @@ public sealed class TinaChatMemberTurnRunner : ITinaChatMemberTurnRunner
             : "You have no board-posting tool this turn; provide a concise plain-text conclusion only if it matters.";
 
         return role + "\n\n"
-            + $"{TurnMarker} (you are '{turn.DisplayName}'). You are woken on demand when something is addressed to you on the shared board — it is quoted in the user message. "
+            + $"{TurnMarker} (you are '{turn.DisplayName}'). You are woken on demand when a board message or host lifecycle notice requires your attention — it is quoted in the user message. "
             + inspectLine + " "
             + actLine + " "
             + "This is a scoped read-only reflection turn: ignore any broader tool instructions from the general role prompt above that are not listed in your tool schema for this turn. "

@@ -1017,7 +1017,20 @@ public sealed class ToolDispatcher : ILeaseFencedToolDispatcher
         }
 
         if (CoreVirtualToolPolicy.IsSpecPropose(wire.ToolId))
-            return new ToolWireResponseDto { CallId = wire.ToolCallId, IsSuccess = true, Result = wire.Params };
+        {
+            var result = wire.Params is { ValueKind: JsonValueKind.Object } specArgs
+                && specArgs.TryGetProperty("stage", out var specStage)
+                && specArgs.TryGetProperty("document", out var specDoc)
+                ? JsonSerializer.SerializeToElement(new
+                {
+                    ok = true,
+                    approved = true,
+                    stage = specStage.GetString(),
+                    document = specDoc.GetString()
+                })
+                : wire.Params;
+            return new ToolWireResponseDto { CallId = wire.ToolCallId, IsSuccess = true, Result = result };
+        }
 
         if (CoreVirtualToolPolicy.IsTaskWait(wire.ToolId)
             || CoreVirtualToolPolicy.IsPlanUpdate(wire.ToolId)
