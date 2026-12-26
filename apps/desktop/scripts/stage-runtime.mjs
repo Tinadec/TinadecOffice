@@ -418,7 +418,6 @@ async function stageCore(target, coreExe, dotnetCacheEnv) {
 			"true",
 			"-p:PublishSingleFile=true",
 			"-p:IncludeNativeLibrariesForSelfExtract=true",
-			"-p:EnableCompressionInSingleFile=true",
 			"-o",
 			output,
 		],

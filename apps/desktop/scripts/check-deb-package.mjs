@@ -147,6 +147,21 @@ function newestDeb(releaseDir) {
 	return debs.length ? join(releaseDir, debs.at(-1)) : null;
 }
 
+export function parseTarVerboseLine(line) {
+	const match = /^([\-dcbpsl][rwxsStT-]{9})\s+(?:\S+\s+){1,4}(?:\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}(?::\d{2})?|[A-Z][a-z]{2}\s+\d{1,2}\s+(?:\d{2}:\d{2}|\d{4}))\s+(.+)$/.exec(line);
+	if (!match) return null;
+	const permissions = match[1];
+	let entry = match[2];
+	if (permissions.startsWith("l")) {
+		const arrow = entry.indexOf(" -> ");
+		if (arrow !== -1) entry = entry.slice(0, arrow);
+	} else {
+		const hardlink = entry.indexOf(" link to ");
+		if (hardlink !== -1) entry = entry.slice(0, hardlink);
+	}
+	return { permissions, entry };
+}
+
 export function readDeb(archive, { runCommand = run } = {}) {
 	const work = mkdtempSync(join(tmpdir(), "tinadec-deb-"));
 	try {
@@ -159,26 +174,37 @@ export function readDeb(archive, { runCommand = run } = {}) {
 		}
 		const controlEntries = runCommand("tar", ["tf", controlTar], work).split(/\r?\n/).filter(Boolean);
 		const control = runCommand("tar", ["xOf", controlTar, "./control"], work);
-		const dataEntries = runCommand("tar", ["tf", dataTar], work).split(/\r?\n/).filter(Boolean);
+		// List once with permissions and extract only the needed members in one pass instead of
+		// decompressing a large data.tar.xz four separate times (`tf`, `xOf`, `tvf`, `xf`).
+		const verboseLines = runCommand("tar", ["tvf", dataTar], work).split(/\r?\n/).filter(Boolean);
+		const parsedEntries = verboseLines.map(parseTarVerboseLine).filter(Boolean);
+		const dataEntries = parsedEntries.length === verboseLines.length
+			? parsedEntries.map((item) => item.entry)
+			: runCommand("tar", ["tf", dataTar], work).split(/\r?\n/).filter(Boolean);
+		const permissionsByEntry = new Map(parsedEntries.map((item) => [item.entry, item.permissions]));
 		// The launcher entry is payload, not metadata: it lives in data.tar under
 		// usr/share/applications. Looking for it in control.tar finds nothing and the whole desktop
 		// check then passes by having nothing to say.
 		const desktopName = dataEntries.find((entry) => entry.endsWith(".desktop"));
-		const desktopFile = desktopName ? runCommand("tar", ["xOf", dataTar, desktopName], work) : "";
+		let desktopFile = "";
 		const runtimeFiles = {};
 		const runtimeEntries = dataEntries.filter((entry) => {
 			const match = /^\.?\/opt\/[^/]+\/resources\/runtime\/(.+)$/.exec(entry);
 			return match && !entry.split("/").includes("..") && [...RUNTIME_EXECUTABLES, ...RUNTIME_RESOURCES].includes(match[1]);
 		});
-		if (runtimeEntries.length) {
-			const verboseEntries = runCommand("tar", ["tvf", dataTar], work).split(/\r?\n/);
-			const payloadDir = join(work, "payload"); mkdirSync(payloadDir);
-			runCommand("tar", ["xf", dataTar, "--no-same-owner", "-C", payloadDir, "--", ...runtimeEntries], work);
+		const extractEntries = [...new Set([...(desktopName ? [desktopName] : []), ...runtimeEntries])];
+		if (extractEntries.length) {
+			const payloadDir = join(work, "payload");
+			mkdirSync(payloadDir);
+			runCommand("tar", ["xf", dataTar, "--no-same-owner", "-C", payloadDir, "--", ...extractEntries], work);
+			if (desktopName) {
+				desktopFile = readFileSync(join(payloadDir, desktopName.replace(/^\.\//, "")), "utf8");
+			}
 			for (const entry of runtimeEntries) {
 				const file = entry.split("/resources/runtime/")[1];
 				const path = join(payloadDir, entry.replace(/^\.\//, ""));
 				const stat = lstatSync(path);
-				const permissions = verboseEntries.find((line) => line.endsWith(" " + entry))?.slice(0, 10) ?? "";
+				const permissions = permissionsByEntry.get(entry) ?? "";
 				runtimeFiles[file] = { size: stat.isFile() ? stat.size : 0, head: stat.isFile() ? readHead(path) : Buffer.alloc(0), permissions };
 			}
 		}

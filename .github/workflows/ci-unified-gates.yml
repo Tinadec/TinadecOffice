@@ -1,9 +1,6 @@
 name: CI — Unified Gates (Core & Office UI)
 
 on:
-  push:
-    branches:
-      - main
   pull_request:
     branches:
       - main
