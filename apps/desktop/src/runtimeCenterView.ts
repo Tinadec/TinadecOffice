@@ -431,6 +431,7 @@ export interface ModelCenterAggregateInput {
   templates: ModelProviderTemplateDto[];
   routes: ModelRouteDto[];
   acp_adapters?: AcpAdapterDto[] | null;
+  acp_adapter_read?: boolean;
   model_readiness?: ModelReadinessReceiptDto | null;
   catalog_readiness?: ModelCatalogReadinessReceiptDto | null;
 }
@@ -729,7 +730,7 @@ export function aggregateModelCenterOverview(input: ModelCenterAggregateInput): 
       live_model_discovery: true,
       // PUT /api/v1/agents/{id}/runtime-binding 是真实端点（Gateway 已代理）。
       agent_runtime_binding_write: true,
-      acp_adapter_read: true,
+      acp_adapter_read: input.acp_adapter_read ?? true,
       // Core's `POST /api/v1/acp/adapters/{id}/probe` answers 501 NOT_IMPLEMENTED, so this build
       // cannot probe an adapter and must not claim it can. Kept as a field rather than deleted
       // because it is the flag that decides whether an affordance appears at all.

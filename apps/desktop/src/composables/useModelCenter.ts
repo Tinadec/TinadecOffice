@@ -123,6 +123,8 @@ export function useModelCenter(options: UseModelCenterOptions = {}) {
   const modelCenterRawProviders = ref<ModelProviderInstanceDto[]>([])
   /** Sections whose last read failed; each one degrades alone instead of failing the center. */
   const modelCenterPartialFailures = ref<Record<string, ErrorState>>({})
+  /** Tracks whether Core implements GET /api/v1/acp/adapters (501 NOT_IMPLEMENTED is expected, not a read failure). */
+  const acpAdaptersAvailable = ref(true)
   const selectedProviderId = ref('')
   const modelCenterBusy = ref(false)
 
@@ -160,7 +162,18 @@ export function useModelCenter(options: UseModelCenterOptions = {}) {
       api.listModelProviders({ signal }).catch(preserveSection('model-providers', modelCenterRawProviders.value)),
       api.listModelProviderTemplates({ signal }).catch(preserveSection('model-provider-templates', [] as ModelProviderTemplateDto[])),
       api.listModelRoutes({ signal }).catch(preserveSection('model-routes', routes.value)),
-      api.listAcpAdapters({ signal }).catch(preserveSection('acp-adapters', [] as AcpAdapterDto[])),
+      api.listAcpAdapters({ signal })
+        .then((rows) => {
+          acpAdaptersAvailable.value = true
+          return rows
+        })
+        .catch((error: unknown) => {
+          if (isNotImplementedError(error)) {
+            acpAdaptersAvailable.value = false
+            return [] as AcpAdapterDto[]
+          }
+          return preserveSection('acp-adapters', [] as AcpAdapterDto[])(error)
+        }),
       api.getModelReadiness({ signal }).catch(preserveSection('model-readiness', modelReadiness.value)),
       api.getModelCatalogReadiness({ signal }).catch(preserveSection('model-catalog-readiness', modelCatalogReadiness.value)),
       api.readiness({ signal }).catch(preserveSection('readiness', readinessReceipt.value)),
@@ -171,6 +184,13 @@ export function useModelCenter(options: UseModelCenterOptions = {}) {
       modelReadinessReceipt, catalogReadinessReceipt, unifiedReceipt,
     )
     reportModelCenterPartialFailures()
+  }
+
+  function isNotImplementedError(error: unknown, status?: number): boolean {
+    const err = error as { status?: number; code?: string | null } | null | undefined
+    const resolvedStatus = status ?? err?.status
+    const code = typeof err?.code === 'string' ? err.code.toLowerCase() : ''
+    return resolvedStatus === 501 || code === 'not_implemented'
   }
 
   /**
@@ -218,7 +238,17 @@ export function useModelCenter(options: UseModelCenterOptions = {}) {
     const providerRows = part('model-providers', modelCenterRawProviders.value, parts.providers)
     const providerTemplates = part('model-provider-templates', [] as ModelProviderTemplateDto[], parts.templates)
     const routeRows = part('model-routes', routes.value, parts.routes)
-    const acpAdapters = part('acp-adapters', [] as AcpAdapterDto[], parts.acp_adapters)
+    const acpPart = parts.acp_adapters
+    let acpAdapters: AcpAdapterDto[] = []
+    if (acpPart.ok && acpPart.data !== undefined) {
+      acpAdaptersAvailable.value = true
+      acpAdapters = acpPart.data
+    } else if (isNotImplementedError(acpPart.error, acpPart.status)) {
+      acpAdaptersAvailable.value = false
+      acpAdapters = []
+    } else {
+      failed['acp-adapters'] = toErrorState(acpPart.error ?? new Error('model-center snapshot part acp-adapters failed'))
+    }
     const modelReadinessReceipt = part('model-readiness', modelReadiness.value, parts.model_readiness)
     const catalogReadinessReceipt = part('model-catalog-readiness', modelCatalogReadiness.value, parts.catalog_readiness)
     const unifiedReceipt = part('readiness', readinessReceipt.value, parts.readiness)
@@ -243,6 +273,7 @@ export function useModelCenter(options: UseModelCenterOptions = {}) {
       templates: providerTemplates,
       routes: routeRows,
       acp_adapters: acpAdapters,
+      acp_adapter_read: acpAdaptersAvailable.value,
       model_readiness: modelReadinessReceipt,
       catalog_readiness: catalogReadinessReceipt,
     })
