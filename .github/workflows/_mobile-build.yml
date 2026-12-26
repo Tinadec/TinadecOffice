@@ -86,7 +86,7 @@ jobs:
         with:
           ref: ${{ inputs.checkout_ref }}
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: apps/mobile/go.mod
           cache-dependency-path: apps/mobile/go.sum
@@ -111,7 +111,7 @@ jobs:
         with:
           ref: ${{ inputs.checkout_ref }}
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: apps/mobile/go.mod
           cache-dependency-path: apps/mobile/go.sum
@@ -241,7 +241,7 @@ jobs:
         with:
           ref: ${{ inputs.checkout_ref }}
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: apps/mobile/go.mod
           cache-dependency-path: apps/mobile/go.sum

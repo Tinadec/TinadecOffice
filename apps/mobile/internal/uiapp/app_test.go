@@ -28,10 +28,30 @@ func TestFiveTabsAndCompanionFlow(t *testing.T) {
 	state := store.NewAppState(store.NewMemorySecrets())
 	defer state.Close()
 
+	// Marshal all background signal updates onto this test goroutine (matching MyGo's single UI thread).
+	uiQueue := make(chan func(), 256)
+	state.Post = func(fn func()) {
+		select {
+		case uiQueue <- fn:
+		default:
+		}
+	}
+	drainUI := func() {
+		for {
+			select {
+			case fn := <-uiQueue:
+				fn()
+			default:
+				return
+			}
+		}
+	}
+
 	// Start real in-process mock mTLS host so all 5 tabs show live data.
 	if err := state.StartDemoHost(); err != nil {
 		t.Fatalf("StartDemoHost: %v", err)
 	}
+	drainUI()
 
 	tester := ui.NewTester(RootView(state), 430, 900)
 	defer tester.Close()
@@ -51,11 +71,13 @@ func TestFiveTabsAndCompanionFlow(t *testing.T) {
 	// Verify real companion avatars synced asynchronously over mTLS from the host.
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
+		drainUI()
 		if len(state.AvatarImages.Peek()) >= 3 {
 			break
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
+	drainUI()
 	if got := len(state.AvatarImages.Peek()); got < 3 {
 		t.Fatalf("expected >= 3 synced companion avatars over mTLS, got %d", got)
 	}
@@ -98,12 +120,14 @@ func TestFiveTabsAndCompanionFlow(t *testing.T) {
 	if err := state.OpenBotRow(snap.BotRows[0]); err != nil {
 		t.Fatalf("OpenBotRow: %v", err)
 	}
+	drainUI()
 	tester.Advance(80 * time.Millisecond)
 	tester.Advance(500 * time.Millisecond)
 	if !hasText(tester, "Tina") {
 		t.Fatalf("chat overlay missing title: %v", tester.Texts())
 	}
 	state.CloseChat()
+	drainUI()
 	tester.Advance(500 * time.Millisecond)
 
 	// Verify Usage tab renders real /api/v1/model-invocations breakdown and Used/Remaining toggle.
@@ -134,12 +158,14 @@ func TestFiveTabsAndCompanionFlow(t *testing.T) {
 		{"about", "tinadec-peer-http/1"},
 	} {
 		state.OpenSettings(tc.page)
+		drainUI()
 		tester.Advance(450 * time.Millisecond)
 		if !hasText(tester, tc.expect) {
 			t.Fatalf("settings page %q missing expected text %q; got %v", tc.page, tc.expect, tester.Texts())
 		}
 	}
 	state.CloseSettings()
+	drainUI()
 	tester.Advance(450 * time.Millisecond)
 
 	// Verify user-selectable wallpaper loads, renders with scrim, and resets cleanly to solid canvas.
@@ -154,17 +180,21 @@ func TestFiveTabsAndCompanionFlow(t *testing.T) {
 	if err := state.SetWallpaperFile(wpFile); err != nil {
 		t.Fatalf("SetWallpaperFile: %v", err)
 	}
+	drainUI()
 	state.OpenSettings("appearance")
+	drainUI()
 	tester.Advance(450 * time.Millisecond)
 	if !hasText(tester, "desk-wallpaper.png") || !hasText(tester, "恢复纯色背景") {
 		t.Fatalf("Appearance page missing active wallpaper controls: %v", tester.Texts())
 	}
 	state.ClearWallpaper()
+	drainUI()
 	tester.Frame()
 	if state.WallpaperImage.Peek() != nil {
 		t.Fatal("expected nil wallpaper image after ClearWallpaper")
 	}
 	state.CloseSettings()
+	drainUI()
 	tester.Advance(450 * time.Millisecond)
 
 	// Verify 2-step pairing fingerprint confirmation flow.
@@ -172,6 +202,7 @@ func TestFiveTabsAndCompanionFlow(t *testing.T) {
 	if err := state.PreparePairingInput("tinadec://pair?host=192.168.1.9&port=48735&code=654321&fp=" + fp + "&name=OfficePC&relay=relay%2Bhttps%3A%2F%2Frelay.tinadec.dev"); err != nil {
 		t.Fatalf("PreparePairingInput: %v", err)
 	}
+	drainUI()
 	if state.PairConfirm.Peek() == nil || state.PairConfirm.Peek().Name != "OfficePC" {
 		t.Fatalf("expected staged PairConfirm payload, got %+v", state.PairConfirm.Peek())
 	}
