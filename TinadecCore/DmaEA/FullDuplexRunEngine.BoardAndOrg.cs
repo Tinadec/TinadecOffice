@@ -334,6 +334,12 @@ internal sealed partial class FullDuplexRunEngine
                 "team_spawn requested worktree=true, but the current workspace is not a Git repository.",
                 checkpoint, cancellationToken).ConfigureAwait(false);
         }
+        if (requestWorktree && !matchedTarget.Tools.Contains("git_worktree_create", StringComparer.OrdinalIgnoreCase))
+        {
+            return await FeedToolFailureBackAsync(run, callerTask, turn, RunErrorTaxonomy.InvalidToolArguments,
+                $"team_spawn requested worktree=true, but agent '{agentSlug}' is not authorized to use 'git_worktree_create'.",
+                checkpoint, cancellationToken).ConfigureAwait(false);
+        }
         var writeScope = NormalizeWriteScope(ReadStringArray(args, "write_scope"));
 
         Guid? providerOverride = null;

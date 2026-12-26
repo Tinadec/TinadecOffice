@@ -168,7 +168,7 @@ internal sealed partial class FullDuplexRunEngine
                             && (failedWorktree.ToolSuccess == false || failedWorktree.DispatchStatus != ToolDispatchStatus.Completed))
                         {
                             earlyExit = FailedToolTask(checkpoint, task, worker, RunErrorTaxonomy.ToolError,
-                                "The requested worktree could not be prepared; task execution stopped.", failedWorktree.ToolId);
+                                FormatWorktreePreparationFailure("The requested worktree could not be prepared", failedWorktree), failedWorktree.ToolId);
                         }
                         else
                         {
@@ -192,7 +192,7 @@ internal sealed partial class FullDuplexRunEngine
                             && (failedTaskWorktree.ToolSuccess == false || failedTaskWorktree.DispatchStatus != ToolDispatchStatus.Completed))
                         {
                             earlyExit = FailedToolTask(checkpoint, task, worker, RunErrorTaxonomy.ToolError,
-                                "The requested task-isolated worktree could not be prepared; task execution stopped.", failedTaskWorktree.ToolId);
+                                FormatWorktreePreparationFailure("The requested task-isolated worktree could not be prepared", failedTaskWorktree), failedTaskWorktree.ToolId);
                         }
                         else if (QueueTaskWorktree(configuration, checkpoint, task))
                         {
@@ -216,7 +216,8 @@ internal sealed partial class FullDuplexRunEngine
                         pendingTurn = task.ToolTurns.FirstOrDefault(item => string.IsNullOrWhiteSpace(item.ResultJson));
                         if (pendingTurn is not null)
                         {
-                            spaceRefusal = SpaceToolRefusal(configuration, checkpoint, task, pendingTurn);
+                            spaceRefusal = SpaceToolRefusal(configuration, checkpoint, task, pendingTurn)
+                                ?? TaskWriteScopeRefusal(configuration, checkpoint, task, pendingTurn);
                         }
                     }
                 }
@@ -963,6 +964,31 @@ internal sealed partial class FullDuplexRunEngine
             throw new InvalidDataException($"Task '{task.TaskKey}' requires tool '{required}', which is not authorized for the assigned worker instance.");
         }
         return entries;
+    }
+
+    private static string FormatWorktreePreparationFailure(string prefix, WorkerToolTurn failedTurn)
+    {
+        string? detail = null;
+        if (!string.IsNullOrWhiteSpace(failedTurn.ResultJson))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(failedTurn.ResultJson);
+                if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                {
+                    if (doc.RootElement.TryGetProperty("error", out var err) && err.ValueKind == JsonValueKind.String)
+                        detail = err.GetString();
+                    else if (doc.RootElement.TryGetProperty("message", out var msg) && msg.ValueKind == JsonValueKind.String)
+                        detail = msg.GetString();
+                }
+            }
+            catch (JsonException)
+            {
+            }
+        }
+        return string.IsNullOrWhiteSpace(detail)
+            ? $"{prefix}; task execution stopped."
+            : $"{prefix}: {BoundText(detail.Trim(), 600)}; task execution stopped.";
     }
 
     private async Task<FullDuplexCheckpointV1> HandleEnableToolGroupAsync(

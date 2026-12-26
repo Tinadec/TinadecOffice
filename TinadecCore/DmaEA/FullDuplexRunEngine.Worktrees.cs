@@ -93,14 +93,33 @@ internal sealed partial class FullDuplexRunEngine
         }
         if (specs.Count == 0)
         {
-            turn.ResultJson = JsonSerializer.Serialize(new
+            var failedWorktreeTasks = checkpoint.Tasks
+                .Where(t => t.Worktree && t.TaskWorktreePath is null && t.Status is "failed" or "blocked")
+                .Select(t => t.TaskKey)
+                .ToArray();
+            if (failedWorktreeTasks.Length > 0)
             {
-                ok = true,
-                action,
-                can_integrate_cleanly = true,
-                worktree_count = 0,
-                message = "No isolated teammate worktrees exist in this run."
-            });
+                turn.ResultJson = JsonSerializer.Serialize(new
+                {
+                    ok = true,
+                    action,
+                    can_integrate_cleanly = false,
+                    worktree_count = 0,
+                    failed_worktree_tasks = failedWorktreeTasks,
+                    message = $"No isolated teammate worktrees exist because worktree preparation failed or blocked for task(s): {string.Join(", ", failedWorktreeTasks)}."
+                });
+            }
+            else
+            {
+                turn.ResultJson = JsonSerializer.Serialize(new
+                {
+                    ok = true,
+                    action,
+                    can_integrate_cleanly = true,
+                    worktree_count = 0,
+                    message = "No isolated teammate worktrees exist in this run."
+                });
+            }
             turn.DispatchStatus = ToolDispatchStatus.Completed;
             turn.ToolSuccess = true;
             return await SaveCheckpointAsync(checkpoint, checkpoint.CheckpointRevision, "team-integrate-empty", cancellationToken).ConfigureAwait(false);

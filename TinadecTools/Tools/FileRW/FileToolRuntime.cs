@@ -248,7 +248,7 @@ internal static class WorkspacePathResolver
         }
     }
 
-    private static void EnsureNoLinkTraversal(string path, bool allowFinalLink)
+    internal static void EnsureNoLinkTraversal(string path, bool allowFinalLink)
     {
         var (root, relative) = Roots.OwningRoot(path);
         if (relative == ".")

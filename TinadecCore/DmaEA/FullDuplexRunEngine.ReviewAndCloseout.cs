@@ -107,16 +107,25 @@ internal sealed partial class FullDuplexRunEngine
         }
         else
         {
-            if (supervisionSkipped
+            var isSingleBlockedSolo = supervisionSkipped
                 && checkpoint.Tasks.Count == 1
                 && string.Equals(checkpoint.Tasks[0].WorkerAssignmentReason, "solo_master", StringComparison.Ordinal)
-                && string.Equals(checkpoint.Tasks[0].Status, "blocked", StringComparison.Ordinal))
+                && string.Equals(checkpoint.Tasks[0].Status, "blocked", StringComparison.Ordinal);
+            var isBlockedTeamCoordinator = supervisionSkipped
+                && checkpoint.IsExploreFirstCoordinator
+                && checkpoint.Tasks.FirstOrDefault(t => t.IsCoordinatorTask) is { Status: "blocked" }
+                && checkpoint.Tasks.Where(t => !t.IsCoordinatorTask)
+                    .All(t => t.Status is "completed" or "failed" or "blocked" or "cancelled");
+            if (isSingleBlockedSolo || isBlockedTeamCoordinator)
             {
+                var blockedKey = isSingleBlockedSolo
+                    ? checkpoint.Tasks[0].TaskKey
+                    : checkpoint.Tasks.First(t => t.IsCoordinatorTask).TaskKey;
                 verdict = verdict with
                 {
                     Decision = SupervisionDecision.Escalate,
                     Reasons = verdict.Reasons
-                        .Append($"task_outcome:{checkpoint.Tasks[0].TaskKey}:blocked — requires user review.")
+                        .Append($"task_outcome:{blockedKey}:blocked — requires user review.")
                         .Distinct(StringComparer.Ordinal)
                         .ToList(),
                     ReviseTaskIndexes = []

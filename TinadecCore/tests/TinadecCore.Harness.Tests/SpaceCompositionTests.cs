@@ -89,4 +89,84 @@ public sealed class SpaceCompositionTests
         Assert.Equal(["user.respond"], narrowed.Capabilities);
         Assert.Empty(narrowed.AllowedDispatchTargets!);
     }
+
+    [Fact]
+    public void QueueTaskWorktree_AssignsDistinctBranchesPerTaskInSameRun()
+    {
+        var runId = Guid.NewGuid();
+        var config = Configuration(new(MultiAgent: true)) with
+        {
+            Workspace = new FrozenWorkspaceBinding(Guid.NewGuid(), @"C:\repo", [], true, "main", [], false, WorkspacePathContracts.AbsoluteInRoot)
+        };
+        var checkpoint = new FullDuplexCheckpointV1 { RunId = runId };
+        var taskA = new DurableTaskNode { TaskId = Guid.NewGuid(), TaskKey = "tax-fixer", Worktree = true };
+        var taskB = new DurableTaskNode { TaskId = Guid.NewGuid(), TaskKey = "config-guard", Worktree = true };
+
+        Assert.True(FullDuplexRunEngine.QueueTaskWorktree(config, checkpoint, taskA));
+        Assert.True(FullDuplexRunEngine.QueueTaskWorktree(config, checkpoint, taskB));
+
+        using var argsA = JsonDocument.Parse(Assert.Single(taskA.ToolTurns).ArgumentsJson);
+        using var argsB = JsonDocument.Parse(Assert.Single(taskB.ToolTurns).ArgumentsJson);
+        var branchA = argsA.RootElement.GetProperty("branch").GetString()!;
+        var branchB = argsB.RootElement.GetProperty("branch").GetString()!;
+
+        Assert.StartsWith($"tinadec/task-{runId.ToString("N")[..8]}-", branchA, StringComparison.Ordinal);
+        Assert.StartsWith($"tinadec/task-{runId.ToString("N")[..8]}-", branchB, StringComparison.Ordinal);
+        Assert.NotEqual(branchA, branchB);
+    }
+
+    [Fact]
+    public void TaskWriteScopeRefusal_BlocksOutOfScopeEditsPreApproval_AndAllowsScopedWorktreeEdits()
+    {
+        var worktreeRoot = Path.Combine(Path.GetTempPath(), "ws-scope-test", ".tinadec", "worktrees", "task-1");
+        var config = Configuration(new(MultiAgent: true)) with
+        {
+            Workspace = new FrozenWorkspaceBinding(Guid.NewGuid(), Path.Combine(Path.GetTempPath(), "ws-scope-test"), [], true, "main", [], false, WorkspacePathContracts.AbsoluteInRoot)
+        };
+        var checkpoint = new FullDuplexCheckpointV1();
+        var task = new DurableTaskNode
+        {
+            TaskKey = "config-guard",
+            Worktree = true,
+            TaskWorktreePath = worktreeRoot,
+            WriteScope = ["src/config.js", "docs/"]
+        };
+
+        var denied = new WorkerToolTurn
+        {
+            ToolId = "replace_lines",
+            ArgumentsJson = JsonSerializer.Serialize(new { filepath = Path.Combine(worktreeRoot, "src", "pricing.js") })
+        };
+        var refusal = FullDuplexRunEngine.TaskWriteScopeRefusal(config, checkpoint, task, denied);
+        Assert.NotNull(refusal);
+        Assert.Contains("outside write_scope", refusal, StringComparison.Ordinal);
+
+        var wrongRoot = new WorkerToolTurn
+        {
+            ToolId = "insert_line",
+            ArgumentsJson = JsonSerializer.Serialize(new { filepath = Path.Combine(config.Workspace!.RootPath, "src", "config.js") })
+        };
+        Assert.Contains("outside write_scope", FullDuplexRunEngine.TaskWriteScopeRefusal(config, checkpoint, task, wrongRoot), StringComparison.Ordinal);
+
+        var allowedExact = new WorkerToolTurn
+        {
+            ToolId = "insert_line",
+            ArgumentsJson = JsonSerializer.Serialize(new { filepath = Path.Combine(worktreeRoot, "src", "config.js") })
+        };
+        Assert.Null(FullDuplexRunEngine.TaskWriteScopeRefusal(config, checkpoint, task, allowedExact));
+
+        var allowedDir = new WorkerToolTurn
+        {
+            ToolId = "write_file",
+            ArgumentsJson = JsonSerializer.Serialize(new { filepath = Path.Combine(worktreeRoot, "docs", "notes.md") })
+        };
+        Assert.Null(FullDuplexRunEngine.TaskWriteScopeRefusal(config, checkpoint, task, allowedDir));
+
+        var readAllowed = new WorkerToolTurn
+        {
+            ToolId = "read_file",
+            ArgumentsJson = JsonSerializer.Serialize(new { filepath = Path.Combine(worktreeRoot, "src", "pricing.js") })
+        };
+        Assert.Null(FullDuplexRunEngine.TaskWriteScopeRefusal(config, checkpoint, task, readAllowed));
+    }
 }

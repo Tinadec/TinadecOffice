@@ -69,6 +69,15 @@ public static class CorrectionEndpoints
         question.Answer = answer;
         question.AnswerRequestId = requestId;
         question.AnsweredAt = DateTimeOffset.UtcNow;
+        CorrectionTracePolicy.ClearResolvedBlockingQuestion(trace);
+        if (loaded.Configuration?.RuntimePolicy is { } runtimePolicy)
+        {
+            CorrectionTracePolicy.EvaluateCompletion(
+                trace,
+                runtimePolicy,
+                string.IsNullOrWhiteSpace(trace.Goal) ? loaded.Checkpoint.UserGoal : trace.Goal,
+                hasMutation: trace.Completion.ModifiedArtifacts.Count > 0);
+        }
         trace.Revision++;
         trace.UpdatedAt = DateTimeOffset.UtcNow;
         loaded.Checkpoint.Phase = "executing";

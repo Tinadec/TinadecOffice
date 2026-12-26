@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Text.Json.Serialization;
 using TinadecTools.Abstractions;
+using TinadecTools.Runtime;
 using TinadecTools.Tools.FileRW;
 
 namespace TinadecTools.Tools.Git;
@@ -94,13 +95,25 @@ internal static class GitWorktreeMutationTools
 
     private static string ResolveManagedPath(string repo, string? requested, string? branch)
     {
-        var managedRoot = WorkspacePathResolver.ResolvePath(System.IO.Path.Combine(repo, ".tinadec", "worktrees"));
+        var managedRoot = System.IO.Path.TrimEndingDirectorySeparator(
+            System.IO.Path.GetFullPath(System.IO.Path.Combine(repo, ".tinadec", "worktrees")));
         var target = string.IsNullOrWhiteSpace(requested)
-            ? WorkspacePathResolver.ResolvePath(System.IO.Path.Combine(managedRoot, Slug(branch!)))
-            : WorkspacePathResolver.ResolvePath(System.IO.Path.GetFullPath(requested, repo));
+            ? System.IO.Path.GetFullPath(System.IO.Path.Combine(managedRoot, Slug(branch!)))
+            : System.IO.Path.GetFullPath(requested, repo);
         var relative = System.IO.Path.GetRelativePath(managedRoot, target);
-        if (relative == "." || relative.StartsWith(".." + System.IO.Path.DirectorySeparatorChar, StringComparison.Ordinal) || System.IO.Path.IsPathRooted(relative))
+        if (relative == "." || relative == ".."
+            || relative.StartsWith(".." + System.IO.Path.DirectorySeparatorChar, StringComparison.Ordinal)
+            || relative.StartsWith(".." + System.IO.Path.AltDirectorySeparatorChar, StringComparison.Ordinal)
+            || System.IO.Path.IsPathRooted(relative))
             throw new UnauthorizedAccessException("Worktree paths must stay inside .tinadec/worktrees.");
+        // Keep .tinadec/worktrees off-limits to ordinary file/shell tools via WorkspaceStoragePolicy,
+        // while allowing the approval-gated git_worktree_* tools to manage that exact subtree
+        // (still refusing permanent host storage roots and symlink/junction traversal).
+        if (WorkspaceStoragePolicy.ForbiddenRoots(WorkspacePathResolver.WorkspaceRoot)
+            .Any(root => WorkspaceRootSet.IsWithin(root, managedRoot) || WorkspaceRootSet.IsWithin(root, target)))
+            throw new UnauthorizedAccessException($"Path '{target}' is inside a protected host storage root.");
+        WorkspacePathResolver.EnsureNoLinkTraversal(managedRoot, allowFinalLink: false);
+        WorkspacePathResolver.EnsureNoLinkTraversal(target, allowFinalLink: false);
         return target;
     }
 

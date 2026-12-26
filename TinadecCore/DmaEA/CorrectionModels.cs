@@ -80,7 +80,7 @@ internal sealed class CorrectionTraceState
         if (Hypotheses.Count > 0)
             lines.Add("hypotheses: " + string.Join(" | ", Hypotheses.Take(8).Select(item => $"{item.Id}:{item.Statement} ({item.Status})")));
         if (Evidence.Count > 0)
-            lines.Add("evidence: " + string.Join(" | ", Evidence.TakeLast(8).Select(item => $"{item.Kind}:{item.Summary}")));
+            lines.Add("evidence: " + string.Join(" | ", Evidence.TakeLast(8).Select(item => $"{item.Id}={item.Kind}:{item.Summary}")));
         var pending = OpenQuestions.Where(question => question.Blocking && question.AnsweredAt is null).ToArray();
         if (pending.Length > 0)
             lines.Add("open_questions: " + string.Join(" | ", pending.Select(item => $"{item.Id}:{item.Question}")));
@@ -445,10 +445,26 @@ internal static class CorrectionTracePolicy
             trace.Completion.UnresolvedReason = "A blocking correction question is still unanswered.";
             trace.Completion.VerifiedAt = null;
         }
+        else
+        {
+            ClearResolvedBlockingQuestion(trace);
+        }
 
         trace.Revision++;
         trace.UpdatedAt = DateTimeOffset.UtcNow;
         return null;
+    }
+
+    public static void ClearResolvedBlockingQuestion(CorrectionTraceState trace)
+    {
+        if (trace.OpenQuestions.Any(question => question.Blocking && question.AnsweredAt is null))
+            return;
+        if (string.Equals(trace.Completion.UnresolvedReason, "A blocking correction question is still unanswered.", StringComparison.Ordinal))
+        {
+            trace.Completion.UnresolvedReason = null;
+            if (string.Equals(trace.Completion.Status, "blocked", StringComparison.Ordinal))
+                trace.Completion.Status = "pending";
+        }
     }
 
     public static void RecordToolFact(

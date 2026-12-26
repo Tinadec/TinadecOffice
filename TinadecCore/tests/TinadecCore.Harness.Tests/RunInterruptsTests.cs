@@ -268,6 +268,38 @@ public sealed class RunInterruptsTests
         Assert.Contains("execution:abc123", text);
     }
 
+    [Fact]
+    public void CorrectionTrace_PromptContextIncludesEvidenceIds_AndClearsResolvedBlockingQuestion()
+    {
+        var trace = new CorrectionTraceState
+        {
+            Status = "investigating",
+            Phase = "OBSERVE",
+            Goal = "Fix pricing tax",
+            Evidence =
+            [
+                new CorrectionEvidenceState { Id = "ev:1234", Kind = "observation", Summary = "read_file · src/pricing.js" }
+            ],
+            OpenQuestions =
+            [
+                new CorrectionQuestionState { Id = "q1", Question = "Order?", Blocking = true, Answer = "Discount first", AnsweredAt = DateTimeOffset.UtcNow }
+            ],
+            Completion = new CorrectionCompletionState
+            {
+                Status = "blocked",
+                UnresolvedReason = "A blocking correction question is still unanswered."
+            }
+        };
+
+        var ctx = trace.PromptContext();
+        Assert.Contains("ev:1234=observation:read_file", ctx);
+
+        using var doc = System.Text.Json.JsonDocument.Parse("""{"phase":"INTERVENE","reason":"Applying answer"}""");
+        Assert.Null(CorrectionTracePolicy.ApplyProposal(trace, doc.RootElement));
+        Assert.Null(trace.Completion.UnresolvedReason);
+        Assert.Equal("pending", trace.Completion.Status);
+    }
+
     private sealed class Factory(IChatClient client) : IAgentChatClientFactory
     {
         public Task<ChatResolution> ResolveChatAsync(string routePurpose, CancellationToken cancellationToken = default) =>

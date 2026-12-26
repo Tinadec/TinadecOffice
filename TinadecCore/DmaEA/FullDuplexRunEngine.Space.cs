@@ -106,7 +106,7 @@ internal sealed partial class FullDuplexRunEngine
             return false;
         }
         var root = workspace.RootPath;
-        var branch = $"tinadec/task-{checkpoint.RunId:N}-{task.TaskId:N}"[..45];
+        var branch = $"tinadec/task-{checkpoint.RunId.ToString("N")[..8]}-{task.TaskId.ToString("N")[..12]}";
         var path = Path.Combine(root, ".tinadec", "worktrees", $"task-{task.TaskId:N}");
         task.ToolTurns.Insert(0, new WorkerToolTurn
         {
@@ -249,6 +249,126 @@ internal sealed partial class FullDuplexRunEngine
             || line.StartsWith("- [x] ", StringComparison.OrdinalIgnoreCase))
         .Select(line => new TaskPlanStep(BoundText(line[6..].Trim(), 300), "pending"))
         .Where(step => step.Step.Length > 0).ToList();
+
+    internal static string? TaskWriteScopeRefusal(
+        FrozenRunConfigurationV1 configuration,
+        FullDuplexCheckpointV1 checkpoint,
+        DurableTaskNode task,
+        WorkerToolTurn turn)
+    {
+        if (task.WriteScope is not { Count: > 0 } rawScope)
+            return null;
+        if (!turn.ToolId.Equals("write_file", StringComparison.OrdinalIgnoreCase)
+            && !turn.ToolId.Equals("replace_lines", StringComparison.OrdinalIgnoreCase)
+            && !turn.ToolId.Equals("insert_line", StringComparison.OrdinalIgnoreCase)
+            && !turn.ToolId.Equals("delete_line", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        var patterns = rawScope
+            .Where(static s => !string.IsNullOrWhiteSpace(s))
+            .Select(NormalizeWriteScopePath)
+            .Where(static s => s.Length > 0)
+            .ToArray();
+        if (patterns.Length == 0 || patterns.Any(static p => p is "*" or "**" or "." or "./"))
+            return null;
+
+        if (!TryParseJsonObject(turn.ArgumentsJson, out var args))
+            return null;
+        string? rawTarget = null;
+        foreach (var key in new[] { "filepath", "path", "file_path" })
+        {
+            if (args.TryGetProperty(key, out var val) && val.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(val.GetString()))
+            {
+                rawTarget = val.GetString()!.Trim();
+                break;
+            }
+        }
+        if (string.IsNullOrWhiteSpace(rawTarget))
+            return null;
+
+        var effectiveRoot = !string.IsNullOrWhiteSpace(task.TaskWorktreePath)
+            ? task.TaskWorktreePath
+            : !string.IsNullOrWhiteSpace(checkpoint.SpaceWorktreePath)
+                ? checkpoint.SpaceWorktreePath
+                : configuration.Workspace?.RootPath;
+        if (string.IsNullOrWhiteSpace(effectiveRoot))
+            return null;
+
+        string relative;
+        try
+        {
+            var fullTarget = Path.GetFullPath(rawTarget, effectiveRoot);
+            relative = Path.GetRelativePath(effectiveRoot, fullTarget);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return null;
+        }
+
+        if (relative == ".."
+            || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+            || relative.StartsWith(".." + Path.AltDirectorySeparatorChar, StringComparison.Ordinal)
+            || Path.IsPathRooted(relative))
+        {
+            return $"Path '{rawTarget}' is outside write_scope [{string.Join(", ", patterns)}] (and outside this task's execution root).";
+        }
+
+        var normalizedRelative = NormalizeWriteScopePath(relative);
+        if (MatchesWriteScopePattern(normalizedRelative, patterns))
+            return null;
+
+        return $"Path '{normalizedRelative}' is outside write_scope [{string.Join(", ", patterns)}]. Only modify files within your assigned write_scope.";
+    }
+
+    private static string NormalizeWriteScopePath(string raw)
+    {
+        var value = raw.Trim().Replace('\\', '/');
+        while (value.StartsWith("./", StringComparison.Ordinal))
+            value = value[2..];
+        return value.TrimStart('/');
+    }
+
+    private static bool MatchesWriteScopePattern(string relativeFile, IReadOnlyList<string> patterns)
+    {
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        foreach (var pattern in patterns)
+        {
+            if (pattern is "*" or "**")
+                return true;
+            var trimmedDir = pattern.TrimEnd('/');
+            if (!pattern.Contains('*') && !pattern.Contains('?'))
+            {
+                if (string.Equals(relativeFile, trimmedDir, comparison)
+                    || relativeFile.StartsWith(trimmedDir + "/", comparison))
+                    return true;
+                continue;
+            }
+            var regex = new StringBuilder("^");
+            for (var i = 0; i < pattern.Length; i++)
+            {
+                var ch = pattern[i];
+                if (ch == '*')
+                {
+                    if (i + 1 < pattern.Length && pattern[i + 1] == '*')
+                    {
+                        i++;
+                        if (i + 1 < pattern.Length && pattern[i + 1] == '/') { i++; regex.Append("(?:.*/)?"); }
+                        else regex.Append(".*");
+                    }
+                    else regex.Append("[^/]*");
+                }
+                else if (ch == '?') regex.Append("[^/]");
+                else regex.Append(System.Text.RegularExpressions.Regex.Escape(ch.ToString()));
+            }
+            regex.Append('$');
+            var opts = OperatingSystem.IsWindows()
+                ? System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant
+                : System.Text.RegularExpressions.RegexOptions.CultureInvariant;
+            if (System.Text.RegularExpressions.Regex.IsMatch(relativeFile, regex.ToString(), opts))
+                return true;
+        }
+        return false;
+    }
 }
 
 internal sealed record SpaceSpecDocument(string Stage, string Content, string ContentHash, int Revision, string ExecutionId);

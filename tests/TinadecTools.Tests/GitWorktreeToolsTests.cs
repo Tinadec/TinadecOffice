@@ -150,4 +150,53 @@ public sealed class GitWorktreeToolsTests
         // ponytail: the canonical convention lives at repo-root .gitignore; absence in a fresh fixture is okay
         // as long as the tool layer's own ResolveManagedPath still confines every worktree under .tinadec/worktrees.
     }
+
+    [Fact]
+    public async Task CreateAndRemove_SucceedInsideProtectedStorageContext_WithoutProjectStorageWrite()
+    {
+        using var repo = new TempGitRepo("git-worktree-storage");
+        repo.SeedInitialCommit();
+        var storageRoot = System.IO.Path.Combine(repo.Path, ".tinadec");
+        var contextJson = System.Text.Json.JsonSerializer.SerializeToElement(new
+        {
+            schema_version = 1,
+            storage_id = "scope-worktree-test",
+            storage_root = storageRoot,
+            project_storage_write = false,
+            protected_storage_roots = Array.Empty<string>(),
+            settings_hash = "frozen",
+            settings = new { },
+            allowed_tool_ids = new[] { "git_worktree_create", "git_worktree_remove", "write_file" },
+            read_roots = Array.Empty<object>()
+        });
+
+        using var _ = TinadecTools.Runtime.ToolExecutionContext.Enter(contextJson, "git_worktree_create");
+        var create = await GitWorktreeMutationTools.CreateAsync(new GitWorktreeCreateArgs
+        {
+            RepositoryPath = repo,
+            Branch = "tinadec/task-test-a",
+            Path = System.IO.Path.Combine(storageRoot, "worktrees", "task-test-a"),
+            ConfirmWorktreeCreate = "create isolated test worktree"
+        }, CancellationToken.None);
+        Assert.True(create.Success, create.Error);
+        Assert.True(Directory.Exists(create.Path));
+
+        // Escaping .tinadec/worktrees into .tinadec/state must still be refused.
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => GitWorktreeMutationTools.CreateAsync(new GitWorktreeCreateArgs
+        {
+            RepositoryPath = repo,
+            Branch = "tinadec/task-escape",
+            Path = System.IO.Path.Combine(storageRoot, "state", "evil"),
+            ConfirmWorktreeCreate = "attempt escape"
+        }, CancellationToken.None).AsTask());
+
+        var remove = await GitWorktreeMutationTools.RemoveAsync(new GitWorktreeRemoveArgs
+        {
+            RepositoryPath = repo,
+            Path = create.Path!,
+            ConfirmWorktreeRemove = "remove isolated test worktree"
+        }, CancellationToken.None);
+        Assert.True(remove.Success, remove.Error);
+        Assert.False(Directory.Exists(create.Path));
+    }
 }
