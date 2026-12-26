@@ -111,6 +111,7 @@ public static class OrganizationToolCatalog
             + "says which, and each hit names its run, task and author so you can cite it.",
             ObjRequired(["query"],
                 ("query", Str("What to look for: keywords, a path, a handle like search#1, or a sentence.")),
+                ("evidence_id", Str("Optional: fetch one archived entry verbatim by the evidence_id returned from an earlier recall_evidence call.")),
                 ("kinds", ArrEnum("Only these kinds of evidence.", EvidenceKinds.TaskResult, EvidenceKinds.Report, EvidenceKinds.MemberTurn, EvidenceKinds.Summary, EvidenceKinds.ExplorationDigest)),
                 ("run_id", Str("Optional: only evidence from this run (an id from graph_view).")),
                 ("limit", Int("How many hits (default 8, at most 20)."))),
@@ -126,8 +127,8 @@ public static class OrganizationToolCatalog
             "Take one environment for this run: name it (key) or ask for any available one of a kind. Granted, the slot is this run's until you "
             + "release it or the run ends; refused, the result says who holds what you asked for — wait, pick another, or report it. "
             + "Asking again for one you already hold returns the same slot.",
-            Obj(("key", Str("The environment to take, as environment_list names it.")),
-                ("kind", Enum("Any available environment of this kind (when no key is given).", EnvironmentKinds.Local, EnvironmentKinds.Cloud, EnvironmentKinds.Remote, EnvironmentKinds.Terminal, EnvironmentKinds.Test)),
+            Obj(("key", Str("The environment to take, as environment_list names it. Provide either key or kind.")),
+                ("kind", Enum("Any available environment of this kind (when no key is given). Provide either key or kind.", EnvironmentKinds.Local, EnvironmentKinds.Cloud, EnvironmentKinds.Remote, EnvironmentKinds.Terminal, EnvironmentKinds.Test)),
                 ("reason", Str("What you need it for, shown to whoever else wants it."))),
             Writes: true),
 

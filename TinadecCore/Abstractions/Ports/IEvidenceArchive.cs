@@ -46,7 +46,8 @@ public sealed record EvidenceRecallQuery(
     string Query,
     IReadOnlyList<string>? Kinds = null,
     Guid? RunId = null,
-    int Limit = 8);
+    int Limit = 8,
+    Guid? EvidenceId = null);
 
 /// <param name="MatchedBy"><c>semantic</c>, <c>keyword</c> or <c>both</c>.</param>
 public sealed record EvidenceHit(
@@ -148,14 +149,21 @@ public static class EvidenceTerms
 /// </summary>
 public static class EvidenceRecallArguments
 {
-    public sealed record Parsed(string? Query, IReadOnlyList<string>? Kinds, Guid? RunId, int Limit, string? Error);
+    public sealed record Parsed(string? Query, IReadOnlyList<string>? Kinds, Guid? RunId, int Limit, string? Error, Guid? EvidenceId = null);
 
     public static Parsed Parse(System.Text.Json.JsonElement? parameters)
     {
         if (parameters is not { ValueKind: System.Text.Json.JsonValueKind.Object } value)
-            return new Parsed(null, null, null, 8, "recall_evidence needs a query.");
+            return new Parsed(null, null, null, 8, "recall_evidence needs a query or evidence_id.");
+        Guid? evidenceId = null;
+        if (value.TryGetProperty("evidence_id", out var eid) && eid.ValueKind == System.Text.Json.JsonValueKind.String && !string.IsNullOrWhiteSpace(eid.GetString()))
+        {
+            if (!Guid.TryParse(eid.GetString(), out var parsedEid))
+                return new Parsed(null, null, null, 8, $"'{eid.GetString()}' is not a valid evidence_id from recall_evidence.");
+            evidenceId = parsedEid;
+        }
         var query = value.TryGetProperty("query", out var q) && q.ValueKind == System.Text.Json.JsonValueKind.String ? q.GetString()?.Trim() : null;
-        if (string.IsNullOrWhiteSpace(query))
+        if (evidenceId is null && string.IsNullOrWhiteSpace(query))
             return new Parsed(null, null, null, 8, "recall_evidence needs a query: keywords, a path, a handle, or a sentence.");
         List<string>? kinds = null;
         if (value.TryGetProperty("kinds", out var k) && k.ValueKind == System.Text.Json.JsonValueKind.Array)
@@ -179,7 +187,7 @@ public static class EvidenceRecallArguments
         var limit = value.TryGetProperty("limit", out var l) && l.ValueKind == System.Text.Json.JsonValueKind.Number && l.TryGetInt32(out var parsedLimit)
             ? Math.Clamp(parsedLimit, 1, 20)
             : 8;
-        return new Parsed(query, kinds, runId, limit, null);
+        return new Parsed(query ?? string.Empty, kinds, runId, limit, null, evidenceId);
     }
 
     public static object ForModel(EvidenceRecallResult result) => new

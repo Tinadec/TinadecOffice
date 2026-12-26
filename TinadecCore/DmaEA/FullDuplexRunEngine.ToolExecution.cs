@@ -126,7 +126,7 @@ internal sealed partial class FullDuplexRunEngine
         {
             try
             {
-                descriptors = await GetWorkerToolsAsync(run, configuration, task, worker, cancellationToken).ConfigureAwait(false);
+                descriptors = await GetWorkerToolsAsync(run, configuration, task, worker, cancellationToken, checkpoint).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -812,13 +812,62 @@ internal sealed partial class FullDuplexRunEngine
         FrozenRunConfigurationV1 configuration,
         DurableTaskNode task,
         RuntimeAgentInstance worker,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        FullDuplexCheckpointV1? checkpoint = null)
     {
         var catalog = _services.GetRequiredService<IFrozenToolManifestCatalog>();
         var authorized = await catalog.ListAuthorizedAsync(
             Guid.Parse(run.RunId), task.TaskId, worker.Id, cancellationToken).ConfigureAwait(false);
         if (configuration.SpaceOptions is not null)
             authorized = authorized.Where(entry => !SpaceCompositionPolicy.IsWorktreeManagement(entry.Id)).ToArray();
+
+        var isSpecPending = (configuration.SpaceOptions is { SpecEnabled: true }
+                || authorized.Any(e => CoreVirtualToolPolicy.IsSpecPropose(e.Id)))
+            && (checkpoint is null || checkpoint.SpaceSpecDocuments.Count < SpecStages.Length);
+        if (isSpecPending)
+        {
+            authorized = authorized
+                .Where(entry => !(CoreVirtualToolPolicy.IsTinadecConfig(entry.Id)
+                    && !string.Equals(entry.Id, "tinadec_inspect", StringComparison.OrdinalIgnoreCase)))
+                .ToArray();
+        }
+
+        // Prune MCP tools when zero enabled MCP servers exist in this scope.
+        if (authorized.Any(e => e.Id is "mcp_list" or "mcp_search" or "mcp_invoke")
+            && _services.GetService<IMcpServerService>() is { } mcpServers)
+        {
+            try
+            {
+                var configured = await mcpServers.ListConfiguredAsync(configuration.Workspace?.ProjectId, cancellationToken).ConfigureAwait(false);
+                if (!configured.Any(server => server.Enabled))
+                {
+                    authorized = authorized.Where(e => e.Id is not ("mcp_list" or "mcp_search" or "mcp_invoke")).ToArray();
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Keep MCP tools available when discovery fails.
+            }
+        }
+
+        // Prune read_attachment when the session has zero uploaded attachments.
+        if (authorized.Any(e => CoreVirtualToolPolicy.IsReadAttachment(e.Id))
+            && _services.GetService<IMessageAttachmentStore>() is { } attachments
+            && Guid.TryParse(run.SessionId, out var sessionId))
+        {
+            try
+            {
+                var listed = await attachments.ListAsync(sessionId, cancellationToken).ConfigureAwait(false);
+                if (listed.Count == 0)
+                {
+                    authorized = authorized.Where(e => !CoreVirtualToolPolicy.IsReadAttachment(e.Id)).ToArray();
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Keep read_attachment available when listing fails.
+            }
+        }
 
         // Read-only surfaces (plan, review, search, reviewer, artex_director) must not receive mutating board/peer delegation tools.
         var canMutateOrIntegrate = authorized.Any(e => e.Id is "write_file" or "replace_lines" or "insert_line" or "delete_line" or "shell" or "team_integrate");
@@ -828,6 +877,7 @@ internal sealed partial class FullDuplexRunEngine
         // Automatically surface the decentralized atomic task board (`team_tasks`, #50) whenever a mutating team agent carries team board/plan capabilities.
         var carriesTeamSurface = canMutateOrIntegrate
             && !isSoloTask
+            && !isSpecPending
             && (authorized.Any(e => CoreVirtualToolPolicy.IsTeamPlan(e.Id) || CoreVirtualToolPolicy.IsTeamMessage(e.Id) || CoreVirtualToolPolicy.IsTeamSpawn(e.Id))
                 || !string.IsNullOrWhiteSpace(task.TeammateHandle));
 

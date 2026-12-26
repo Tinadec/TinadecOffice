@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 using System.Text.Json;
 using TinadecTools.Abstractions;
@@ -9,6 +10,7 @@ namespace TinadecTools.Tools.Search;
 
 public sealed class FileSearchParams
 {
+    [Required]
     [JsonPropertyName("pattern")]
     public string Pattern { get; set; } = string.Empty;
 

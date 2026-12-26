@@ -1557,7 +1557,7 @@ public sealed class ToolDispatcher : ILeaseFencedToolDispatcher
             }
         }
         var result = await _evidence.RecallAsync(new EvidenceRecallQuery(scope.TenantId, scope.WorkspaceId, scope.SessionId,
-            parsed.Query!, parsed.Kinds, runId, parsed.Limit), cancellationToken).ConfigureAwait(false);
+            parsed.Query!, parsed.Kinds, runId, parsed.Limit, parsed.EvidenceId), cancellationToken).ConfigureAwait(false);
         return new ToolWireResponseDto
         {
             CallId = wire.ToolCallId,

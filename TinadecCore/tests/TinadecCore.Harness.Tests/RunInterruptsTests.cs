@@ -204,6 +204,22 @@ public sealed class RunInterruptsTests
         Assert.True(SessionPlanService.LooksLikePath(@"C:\repo\demo-shop\src\pricing.js"));
     }
 
+    [Fact]
+    public void RecallEvidence_SupportsOptionalEvidenceId_WhileKeepingQueryRequired()
+    {
+        var recall = TinadecCore.Abstractions.Ports.OrganizationToolCatalog.Find("recall_evidence")!;
+        using var schemaDoc = System.Text.Json.JsonDocument.Parse(recall.SchemaJson);
+        var req = schemaDoc.RootElement.GetProperty("required").EnumerateArray().Select(e => e.GetString()).ToArray();
+        Assert.Equal(["query"], req);
+        Assert.True(schemaDoc.RootElement.GetProperty("properties").TryGetProperty("evidence_id", out _));
+
+        var expectedId = Guid.NewGuid();
+        using var argsDoc = System.Text.Json.JsonDocument.Parse($"{{\"query\":\"unused\",\"evidence_id\":\"{expectedId}\"}}");
+        var parsed = TinadecCore.Abstractions.Ports.EvidenceRecallArguments.Parse(argsDoc.RootElement);
+        Assert.Null(parsed.Error);
+        Assert.Equal(expectedId, parsed.EvidenceId);
+    }
+
     private sealed class Factory(IChatClient client) : IAgentChatClientFactory
     {
         public Task<ChatResolution> ResolveChatAsync(string routePurpose, CancellationToken cancellationToken = default) =>

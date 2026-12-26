@@ -294,7 +294,7 @@ public sealed class TinaChatMemberTurnRunner : ITinaChatMemberTurnRunner
                 return JsonSerializer.Serialize(new { hits = Array.Empty<object>(), note = "Your visibility is restricted to your own run, and you have none: there is no evidence for you to recall." }, Json);
         }
         var result = await archive.RecallAsync(new EvidenceRecallQuery(turn.TenantId, turn.WorkspaceId, turn.SessionId,
-            parsed.Query!, parsed.Kinds, runId, parsed.Limit), cancellationToken).ConfigureAwait(false);
+            parsed.Query!, parsed.Kinds, runId, parsed.Limit, parsed.EvidenceId), cancellationToken).ConfigureAwait(false);
         return JsonSerializer.Serialize(EvidenceRecallArguments.ForModel(result), Json);
     }
 

@@ -38,7 +38,8 @@ public sealed class EvidenceArchiveService : IEvidenceArchive
     public const string SourceType = "evidence";
 
     private const int KeywordWindow = 400;
-    private const int SnippetRadius = 180;
+    private const int SnippetRadius = 450;
+    private const int DirectEvidenceMaxChars = 16_000;
     private const int RankConstant = 60;
     private readonly IDbContextFactory<AgentGraphDbContext> _factory;
     private readonly IServiceProvider _services;
@@ -121,6 +122,18 @@ public sealed class EvidenceArchiveService : IEvidenceArchive
         var scoped = db.Evidence.AsNoTracking().Where(row => row.TenantId == query.TenantId && row.WorkspaceId == query.WorkspaceId && row.SessionId == query.SessionId);
         if (kinds.Length > 0) scoped = scoped.Where(row => kinds.Contains(row.Kind));
         if (query.RunId is { } runId) scoped = scoped.Where(row => row.RunId == runId);
+
+        if (query.EvidenceId is { } evidenceId)
+        {
+            var direct = await scoped.SingleOrDefaultAsync(row => row.Id == evidenceId, cancellationToken).ConfigureAwait(false);
+            if (direct is null)
+                return new EvidenceRecallResult("direct", [], $"Evidence '{evidenceId}' was not found in this scope.");
+            return new EvidenceRecallResult(
+                "direct",
+                [new EvidenceHit(direct.Id, direct.Kind, direct.Title, direct.Author, direct.RunId, direct.TaskId,
+                    Clip(direct.Content, DirectEvidenceMaxChars), 1000, "evidence_id", direct.CreatedAt)],
+                null);
+        }
 
         // Keyword half: always available. Rows mentioning any of the leading terms, newest first and
         // bounded, then scored here by how many terms they carry and where.
@@ -293,6 +306,16 @@ public sealed class EvidenceArchiveService : IEvidenceArchive
     {
         var lower = content.ToLowerInvariant();
         var at = terms.Select(term => lower.IndexOf(term, StringComparison.Ordinal)).Where(index => index >= 0).DefaultIfEmpty(0).Min();
+        // Skip past a leading "Brief:" header when the body continues after a blank line, so hits carry conclusions instead of just the brief.
+        if (at < 240 && content.StartsWith("Brief:", StringComparison.OrdinalIgnoreCase))
+        {
+            var bodyStart = content.IndexOf("\n\n", StringComparison.Ordinal);
+            if (bodyStart > 0 && bodyStart + 2 < content.Length)
+            {
+                var bodyAt = terms.Select(term => lower.IndexOf(term, bodyStart + 2, StringComparison.Ordinal)).Where(index => index >= 0).DefaultIfEmpty(bodyStart + 2).Min();
+                at = bodyAt;
+            }
+        }
         var start = Math.Max(0, at - SnippetRadius);
         var end = Math.Min(content.Length, at + SnippetRadius);
         return (start > 0 ? "…" : "") + content[start..end].Trim() + (end < content.Length ? "…" : "");

@@ -203,7 +203,7 @@ internal sealed partial class FullDuplexRunEngine
             var prepWorker = await AssignWorkerAsync(run, configuration, checkpoint, plannerId, spacePrepTask, cancellationToken).ConfigureAwait(false);
             if (prepWorker is not null)
             {
-                var prepTools = await GetWorkerToolsAsync(run, configuration, spacePrepTask, prepWorker, cancellationToken).ConfigureAwait(false);
+                var prepTools = await GetWorkerToolsAsync(run, configuration, spacePrepTask, prepWorker, cancellationToken, checkpoint).ConfigureAwait(false);
                 var prepResult = await ExecuteToolTaskAsync(run, configuration, checkpoint, plannerId, spacePrepTask, cancellationToken, prepTools).ConfigureAwait(false);
                 checkpoint = prepResult.Checkpoint;
                 if (prepResult.Waiting)
@@ -586,7 +586,7 @@ internal sealed partial class FullDuplexRunEngine
             IReadOnlyList<WorkerToolDescriptor> tools;
             try
             {
-                tools = await GetWorkerToolsAsync(run, configuration, task, worker, cancellationToken).ConfigureAwait(false);
+                tools = await GetWorkerToolsAsync(run, configuration, task, worker, cancellationToken, checkpoint).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -1180,7 +1180,7 @@ internal sealed partial class FullDuplexRunEngine
             workerDefinition,
             WithSpaceContext(
                 checkpoint,
-                $"Task: {task.Title}\nDescription: {task.Description}\nSuccess criteria: {string.Join("; ", task.SuccessCriteria)}"
+                $"Task: {task.Title}\nDescription: {task.Description}\nSuccess criteria: {(task.SuccessCriteria.Count > 0 ? string.Join("; ", task.SuccessCriteria) : "Complete the assigned brief and report checkable evidence.")}"
                 + (task.WriteScope is { Count: > 0 } scope
                     ? $"\nWrite scope (reserved for you; change files only inside it — changes elsewhere are reported to the reviewer): {string.Join("; ", scope)}"
                     : string.Empty),

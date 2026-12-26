@@ -34,7 +34,7 @@ public sealed class ModelProbeService
     public const string BaseUrlOverrideEnvVar = "TINADEC_MODEL_BASE_URL_OVERRIDE";
 
     private static readonly TimeSpan CacheTtl = TimeSpan.FromSeconds(60);
-    private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(20);
 
     private readonly IChatResolver _resolver;
     private readonly IAgentChatClientFactory _factory;

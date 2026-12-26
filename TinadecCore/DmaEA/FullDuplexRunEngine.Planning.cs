@@ -247,7 +247,7 @@ internal sealed partial class FullDuplexRunEngine
             TaskKey = "coordinator",
             Title = checkpoint.UserGoal,
             Description = null,
-            SuccessCriteria = [],
+            SuccessCriteria = ["The goal is satisfied and the answer reports what actually happened."],
             Dependencies = [],
             RequiredCapabilities = coordinator.Capabilities.ToList(),
             RequiredTools = [],

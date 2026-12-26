@@ -92,12 +92,12 @@ public static class BrowserToolRegistration
         TaskSpaceSchemaField + "," + DriverSchemaField + "},\"additionalProperties\":false}";
 
     private const string ClickSchema =
-        "{\"type\":\"object\",\"properties\":{\"ref\":{\"type\":\"integer\",\"minimum\":1},\"selector\":{\"type\":\"string\"},\"button\":{\"type\":\"string\",\"enum\":[\"left\",\"right\",\"middle\"]},\"click_count\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":2}," +
-        TaskSpaceSchemaField + "," + DriverSchemaField + "},\"required\":[\"ref\"],\"additionalProperties\":false}";
+        "{\"type\":\"object\",\"properties\":{\"ref\":{\"type\":\"integer\",\"minimum\":1,\"description\":\"Element ref from browser_snapshot (provide ref or selector).\"},\"selector\":{\"type\":\"string\",\"description\":\"CSS selector alternative to ref (provide ref or selector).\"},\"button\":{\"type\":\"string\",\"enum\":[\"left\",\"right\",\"middle\"]},\"click_count\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":2}," +
+        TaskSpaceSchemaField + "," + DriverSchemaField + "},\"additionalProperties\":false}";
 
     private const string TypeSchema =
-        "{\"type\":\"object\",\"properties\":{\"ref\":{\"type\":\"integer\",\"minimum\":1},\"selector\":{\"type\":\"string\"},\"text\":{\"type\":\"string\"},\"submit\":{\"type\":\"boolean\"}," +
-        TaskSpaceSchemaField + "," + DriverSchemaField + "},\"required\":[\"ref\"],\"additionalProperties\":false}";
+        "{\"type\":\"object\",\"properties\":{\"ref\":{\"type\":\"integer\",\"minimum\":1,\"description\":\"Element ref from browser_snapshot (provide ref or selector).\"},\"selector\":{\"type\":\"string\",\"description\":\"CSS selector alternative to ref (provide ref or selector).\"},\"text\":{\"type\":\"string\"},\"submit\":{\"type\":\"boolean\"}," +
+        TaskSpaceSchemaField + "," + DriverSchemaField + "},\"additionalProperties\":false}";
 
     private const string PressSchema =
         "{\"type\":\"object\",\"properties\":{\"key\":{\"type\":\"string\"},\"ref\":{\"type\":\"integer\",\"minimum\":1},\"selector\":{\"type\":\"string\"}," +

@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 using TinadecTools.Abstractions;
 
@@ -7,6 +8,7 @@ namespace TinadecTools.Tools.Git;
 public sealed class GitCommitArgs
 {
     [JsonPropertyName("repository_path")] public string? RepositoryPath { get; set; }
+    [Required]
     [JsonPropertyName("message")] public string Message { get; set; } = string.Empty;
     [JsonPropertyName("include_all")] public bool IncludeAll { get; set; }
     [JsonPropertyName("commit_staged_only")] public bool CommitStagedOnly { get; set; }

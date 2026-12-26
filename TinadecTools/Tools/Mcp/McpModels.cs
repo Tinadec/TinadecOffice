@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 using ModelContextProtocol.Protocol;
 
@@ -65,7 +66,9 @@ public sealed class McpListResponse
 
 public sealed class McpInvokeParams
 {
+    [Required]
     [JsonPropertyName("server_id")] public string ServerId { get; set; } = string.Empty;
+    [Required]
     [JsonPropertyName("tool_name")] public string ToolName { get; set; } = string.Empty;
     [JsonPropertyName("arguments")] public JsonElement? Arguments { get; set; }
 }

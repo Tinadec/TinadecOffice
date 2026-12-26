@@ -397,7 +397,8 @@ public sealed class TeamBoardMcpBridge : ITeamBoardMcpBridge
             parsed.Query!,
             parsed.Kinds,
             parsed.RunId,
-            parsed.Limit), ct).ConfigureAwait(false);
+            parsed.Limit,
+            parsed.EvidenceId), ct).ConfigureAwait(false);
 
         return new ToolWireResponseDto
         {

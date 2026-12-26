@@ -122,10 +122,26 @@ public sealed class SessionTopologyService : ISessionTopology
             .Where(task => task.WorkerInstanceId is not null && !string.IsNullOrWhiteSpace(task.AgentSlug))
             .GroupBy(task => task.WorkerInstanceId!.Value)
             .ToDictionary(group => group.Key, group => group.First().AgentSlug!);
+        var taskStatusByInstance = projection.Tasks
+            .Where(task => task.WorkerInstanceId is not null && !string.IsNullOrWhiteSpace(task.Status))
+            .GroupBy(task => task.WorkerInstanceId!.Value)
+            .ToDictionary(group => group.Key, group => group.First().Status);
         var orderedInstances = instances
             .OrderBy(instance => instance.Status is "running" or "created" ? 0 : 1)
             .ThenBy(instance => instance.GenerationDepth)
             .ToArray();
+        string EffectiveStatus(RuntimeAgentInstance instance)
+        {
+            if (instance.Status is "running" or "created")
+            {
+                if (taskStatusByInstance.TryGetValue(instance.Id, out var taskStatus)
+                    && taskStatus is "completed" or "failed" or "blocked" or "cancelled")
+                    return taskStatus;
+                if (IsTerminal(run.Status))
+                    return run.Status;
+            }
+            return instance.Status;
+        }
         return new SessionTopologyRunDto(
             run.Id, run.Status, run.CreatedAt, run.CompletedAt,
             await TierAsync(run.Id, cancellationToken).ConfigureAwait(false),
@@ -134,7 +150,7 @@ public sealed class SessionTopologyService : ISessionTopology
             orderedInstances.Take(query.MaxInstancesPerRun).Select(instance => new SessionTopologyInstanceDto(
                 instance.Id,
                 slugByInstance.GetValueOrDefault(instance.Id) ?? (instance.Id == projection.AuthorInstanceId ? "conversation" : instance.Role),
-                instance.Layer, instance.Role, instance.Status, instance.ParentInstanceId, instance.TaskId, instance.GenerationDepth)).ToArray(),
+                instance.Layer, instance.Role, EffectiveStatus(instance), instance.ParentInstanceId, instance.TaskId, instance.GenerationDepth)).ToArray(),
             projection.TotalTasks > projection.Tasks.Count,
             orderedInstances.Length > query.MaxInstancesPerRun,
             run.ParentRunId,
