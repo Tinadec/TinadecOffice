@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ModelProviderInstanceDto, RuntimeReadinessReceiptDto } from '@/api'
+import { findTemplate } from '@/providerTemplates'
 import {
   __resetOobeForTests,
   classifyProbeError,
@@ -69,6 +70,16 @@ describe('useOobe 3-step engine & admission rules', () => {
       has_api_key: false,
     })
     expect(isProviderEffectivelyConfigured(devSeed)).toBe(false)
+
+    const legacyDevDefault = makeProvider({
+      id: '96156005-6549-4bd0-b1fa-88b779980b21',
+      driver: 'openai',
+      display_name: 'OpenAI (dev default)',
+      connection_kind: 'api-key',
+      has_api_key: false,
+    })
+    expect(isProviderEffectivelyConfigured(legacyDevDefault)).toBe(false)
+    expect(findTemplate('openai')?.driver).toBe('openai-compatible')
 
     const acpHarness = makeProvider({
       id: 'claude-code-acp',

@@ -437,11 +437,19 @@ internal sealed class ModelProvider : IModelProvider, IChatResolver
         }
 
         string? apiKey = null;
+        var capabilities = doc.RootElement.TryGetProperty("capabilities", out var capsEl) && capsEl.ValueKind == JsonValueKind.Array
+            ? capsEl.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToArray()
+            : Array.Empty<string>();
+        var allowsMissingKey = ChatProtocols.AllowsMissingApiKey(provider.ConnectionKind, provider.Driver, capabilities);
         if (!harnessOwned)
         {
-            if (string.IsNullOrWhiteSpace(provider.SecretReference)) return Unavailable("Provider has no API key reference.");
-            apiKey = await _secrets.GetAsync(provider.SecretReference, cancellationToken).ConfigureAwait(false);
-            if (string.IsNullOrWhiteSpace(apiKey)) return Unavailable("Provider API key is not stored.");
+            if (!string.IsNullOrWhiteSpace(provider.SecretReference))
+                apiKey = await _secrets.GetAsync(provider.SecretReference, cancellationToken).ConfigureAwait(false);
+            if (!allowsMissingKey)
+            {
+                if (string.IsNullOrWhiteSpace(provider.SecretReference)) return Unavailable("Provider has no API key reference.");
+                if (string.IsNullOrWhiteSpace(apiKey)) return Unavailable("Provider API key is not stored.");
+            }
         }
 
         return new ChatResolution
@@ -531,7 +539,7 @@ internal sealed class EmbeddingProvider : IEmbeddingProvider
         var options = new OpenAIClientOptions { UserAgentApplicationId = TinadecCore.Abstractions.TinadecBranding.Name };
         if (!string.IsNullOrWhiteSpace(resolved.BaseUrl)) options.Endpoint = new Uri(resolved.BaseUrl);
 
-        var client = new OpenAIClient(new ApiKeyCredential(resolved.ApiKey!), options);
+        var client = new OpenAIClient(new ApiKeyCredential(string.IsNullOrWhiteSpace(resolved.ApiKey) ? "no-api-key" : resolved.ApiKey), options);
         var embeddingClient = client.GetEmbeddingClient(resolved.Model!);
         using var generator = embeddingClient.AsIEmbeddingGenerator();
         var generated = await generator.GenerateAsync(request.Inputs, cancellationToken: cancellationToken).ConfigureAwait(false);
@@ -572,9 +580,18 @@ internal sealed class EmbeddingProvider : IEmbeddingProvider
         var baseUrl = String("base_url");
         if (string.IsNullOrWhiteSpace(baseUrl)) return new ResolvedEmbedding { Error = "Provider base_url is not configured." };
 
-        if (string.IsNullOrWhiteSpace(provider.SecretReference)) return new ResolvedEmbedding { Error = "Provider has no API key reference." };
-        var apiKey = await _secrets.GetAsync(provider.SecretReference, cancellationToken).ConfigureAwait(false);
-        if (string.IsNullOrWhiteSpace(apiKey)) return new ResolvedEmbedding { Error = "Provider API key is not stored." };
+        var capabilities = doc.RootElement.TryGetProperty("capabilities", out var capsEl) && capsEl.ValueKind == JsonValueKind.Array
+            ? capsEl.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToArray()
+            : Array.Empty<string>();
+        var allowsMissingKey = ChatProtocols.AllowsMissingApiKey(provider.ConnectionKind, provider.Driver, capabilities);
+        string? apiKey = null;
+        if (!string.IsNullOrWhiteSpace(provider.SecretReference))
+            apiKey = await _secrets.GetAsync(provider.SecretReference, cancellationToken).ConfigureAwait(false);
+        if (!allowsMissingKey)
+        {
+            if (string.IsNullOrWhiteSpace(provider.SecretReference)) return new ResolvedEmbedding { Error = "Provider has no API key reference." };
+            if (string.IsNullOrWhiteSpace(apiKey)) return new ResolvedEmbedding { Error = "Provider API key is not stored." };
+        }
 
         return new ResolvedEmbedding
         {

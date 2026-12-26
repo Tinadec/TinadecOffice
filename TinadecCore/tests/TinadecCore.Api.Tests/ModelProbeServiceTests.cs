@@ -18,8 +18,15 @@ public sealed class ModelProbeServiceTests
     private sealed class FakeResolver(ChatResolution result) : IChatResolver
     {
         public ChatResolution Result { get; set; } = result;
+        public ChatResolution? PinnedResult { get; set; }
+        public (Guid ProviderId, string? Model)? LastPinnedTarget { get; private set; }
         public Task<ChatResolution> ResolveChatAsync(string? routePurpose = null, CancellationToken cancellationToken = default)
             => Task.FromResult(Result);
+        public Task<ChatResolution> ResolveModelChatAsync(Guid providerInstanceId, string? modelName = null, CancellationToken cancellationToken = default)
+        {
+            LastPinnedTarget = (providerInstanceId, modelName);
+            return Task.FromResult(PinnedResult ?? Result);
+        }
     }
 
     private sealed class CountingFactory : IAgentChatClientFactory
@@ -135,5 +142,31 @@ public sealed class ModelProbeServiceTests
         Assert.Equal("probe_route_unavailable", item.ReasonCode);
         Assert.Contains("chat 路由未配置", item.Reason);
         Assert.Equal(0, factory.Calls);
+    }
+
+    [Fact]
+    public async Task ExplicitProviderTarget_ProbesTargetWithoutOverwritingChatRouteCache()
+    {
+        var blockedRoute = new ChatResolution { IsAvailable = false, Error = "Provider API key is not stored." };
+        var explicitProviderId = Guid.Parse("33333333-3333-3333-3333-333333333333");
+        var explicitTarget = HttpRoute(ChatProtocols.OpenAiChat) with
+        {
+            ProviderInstanceId = explicitProviderId,
+            Model = "deepseek-chat",
+            ModelId = "deepseek/deepseek-chat",
+        };
+        var (service, resolver, factory) = Create(blockedRoute);
+        resolver.PinnedResult = explicitTarget;
+
+        // First probe the broken chat route and verify Peek() remembers it.
+        var routeItem = await service.ProbeAsync(force: true);
+        Assert.Equal("blocked", routeItem.Status);
+
+        // Now probe the explicit candidate; it must succeed without overwriting the route cache.
+        var targetItem = await service.ProbeAsync(force: true, providerInstanceId: explicitProviderId, model: "deepseek-chat");
+        Assert.Equal("ready", targetItem.Status);
+        Assert.Equal((explicitProviderId, "deepseek-chat"), resolver.LastPinnedTarget);
+        Assert.Equal(1, factory.Calls);
+        Assert.Equal("blocked", service.Peek()?.Status);
     }
 }

@@ -352,7 +352,7 @@ public sealed class ReadinessService
             Reason = modelReadiness.IsReady
                 ? modelReadiness.StatusMessage
                 : string.Join("; ", modelReadiness.Warnings.Count > 0 ? modelReadiness.Warnings : ["The chat route is unavailable."]),
-            Action = modelReadiness.IsReady ? null : "Check the chat route (GET /api/v1/model-routes) and its provider binding in the model center; restarting Core in a clean environment seeds a chat route.",
+            Action = modelReadiness.IsReady ? null : "Configure a model provider and bind the chat route in the model center.",
             CheckedAt = checkedAt
         };
 
@@ -363,6 +363,7 @@ public sealed class ReadinessService
         string? configError = null;
         string? model = null;
         string? baseUrl = null;
+        string[] capabilities = [];
         try
         {
             await using var db = await _models.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
@@ -402,6 +403,13 @@ public sealed class ReadinessService
                 {
                     baseUrl = baseUrlElement.GetString();
                 }
+                if (document.RootElement.TryGetProperty("capabilities", out var capsElement) && capsElement.ValueKind == System.Text.Json.JsonValueKind.Array)
+                {
+                    capabilities = capsElement.EnumerateArray()
+                        .Where(x => x.ValueKind == System.Text.Json.JsonValueKind.String)
+                        .Select(x => x.GetString()!)
+                        .ToArray();
+                }
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -418,7 +426,7 @@ public sealed class ReadinessService
         }
         else if (!routeFound)
         {
-            providerItem = providerItem with { Status = "unavailable", ReasonCode = "provider_no_route", Reason = "No chat route exists, so no provider is assigned.", Action = "Restart Core so DevSeed creates a chat route, or bind a chat route in the model center." };
+            providerItem = providerItem with { Status = "unavailable", ReasonCode = "provider_no_route", Reason = "No chat route exists, so no provider is assigned.", Action = "Configure a model provider and bind the chat route in the model center." };
             secretItem = secretItem with { Status = "unavailable", ReasonCode = "secret_unchecked_no_route", Reason = "No chat route exists, so the provider key was not checked.", Action = providerItem.Action };
         }
         else if (provider is null)
@@ -472,7 +480,32 @@ public sealed class ReadinessService
                 Data = ProviderData()
             };
 
-            if (string.IsNullOrWhiteSpace(provider.SecretReference))
+            var key = string.IsNullOrWhiteSpace(provider.SecretReference)
+                ? null
+                : await _secrets.GetAsync(provider.SecretReference, cancellationToken).ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(key))
+            {
+                secretItem = secretItem with
+                {
+                    Status = "ready",
+                    ReasonCode = "secret_ready",
+                    Reason = "The provider API key is stored in SecretStore.",
+                    Action = null,
+                    Data = new { provider_instance_id = provider.Id, provider_display_name = provider.DisplayName, has_key = true }
+                };
+            }
+            else if (ChatProtocols.AllowsMissingApiKey(provider.ConnectionKind, provider.Driver, capabilities))
+            {
+                secretItem = secretItem with
+                {
+                    Status = "ready",
+                    ReasonCode = "secret_not_required",
+                    Reason = "No API key is required for this local or public provider.",
+                    Action = null,
+                    Data = new { provider_instance_id = provider.Id, provider_display_name = provider.DisplayName, has_key = false, required = false }
+                };
+            }
+            else if (string.IsNullOrWhiteSpace(provider.SecretReference))
             {
                 secretItem = secretItem with
                 {
@@ -485,18 +518,13 @@ public sealed class ReadinessService
             }
             else
             {
-                var key = await _secrets.GetAsync(provider.SecretReference, cancellationToken).ConfigureAwait(false);
                 secretItem = secretItem with
                 {
-                    Status = string.IsNullOrWhiteSpace(key) ? "blocked" : "ready",
-                    ReasonCode = string.IsNullOrWhiteSpace(key) ? "secret_unreadable" : "secret_ready",
-                    Reason = string.IsNullOrWhiteSpace(key)
-                        ? "The provider has a key reference, but SecretStore holds no valid key."
-                        : "The provider API key is stored in SecretStore.",
-                    Action = string.IsNullOrWhiteSpace(key)
-                        ? $"Enter the API key for provider {provider.DisplayName} again in the model center."
-                        : null,
-                    Data = new { provider_instance_id = provider.Id, provider_display_name = provider.DisplayName, has_key = !string.IsNullOrWhiteSpace(key) }
+                    Status = "blocked",
+                    ReasonCode = "secret_unreadable",
+                    Reason = "The provider has a key reference, but SecretStore holds no valid key.",
+                    Action = $"Enter the API key for provider {provider.DisplayName} again in the model center.",
+                    Data = new { provider_instance_id = provider.Id, provider_display_name = provider.DisplayName, has_key = false }
                 };
             }
         }

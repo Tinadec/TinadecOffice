@@ -801,7 +801,8 @@ internal sealed class AgentModelResolver : IAgentModelResolver
                 continue;
 
             var harnessOwned = ChatProtocols.IsModelChosenByHarness(entry.Provider.Protocol);
-            var usable = (entry.Provider.HasApiKey || harnessOwned) ? 1 : 0;
+            var allowsMissingKey = ChatProtocols.AllowsMissingApiKey(entry.Provider.ConnectionKind, entry.Provider.Driver, entry.Provider.Capabilities);
+            var usable = (entry.Provider.HasApiKey || harnessOwned || allowsMissingKey) ? 1 : 0;
             var healthy = coolingSet.Contains((entry.Provider.Id, entry.Model)) ? 0 : 1;
 
             var specialtyMatches = 0;
@@ -1078,22 +1079,32 @@ internal sealed class AgentModelResolver : IAgentModelResolver
                         return Unavailable(candidate, source, "endpoint_missing", protocol == ChatProtocols.OpencodeServe ? "CLI runtime server_url is missing." : "Provider endpoint is missing.");
                 }
                 string? apiKey = null;
+                var capabilities = root.TryGetProperty("capabilities", out var capsEl) && capsEl.ValueKind == JsonValueKind.Array
+                    ? capsEl.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToArray()
+                    : Array.Empty<string>();
+                var allowsMissingKey = ChatProtocols.AllowsMissingApiKey(provider.ConnectionKind, provider.Driver, capabilities);
                 if (!harnessOwned)
                 {
-                    if (string.IsNullOrWhiteSpace(provider.SecretReference)) return Unavailable(candidate, source, "credential_missing", "Provider credential is not configured.");
-                    if (batch is not null)
+                    if (!string.IsNullOrWhiteSpace(provider.SecretReference))
                     {
-                        if (!batch.Secrets.TryGetValue(provider.SecretReference, out apiKey))
+                        if (batch is not null)
+                        {
+                            if (!batch.Secrets.TryGetValue(provider.SecretReference, out apiKey))
+                            {
+                                apiKey = await _secrets.GetAsync(provider.SecretReference, ct).ConfigureAwait(false);
+                                batch.Secrets[provider.SecretReference] = apiKey;
+                            }
+                        }
+                        else
                         {
                             apiKey = await _secrets.GetAsync(provider.SecretReference, ct).ConfigureAwait(false);
-                            batch.Secrets[provider.SecretReference] = apiKey;
                         }
                     }
-                    else
+                    if (!allowsMissingKey)
                     {
-                        apiKey = await _secrets.GetAsync(provider.SecretReference, ct).ConfigureAwait(false);
+                        if (string.IsNullOrWhiteSpace(provider.SecretReference)) return Unavailable(candidate, source, "credential_missing", "Provider credential is not configured.");
+                        if (string.IsNullOrWhiteSpace(apiKey)) return Unavailable(candidate, source, "credential_missing", "Provider credential is not available.");
                     }
-                    if (string.IsNullOrWhiteSpace(apiKey)) return Unavailable(candidate, source, "credential_missing", "Provider credential is not available.");
                 }
                 var imageInput = ModelProfile.ResolveImageInput(root, protocol, model);
                 return new ChatResolution

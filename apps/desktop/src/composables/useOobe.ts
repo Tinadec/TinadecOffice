@@ -105,7 +105,8 @@ export function isProviderEffectivelyConfigured(
     idLower.includes('devseed') ||
     idLower.includes('dev-seed') ||
     nameLower.includes('devseed') ||
-    nameLower.includes('dev seed')
+    nameLower.includes('dev seed') ||
+    nameLower.includes('dev default')
 
   if (isDevSeedName && !provider.has_api_key) {
     return false

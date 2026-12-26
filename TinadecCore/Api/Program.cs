@@ -82,11 +82,11 @@ using (var scope = app.Services.CreateScope())
     }
 }
 
-// Idempotent dev bootstrap: chat route + planner/executor agents when missing.
+// Install any configured bootstrap agent pack without seeding a fake keyless OpenAI chat route.
 using (var seedScope = app.Services.CreateScope())
 {
     if (!scopesEnabled || initialConfiguration)
-        await TinadecCore.Runtime.DevSeed.SeedIfMissingAsync(seedScope.ServiceProvider, CancellationToken.None);
+        await TinadecCore.Runtime.BootstrapPack.InstallIfConfiguredAsync(seedScope.ServiceProvider, CancellationToken.None);
     if (scopesEnabled)
         await seedScope.ServiceProvider.GetRequiredService<IConfigurationProjectionCoordinator>().ReconcileAsync();
 }

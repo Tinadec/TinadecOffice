@@ -243,6 +243,20 @@ public static class ChatProtocols
     };
 
     /// <summary>
+    /// True when an HTTP provider may operate without a stored API key: local OpenAI-compatible
+    /// servers (<c>local-server</c>), public keyless APIs (<c>public-api</c>), harness transports,
+    /// known keyless drivers, or providers tagged with <c>no-api-key</c>.
+    /// </summary>
+    public static bool AllowsMissingApiKey(string? connectionKind, string? driver, IReadOnlyCollection<string>? capabilities = null)
+    {
+        var normalizedKind = connectionKind?.Trim().ToLowerInvariant();
+        if (normalizedKind is "local-server" or "public-api" or "cli" or "acp" or "tui") return true;
+        var normalizedDriver = driver?.Trim().ToLowerInvariant();
+        if (normalizedDriver is "ollama" or "lmstudio" or "vllm" or "sglang" or "llamacpp" or "pollinations") return true;
+        return capabilities?.Any(c => string.Equals(c, "no-api-key", StringComparison.OrdinalIgnoreCase)) == true;
+    }
+
+    /// <summary>
     /// The gap that stops Core from driving a local channel today, or <c>null</c> when this build can
     /// drive it. One owner for the wording, because discovery offers the channel, the chat factory
     /// refuses it, and the model center explains the refusal — three places that read as three

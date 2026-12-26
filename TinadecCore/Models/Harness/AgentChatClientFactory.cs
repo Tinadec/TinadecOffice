@@ -100,6 +100,9 @@ internal sealed class AgentChatClientFactory : IAgentChatClientFactory
 #pragma warning restore OPENAI001
     }
 
+    private static string ResolveApiKey(ChatResolution resolution)
+        => string.IsNullOrWhiteSpace(resolution.ApiKey) ? "no-api-key" : resolution.ApiKey;
+
     private static OpenAIClient CreateBrandedOpenAiClient(ChatResolution resolution)
     {
         var endpoint = new Uri(resolution.BaseUrl!);
@@ -111,7 +114,7 @@ internal sealed class AgentChatClientFactory : IAgentChatClientFactory
             Transport = new System.ClientModel.Primitives.HttpClientPipelineTransport(
                 TinadecBranding.CreateLongLivedClient(endpoint))
         };
-        return new OpenAIClient(new ApiKeyCredential(resolution.ApiKey!), options);
+        return new OpenAIClient(new ApiKeyCredential(ResolveApiKey(resolution)), options);
     }
 
     /// <summary>
@@ -124,7 +127,7 @@ internal sealed class AgentChatClientFactory : IAgentChatClientFactory
         var endpoint = NormalizeAnthropicApiUrlFormat(resolution.BaseUrl!);
         Uri? baseUri = Uri.TryCreate(endpoint, UriKind.Absolute, out var parsed) ? parsed : null;
         var http = TinadecBranding.CreateLongLivedClient(baseUri);
-        var client = new AnthropicClient(new APIAuthentication(resolution.ApiKey!), http, null)
+        var client = new AnthropicClient(new APIAuthentication(ResolveApiKey(resolution)), http, null)
         {
             ApiUrlFormat = endpoint
         };

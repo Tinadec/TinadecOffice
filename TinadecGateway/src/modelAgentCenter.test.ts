@@ -416,3 +416,57 @@ test('GET and PUT /api/v1/lifecycle-hooks thin proxy preserves query, If-Match, 
   assert.equal(calls[1].method, 'PUT');
   assert.equal(calls[1].ifMatch, '"1"');
 });
+
+test('model-providers PUT/DELETE preserve query string (force=true), If-Match, and ETag', async () => {
+  const calls: Array<{ url: string; method: string; ifMatch: string | null }> = [];
+  mockFetch((input, init) => {
+    const url = typeof input === 'string' ? input : input.toString();
+    const headers = new Headers(init?.headers as HeadersInit | undefined);
+    calls.push({ url, method: init?.method ?? 'GET', ifMatch: headers.get('if-match') });
+    if (init?.method === 'DELETE') {
+      return new Response(null, { status: 204 });
+    }
+    return new Response(JSON.stringify({ id: 'p1', enabled: false, revision: 3 }), {
+      status: 200,
+      headers: { 'content-type': 'application/json', etag: '"3"' },
+    });
+  });
+
+  const putRes = await app.handle(new Request('http://gateway.local/api/v1/model-providers/p1?force=true', {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json', 'if-match': '"2"' },
+    body: JSON.stringify({ enabled: false }),
+  }));
+  assert.equal(putRes.status, 200);
+  assert.equal(putRes.headers.get('etag'), '"3"');
+  assert.equal(calls[0].url, 'http://127.0.0.1:48731/api/v1/model-providers/p1?force=true');
+  assert.equal(calls[0].method, 'PUT');
+  assert.equal(calls[0].ifMatch, '"2"');
+
+  const delRes = await app.handle(new Request('http://gateway.local/api/v1/model-providers/p1?force=true', {
+    method: 'DELETE',
+    headers: { 'if-match': '"3"' },
+  }));
+  assert.equal(delRes.status, 204);
+  assert.equal(calls[1].url, 'http://127.0.0.1:48731/api/v1/model-providers/p1?force=true');
+  assert.equal(calls[1].method, 'DELETE');
+  assert.equal(calls[1].ifMatch, '"3"');
+});
+
+test('POST /api/v1/model-probe forwards force, provider_instance_id, and model query parameters', async () => {
+  let captured = '';
+  mockFetch((input) => {
+    captured = typeof input === 'string' ? input : input.toString();
+    return Response.json({ id: 'model_probe', status: 'ready' });
+  });
+
+  const res = await app.handle(new Request(
+    'http://gateway.local/api/v1/model-probe?force=true&provider_instance_id=prov-123&model=deepseek-chat',
+    { method: 'POST' },
+  ));
+  assert.equal(res.status, 200);
+  assert.equal(
+    captured,
+    'http://127.0.0.1:48731/api/v1/model-probe?force=true&provider_instance_id=prov-123&model=deepseek-chat',
+  );
+});

@@ -576,13 +576,22 @@ const app = new Elysia()
   }, { detail: { summary: 'Model readiness', tags: ['Health'] } })
   .post('/api/v1/model-probe', async ({ set, request, query }) => {
     const headers = forwardHeaders(request);
-    const force = (query as Record<string, unknown>).force === true || (query as Record<string, unknown>).force === 'true' ? '?force=true' : '';
-    const result = await proxyJson(`/api/v1/model-probe${force}`, { method: 'POST', headers });
+    const q = query as Record<string, unknown>;
+    const params = new URLSearchParams();
+    if (q.force === true || q.force === 'true') params.set('force', 'true');
+    if (typeof q.provider_instance_id === 'string' && q.provider_instance_id.trim()) {
+      params.set('provider_instance_id', q.provider_instance_id.trim());
+    }
+    if (typeof q.model === 'string' && q.model.trim()) {
+      params.set('model', q.model.trim());
+    }
+    const suffix = params.size > 0 ? `?${params.toString()}` : '';
+    const result = await proxyJson(`/api/v1/model-probe${suffix}`, { method: 'POST', headers });
     setStatus(set, result.status);
     if (result.status >= 400) { set.headers['content-type'] = 'application/problem+json'; return mapCoreErrorToExternal(result.status, result.data, '/api/v1/model-probe'); }
     setProxyResponseHeaders(set as never, (headers as Record<string, string>)['x-request-id']);
     return result.data;
-  }, { detail: { summary: 'Model connectivity probe', tags: ['Health'], description: 'One minimal real completion through the resolved chat route (1 token, 10s timeout, 60s result cache). ?force=true bypasses the cache.' } })
+  }, { detail: { summary: 'Model connectivity probe', tags: ['Health'], description: 'One minimal real completion through the resolved chat route or an explicit provider/model target (1 token, 10s timeout, 60s result cache). ?force=true bypasses the cache.' } })
   .get('/api/v1/model-catalog-readiness', async ({ set, request }) => {
     const headers = forwardHeaders(request);
     const result = await proxyJson('/api/v1/model-catalog-readiness', { headers });
@@ -1790,18 +1799,20 @@ const app = new Elysia()
   }, { detail: { summary: 'Create model provider', tags: ['ModelCenter'] } })
   .put('/api/v1/model-providers/:providerInstanceId', async ({ params, body, set, request }) => {
     const headers = forwardHeaders(request);
-    const result = await proxyJson(`/api/v1/model-providers/${params.providerInstanceId}`, { method: 'PUT', body: body as Record<string, unknown>, headers });
+    const search = new URL(request.url).search;
+    const result = await proxyJson(`/api/v1/model-providers/${params.providerInstanceId}${search}`, { method: 'PUT', body: body as Record<string, unknown>, headers });
     setStatus(set, result.status);
     if (result.status >= 400) { set.headers['content-type'] = 'application/problem+json'; return mapCoreErrorToExternal(result.status, result.data, `/api/v1/model-providers/${params.providerInstanceId}`); }
-    setProxyResponseHeaders(set as never, (headers as Record<string,string>)['x-request-id']);
+    setProxyResponseHeaders(set as never, (headers as Record<string,string>)['x-request-id'], result.headers);
     return result.data;
   }, { detail: { summary: 'Update model provider', tags: ['ModelCenter'] } })
   .delete('/api/v1/model-providers/:providerInstanceId', async ({ params, set, request }) => {
     const headers = forwardHeaders(request);
-    const result = await proxyJson(`/api/v1/model-providers/${params.providerInstanceId}`, { method: 'DELETE', headers });
+    const search = new URL(request.url).search;
+    const result = await proxyJson(`/api/v1/model-providers/${params.providerInstanceId}${search}`, { method: 'DELETE', headers });
     setStatus(set, result.status);
     if (result.status >= 400) { set.headers['content-type'] = 'application/problem+json'; return mapCoreErrorToExternal(result.status, result.data, `/api/v1/model-providers/${params.providerInstanceId}`); }
-    setProxyResponseHeaders(set as never, (headers as Record<string,string>)['x-request-id']);
+    setProxyResponseHeaders(set as never, (headers as Record<string,string>)['x-request-id'], result.headers);
     return result.data;
   }, { detail: { summary: 'Delete model provider', tags: ['ModelCenter'] } })
   .post('/api/v1/model-providers/:providerInstanceId/models/refresh', async ({ params, set, request }) => {

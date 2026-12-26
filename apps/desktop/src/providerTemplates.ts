@@ -812,8 +812,18 @@ export const PROVIDER_TEMPLATES: ProviderTemplate[] = [
   }
 ]
 
+const DRIVER_TEMPLATE_ALIASES: Record<string, string> = {
+  openai: 'openai-compatible',
+  'local-http': 'custom',
+  'local-http-openai-compatible': 'openai-compatible',
+  'local-http-ollama': 'ollama',
+}
+
 export function findTemplate(driver: string): ProviderTemplate | undefined {
-  return PROVIDER_TEMPLATES.find((t) => t.driver === driver)
+  const direct = PROVIDER_TEMPLATES.find((t) => t.driver === driver)
+  if (direct) return direct
+  const alias = DRIVER_TEMPLATE_ALIASES[driver]
+  return alias ? PROVIDER_TEMPLATES.find((t) => t.driver === alias) : undefined
 }
 
 /** Default wire protocol of an HTTP template; CLI templates have no protocol. */

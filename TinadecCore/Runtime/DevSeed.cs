@@ -11,11 +11,11 @@ using TinadecCore.Persistence;
 namespace TinadecCore.Runtime;
 
 /// <summary>
-/// Development bootstrap: idempotently creates a <c>chat</c> model route with an
-/// OpenAI provider when none exists for
-/// the current tenant workspace. Runs only when the configuration is missing, so
-/// production control-plane writes are never overwritten. The provider is created
-/// without a stored API key — real model calls require configuring the key first.
+/// Test and explicit development helper: idempotently creates a keyless <c>chat</c> model
+/// route with an OpenAI placeholder provider when none exists for the current tenant workspace.
+/// Production startup (<c>Program.cs</c> and <c>EmbeddedAcpCoreBackend</c>) no longer invokes
+/// this method so fresh installs start without a broken preset GPT row; deployments install
+/// bootstrap agent packs directly through <see cref="BootstrapPack.InstallIfConfiguredAsync"/>.
 /// </summary>
 public static class DevSeed
 {

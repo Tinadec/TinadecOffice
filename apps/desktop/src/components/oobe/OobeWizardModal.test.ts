@@ -244,7 +244,140 @@ describe('OobeWizardModal — full-screen 3-step stage', () => {
         api_key: 'sk-test-12345',
       }),
     )
-    expect(hoisted.probeModel).toHaveBeenCalledWith(true)
+    expect(hoisted.probeModel).toHaveBeenCalledWith(true, {
+      provider_instance_id: 'api-openai-1',
+      model: 'deepseek-chat',
+    })
+    expect(hoisted.saveModelRoute).toHaveBeenCalledWith(
+      'chat',
+      expect.objectContaining({
+        candidates: [{ provider_instance_id: 'api-openai-1', model: 'deepseek-chat' }],
+      }),
+      undefined,
+      undefined,
+    )
+    expect(wrapper.find('[data-testid="oobe-probe-verified"]').exists()).toBe(true)
+
+    wrapper.unmount()
+  })
+
+  it('probes the newly saved provider even when a legacy keyless DevSeed chat route exists, keeps the key on failure, and sends the updated revision on retry', async () => {
+    hoisted.listModelProviders.mockResolvedValue([
+      {
+        id: 'devseed-gpt',
+        driver: 'openai',
+        display_name: 'OpenAI (dev default)',
+        connection_kind: 'api-key',
+        base_url: 'https://api.openai.com/v1',
+        model: 'gpt-4o-mini',
+        has_api_key: false,
+        enabled: true,
+        revision: 0,
+      },
+    ])
+    hoisted.listModelRoutes.mockResolvedValue([
+      {
+        purpose: 'chat',
+        revision: 0,
+        candidates: [{ provider_instance_id: 'devseed-gpt', model: 'gpt-4o-mini', position: 0 }],
+      },
+    ])
+    hoisted.createModelProvider.mockResolvedValue({
+      id: 'new-deepseek',
+      driver: 'deepseek',
+      display_name: 'DeepSeek',
+      connection_kind: 'api-key',
+      has_api_key: true,
+      enabled: true,
+      revision: 1,
+    })
+    hoisted.saveModelProvider.mockResolvedValue({
+      id: 'new-deepseek',
+      driver: 'deepseek',
+      display_name: 'DeepSeek',
+      connection_kind: 'api-key',
+      has_api_key: true,
+      enabled: true,
+      revision: 2,
+    })
+    hoisted.probeModel
+      .mockResolvedValueOnce({ id: 'model_probe', status: 'degraded', reason: 'HTTP 401 unauthorized' })
+      .mockResolvedValueOnce({ id: 'model_probe', status: 'ready' })
+
+    openOobeWizard('provider')
+    const wrapper = mountWizard()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="oobe-preset-deepseek"]').trigger('click')
+    const keyInput = wrapper.get('[data-testid="oobe-provider-apikey"]')
+    await keyInput.setValue('sk-bad-key')
+    await wrapper.get('[data-testid="oobe-save-verify-btn"]').trigger('click')
+    await flushPromises()
+
+    expect(hoisted.probeModel).toHaveBeenCalledWith(true, {
+      provider_instance_id: 'new-deepseek',
+      model: 'deepseek-chat',
+    })
+    expect(hoisted.saveModelRoute).not.toHaveBeenCalled()
+    expect((keyInput.element as HTMLInputElement).value).toBe('sk-bad-key')
+    expect(wrapper.find('[data-testid="oobe-probe-error"]').exists()).toBe(true)
+
+    await keyInput.setValue('sk-good-key')
+    await wrapper.get('[data-testid="oobe-save-verify-btn"]').trigger('click')
+    await flushPromises()
+
+    expect(hoisted.saveModelProvider).toHaveBeenCalledWith(
+      'new-deepseek',
+      expect.objectContaining({ api_key: 'sk-good-key' }),
+      { expected_revision: 1 },
+    )
+    expect(hoisted.saveModelRoute).toHaveBeenCalledWith(
+      'chat',
+      {
+        candidates: [
+          { provider_instance_id: 'new-deepseek', model: 'deepseek-chat' },
+          { provider_instance_id: 'devseed-gpt', model: 'gpt-4o-mini' },
+        ],
+      },
+      undefined,
+      { expected_revision: 0 },
+    )
+    expect((keyInput.element as HTMLInputElement).value).toBe('')
+    expect(wrapper.find('[data-testid="oobe-probe-verified"]').exists()).toBe(true)
+
+    wrapper.unmount()
+  })
+
+  it('allows configuring a keyless local Ollama provider in Step 2', async () => {
+    hoisted.createModelProvider.mockResolvedValue({
+      id: 'local-ollama',
+      driver: 'ollama',
+      display_name: 'Ollama',
+      connection_kind: 'local-server',
+      has_api_key: false,
+      enabled: true,
+      revision: 1,
+    })
+
+    openOobeWizard('provider')
+    const wrapper = mountWizard()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="oobe-preset-ollama"]').trigger('click')
+    await wrapper.get('[data-testid="oobe-save-verify-btn"]').trigger('click')
+    await flushPromises()
+
+    expect(hoisted.createModelProvider).toHaveBeenCalledWith(
+      expect.objectContaining({
+        driver: 'ollama',
+        connection_kind: 'local-server',
+        model: 'llama3.2',
+      }),
+    )
+    expect(hoisted.probeModel).toHaveBeenCalledWith(true, {
+      provider_instance_id: 'local-ollama',
+      model: 'llama3.2',
+    })
     expect(wrapper.find('[data-testid="oobe-probe-verified"]').exists()).toBe(true)
 
     wrapper.unmount()

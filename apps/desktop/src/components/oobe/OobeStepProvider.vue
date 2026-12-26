@@ -114,6 +114,10 @@ const isLocalEndpoint = computed(
   () => activeTemplate.value?.category === 'local-server' || selectedDriver.value === 'ollama',
 )
 
+const isKeyOptional = computed(
+  () => isLocalEndpoint.value || activeTemplate.value?.connection_kind === 'public-api',
+)
+
 function preferredChannel(candidate: CliDiscoveryCandidateDto): HarnessChannelDto | undefined {
   const drivable = (candidate.channels ?? []).filter((ch) => ch.drivable)
   if (!drivable.length) return undefined
@@ -304,7 +308,11 @@ async function runLiveProbe(providerId: string, model: string): Promise<boolean>
   probeStatus.value = 'probing'
   probeError.value = null
   try {
-    const probeResult = await api.probeModel(true)
+    // Probe the newly saved provider/model directly instead of whatever stale chat route exists.
+    const probeResult = await api.probeModel(true, {
+      provider_instance_id: providerId,
+      model: model || null,
+    })
     if (probeResult.status === 'ready') {
       await ensureDefaultChatRoute(providerId, model || null)
       probeStatus.value = 'verified'
@@ -328,7 +336,7 @@ async function saveAndVerify(): Promise<void> {
   const trimmedModel = modelId.value.trim()
   const trimmedBaseUrl = baseUrl.value.trim()
   const trimmedKey = apiKey.value.trim()
-  if (!trimmedModel || (!isLocalEndpoint.value && !trimmedKey && !savedProviderId.value)) {
+  if (!trimmedModel || (!isKeyOptional.value && !trimmedKey && !savedProviderId.value)) {
     return
   }
 
@@ -349,11 +357,17 @@ async function saveAndVerify(): Promise<void> {
         (p.driver === effectiveDriver && !isProviderEffectivelyConfigured(p)),
     )
 
+    const connectionKind = tpl?.connection_kind === 'public-api'
+      ? 'public-api'
+      : isLocalEndpoint.value
+        ? 'local-server'
+        : 'api-key'
+
     const payload = {
       driver: effectiveDriver,
       protocol: tpl?.protocol ?? 'openai-chat',
       display_name: matchingExisting?.display_name || displayName,
-      connection_kind: isLocalEndpoint.value ? 'local-server' : 'api-key',
+      connection_kind: connectionKind,
       base_url: trimmedBaseUrl || null,
       model: trimmedModel,
       models: [trimmedModel],
@@ -371,9 +385,21 @@ async function saveAndVerify(): Promise<void> {
       saved = await api.createModelProvider(payload)
     }
 
+    // Keep local revision cache in sync so subsequent saves do not send a stale If-Match revision.
+    const idx = existingProviders.value.findIndex((p) => p.id === saved.id)
+    if (idx >= 0) {
+      const next = [...existingProviders.value]
+      next[idx] = saved
+      existingProviders.value = next
+    } else {
+      existingProviders.value = [...existingProviders.value, saved]
+    }
     savedProviderId.value = saved.id
-    apiKey.value = ''
-    await runLiveProbe(saved.id, trimmedModel)
+
+    const verified = await runLiveProbe(saved.id, trimmedModel)
+    if (verified) {
+      apiKey.value = ''
+    }
   } catch (err) {
     probeError.value = classifyProbeError(err)
     probeStatus.value = 'failed'
@@ -587,7 +613,7 @@ onMounted(() => {
       <div class="oobe-field">
         <label for="oobe-apikey-input">
           <span>{{ label('oobe.provider.apiKey', 'API 密钥') }}</span>
-          <small v-if="isLocalEndpoint">{{ label('oobe.provider.apiKeyOptionalLocal', '本地服务可留空') }}</small>
+          <small v-if="isKeyOptional">{{ label('oobe.provider.apiKeyOptionalLocal', '本地服务可留空') }}</small>
         </label>
         <div class="oobe-secret-wrap">
           <UiInput
@@ -595,7 +621,7 @@ onMounted(() => {
             v-model="apiKey"
             :type="showApiKey ? 'text' : 'password'"
             class="font-mono text-[12.5px] pr-9"
-            :placeholder="isLocalEndpoint ? label('oobe.provider.apiKeyOptionalLocal', '本地服务可留空') : (activeTemplate?.placeholders.api_key || 'sk-...')"
+            :placeholder="isKeyOptional ? label('oobe.provider.apiKeyOptionalLocal', '本地服务可留空') : (activeTemplate?.placeholders.api_key || 'sk-...')"
             data-testid="oobe-provider-apikey"
             @keydown.enter.prevent="saveAndVerify"
           />
@@ -614,7 +640,7 @@ onMounted(() => {
       <div class="oobe-verify-bar">
         <UiButton
           size="sm"
-          :disabled="saving || !modelId.trim() || (!isLocalEndpoint && !apiKey.trim() && !savedProviderId)"
+          :disabled="saving || !modelId.trim() || (!isKeyOptional && !apiKey.trim() && !savedProviderId)"
           data-testid="oobe-save-verify-btn"
           @click="saveAndVerify"
         >

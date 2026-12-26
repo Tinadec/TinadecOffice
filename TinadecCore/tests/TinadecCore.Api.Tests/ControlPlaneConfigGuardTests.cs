@@ -314,6 +314,87 @@ public sealed class ControlPlaneConfigGuardTests
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
     }
 
+    [Fact]
+    public async Task DeleteProvider_AfterChatRouteRebound_SucceedsWithoutForce()
+    {
+        using var factory = new GuardFactory();
+        using var client = factory.CreateClient();
+        var (oldId, oldRev) = await CreateProviderAsync(client, apiKey: "sk-old");
+        var (newId, _) = await CreateProviderAsync(client, apiKey: "sk-new");
+
+        // Bind v1 to old provider, then rebind v2 to new provider.
+        Assert.Equal(HttpStatusCode.OK, (await BindChatRouteAsync(client, oldId, "old-model")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await BindChatRouteAsync(client, newId, "new-model")).StatusCode);
+
+        // Historical route version v1 must not block deleting the retired provider.
+        using var delete = new HttpRequestMessage(HttpMethod.Delete, $"/api/v1/model-providers/{oldId}");
+        delete.Headers.TryAddWithoutValidation("If-Match", $"\"{oldRev}\"");
+        using var response = await client.SendAsync(delete);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task FreshInstall_DoesNotSeedPresetGptProviderOrChatRoute()
+    {
+        using var factory = new GuardFactory();
+        using var client = factory.CreateClient();
+
+        var providers = await client.GetFromJsonAsync<JsonElement[]>("/api/v1/model-providers");
+        var routes = await client.GetFromJsonAsync<JsonElement[]>("/api/v1/model-routes");
+        Assert.Empty(providers!);
+        Assert.Empty(routes!);
+    }
+
+    [Theory]
+    [InlineData("ollama", "local-server", "http://127.0.0.1:11434/v1", "llama3.2")]
+    [InlineData("pollinations", "public-api", "https://gen.pollinations.ai/v1", "openai")]
+    public async Task KeylessLocalAndPublicProviders_ResolveChatAndReadinessSecretNotRequired(
+        string driver, string connectionKind, string baseUrl, string model)
+    {
+        using var factory = new GuardFactory();
+        using var client = factory.CreateClient();
+
+        using var create = await client.PostAsJsonAsync("/api/v1/model-providers", new
+        {
+            driver,
+            display_name = $"{driver}-keyless",
+            connection_kind = connectionKind,
+            protocol = "openai-chat",
+            base_url = baseUrl,
+            model,
+            models = new[] { model },
+            capabilities = new[] { "chat", "no-api-key" },
+            enabled = true,
+        });
+        create.EnsureSuccessStatusCode();
+        var providerId = (await create.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        Assert.Equal(HttpStatusCode.OK, (await BindChatRouteAsync(client, providerId, model)).StatusCode);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var resolved = await scope.ServiceProvider.GetRequiredService<IChatResolver>().ResolveChatAsync("chat");
+            Assert.True(resolved.IsAvailable, resolved.Error);
+            Assert.Equal(model, resolved.Model);
+            Assert.Null(resolved.ApiKey);
+
+            var pinned = await scope.ServiceProvider.GetRequiredService<IChatResolver>().ResolveModelChatAsync(providerId, model);
+            Assert.True(pinned.IsAvailable, pinned.Error);
+
+            var resolver = scope.ServiceProvider.GetRequiredService<IAgentModelResolver>();
+            var frozen = await resolver.FreezeAsync(new AgentModelFreezeRequest(
+                Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "worker",
+                $"{{\"kind\":\"fixed\",\"provider_instance_id\":\"{providerId}\",\"model\":\"{model}\"}}", "test", false));
+            var candidate = Assert.Single(await resolver.ResolveInvocationCandidatesAsync(frozen, null));
+            Assert.True(candidate.IsAvailable, candidate.Error);
+        }
+
+        var receipt = await client.GetFromJsonAsync<JsonElement>("/api/v1/readiness");
+        var secretItem = receipt.GetProperty("items").EnumerateArray().Single(x => x.GetProperty("id").GetString() == "model_secret");
+        Assert.Equal("ready", secretItem.GetProperty("status").GetString());
+        Assert.Equal("secret_not_required", secretItem.GetProperty("reason_code").GetString());
+    }
+
     // ── The happy path the whole fix exists for ──────────────────────────────
 
     [Fact]

@@ -112,14 +112,16 @@ public sealed class ControlPlaneService
         return value != revision ? Results.StatusCode(412) : null;
     }
 
-    /// <summary>Routes whose saved versions still reference the provider, for the provider_in_use guard.</summary>
+    /// <summary>Routes whose active version still references the provider, for the provider_in_use guard.</summary>
     private static async Task<List<string>> ReferencingRoutePurposesAsync(ModelControlDbContext db, Guid providerId, CancellationToken ct)
     {
         var purposes = await (
             from candidate in db.RouteCandidates.AsNoTracking()
             join version in db.RouteVersions.AsNoTracking() on candidate.RouteVersionId equals version.Id
             join route in db.Routes.AsNoTracking() on version.RouteId equals route.Id
-            where candidate.ProviderInstanceId == providerId && route.DeletedAt == null
+            where candidate.ProviderInstanceId == providerId
+                && route.DeletedAt == null
+                && version.Id == route.CurrentVersionId
             select route.Purpose).Distinct().ToListAsync(ct);
         return purposes;
     }

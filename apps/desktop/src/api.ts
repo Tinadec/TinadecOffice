@@ -5470,9 +5470,14 @@ export const api = {
     });
   },
 
-  /** Minimal real 1-token model connectivity probe. */
-  probeModel(force = true): Promise<ModelProbeResultDto> {
-    return request<ModelProbeResultDto>(`/api/v1/model-probe${force ? '?force=true' : ''}`, {
+  /** Minimal real 1-token model connectivity probe. Optionally targets an explicit provider/model before binding the chat route. */
+  probeModel(force = true, target?: { provider_instance_id?: string | null; model?: string | null }): Promise<ModelProbeResultDto> {
+    const params = new URLSearchParams()
+    if (force) params.set('force', 'true')
+    if (target?.provider_instance_id) params.set('provider_instance_id', target.provider_instance_id)
+    if (target?.model) params.set('model', target.model)
+    const suffix = params.size > 0 ? `?${params.toString()}` : ''
+    return request<ModelProbeResultDto>(`/api/v1/model-probe${suffix}`, {
       method: 'POST',
     });
   },

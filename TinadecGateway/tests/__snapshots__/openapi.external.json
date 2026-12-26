@@ -21802,7 +21802,7 @@
     },
     "/api/v1/model-probe": {
       "post": {
-        "description": "One minimal real completion through the resolved chat route (1 token, 10s timeout, 60s result cache). ?force=true bypasses the cache.",
+        "description": "One minimal real completion through the resolved chat route or an explicit provider/model target (1 token, 10s timeout, 60s result cache). ?force=true bypasses the cache.",
         "operationId": "postApiV1Model-probe",
         "responses": {
           "200": {}

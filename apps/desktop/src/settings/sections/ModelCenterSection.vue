@@ -693,6 +693,16 @@ async function saveProvider() {
   modelCenterBusy.value = true
   try {
     const isNewProvider = !providerForm.id
+    const previousModel = !isNewProvider ? (selectedProvider.value?.model?.trim() ?? '') : ''
+    const previousRoutes = routes.value.map((route) => ({
+      purpose: route.purpose,
+      candidates: (route.candidates ?? []).map((candidate) => ({
+        provider_instance_id: candidate.provider_instance_id,
+        model: candidate.model ?? null,
+      })),
+    }))
+    const existingChatRoute = routes.value.find((route) => route.purpose === 'chat')
+    const hasChatCandidate = (existingChatRoute?.candidates?.length ?? 0) > 0
     const tmpl = currentTemplate.value
     const trimmedModel = providerForm.model.trim()
     const mergedModels = trimmedModel
@@ -731,6 +741,24 @@ async function saveProvider() {
       expectedRevision: selectedProvider.value?.revision,
       force: forceProviderWrite.value,
     })
+
+    if (isNewProvider && saved.enabled && !hasChatCandidate && (trimmedModel || saved.connection_kind === 'cli')) {
+      await setDefaultChatModel(saved.id, trimmedModel || null, saved.display_name)
+    } else if (!isNewProvider && previousModel && trimmedModel && previousModel !== trimmedModel && !mergedModels.includes(previousModel)) {
+      for (const route of previousRoutes) {
+        if (!route.candidates.some((c) => c.provider_instance_id === saved.id && c.model === previousModel)) continue
+        const seen = new Set<string>()
+        const nextCandidates = route.candidates
+          .map((c) => (c.provider_instance_id === saved.id && c.model === previousModel ? { ...c, model: trimmedModel } : c))
+          .filter((c) => {
+            const key = `${c.provider_instance_id}\u0000${c.model ?? ''}`
+            if (seen.has(key)) return false
+            seen.add(key)
+            return true
+          })
+        await props.center.saveRouteCandidates(route.purpose, nextCandidates)
+      }
+    }
 
     showModal.value = false
     if (selectedProviderId.value) selectedProviderDetailId.value = selectedProviderId.value

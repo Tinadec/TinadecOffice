@@ -459,7 +459,7 @@ internal sealed class EmbeddedAcpCoreBackend : IAcpCoreBackend
             {
                 if (!scopesEnabled || initialConfiguration)
                 {
-                    await DevSeed.SeedIfMissingAsync(seedScope.ServiceProvider, cancellationToken).ConfigureAwait(false);
+                    await BootstrapPack.InstallIfConfiguredAsync(seedScope.ServiceProvider, cancellationToken).ConfigureAwait(false);
                 }
 
                 await EnsureFallbackStarterPackAsync(seedScope.ServiceProvider, cancellationToken).ConfigureAwait(false);

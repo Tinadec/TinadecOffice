@@ -119,14 +119,21 @@ public static class CoreDiagnosticsEndpoints
         // ============================================================
         // POST /api/v1/model-probe — run the model connectivity probe
         // (1 output token, 10s timeout, 60s result cache). ?force=true bypasses
-        // and replaces the cached result. Returns the model_probe readiness item.
+        // and replaces the cached result. Optional provider_instance_id/model
+        // probe an explicit candidate without mutating or reading the chat route
+        // cache. Returns the model_probe readiness item.
         // ============================================================
-        app.MapPost("/api/v1/model-probe", async (TinadecCore.Runtime.ModelProbeService probe, bool? force, CancellationToken cancellationToken) =>
+        app.MapPost("/api/v1/model-probe", async (
+            TinadecCore.Runtime.ModelProbeService probe,
+            bool? force,
+            Guid? provider_instance_id,
+            string? model,
+            CancellationToken cancellationToken) =>
         {
-            var item = await probe.ProbeAsync(force == true, cancellationToken).ConfigureAwait(false);
+            var item = await probe.ProbeAsync(force == true, cancellationToken, provider_instance_id, model).ConfigureAwait(false);
             return Results.Ok(item);
         }).WithSummary("Model connectivity probe").WithDescription(
-            "Resolves the chat route and sends one minimal completion (max_tokens=1, 10s timeout) " +
+            "Resolves the chat route (or an explicit provider_instance_id/model target) and sends one minimal completion (max_tokens=1, 10s timeout) " +
             "through the production chat client construction path. Honors TINADEC_MODEL_BASE_URL_OVERRIDE.");
 
         return app;

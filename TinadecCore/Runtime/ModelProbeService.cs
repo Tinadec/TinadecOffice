@@ -66,19 +66,30 @@ public sealed class ModelProbeService
     /// <summary>
     /// Runs the connectivity probe. With <paramref name="force"/> the cached result is
     /// discarded and a real request is sent; otherwise a fresh cached result wins.
+    /// When <paramref name="providerInstanceId"/> is supplied, that explicit provider/model
+    /// target is probed directly without reading or overwriting the <c>chat</c> route cache.
     /// </summary>
-    public async Task<ReadinessItem> ProbeAsync(bool force = false, CancellationToken cancellationToken = default)
+    public async Task<ReadinessItem> ProbeAsync(
+        bool force = false,
+        CancellationToken cancellationToken = default,
+        Guid? providerInstanceId = null,
+        string? model = null)
     {
         var now = DateTimeOffset.UtcNow;
-        var resolution = await _resolver.ResolveChatAsync("chat", cancellationToken).ConfigureAwait(false);
+        var targetingExplicitProvider = providerInstanceId is { } explicitId && explicitId != Guid.Empty;
+        var resolution = targetingExplicitProvider
+            ? await _resolver.ResolveModelChatAsync(providerInstanceId!.Value, string.IsNullOrWhiteSpace(model) ? null : model.Trim(), cancellationToken).ConfigureAwait(false)
+            : await _resolver.ResolveChatAsync("chat", cancellationToken).ConfigureAwait(false);
+        ReadinessItem CacheOrReturn(string fingerprint, ReadinessItem value) =>
+            targetingExplicitProvider ? value : Store(fingerprint, now, value);
         if (!resolution.IsAvailable)
         {
-            return Store("unavailable", now, new ReadinessItem
+            return CacheOrReturn("unavailable", new ReadinessItem
             {
                 Id = Id,
                 Status = "blocked",
                 ReasonCode = "probe_route_unavailable",
-                Reason = $"The model probe cannot run: {resolution.Error ?? "the chat route is unavailable"}",
+                Reason = $"The model probe cannot run: {resolution.Error ?? (targetingExplicitProvider ? "the selected provider is unavailable" : "the chat route is unavailable")}",
                 Action = "Finish the chat route and provider setup in the model center (enter the API key, enable the provider), then retry.",
                 CheckedAt = now,
                 Data = new { base_url_override = GetOverrideBaseUrl(), error = resolution.Error }
@@ -88,7 +99,7 @@ public sealed class ModelProbeService
         var protocol = ChatProtocols.Normalize(resolution.Protocol);
         if (ChatProtocols.IsModelChosenByHarness(protocol))
         {
-            return Store(BuildFingerprint(resolution, resolution.BaseUrl ?? string.Empty), now, new ReadinessItem
+            return CacheOrReturn(BuildFingerprint(resolution, resolution.BaseUrl ?? string.Empty), new ReadinessItem
             {
                 Id = Id,
                 Status = "unavailable",
@@ -105,7 +116,7 @@ public sealed class ModelProbeService
             ?? throw new InvalidOperationException("Chat resolution has no base_url.");
         var fingerprint = BuildFingerprint(resolution, effectiveBaseUrl);
 
-        if (!force)
+        if (!force && !targetingExplicitProvider)
         {
             lock (_lock)
             {
@@ -185,7 +196,7 @@ public sealed class ModelProbeService
             _logger.LogWarning(ex, "Model probe failed for {ModelId} via {BaseUrl}.", resolution.ModelId, effectiveBaseUrl);
         }
 
-        return Store(fingerprint, now, item);
+        return CacheOrReturn(fingerprint, item);
     }
 
     public const string Id = "model_probe";
