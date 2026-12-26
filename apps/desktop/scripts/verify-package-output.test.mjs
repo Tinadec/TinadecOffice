@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
+import { assertNoFatalElectronStderr } from "./smokeAssertions.mjs";
 import {
 	assertNoBundledDenv,
+	extractStaticRequirePackages,
 	resolveVerifyOptions,
 	verifyAsar,
 	verifyInstallableArtifacts,
@@ -262,4 +265,168 @@ test("assertNoBundledDenv passes for pure open-source builds and fails loudly if
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
+});
+
+test("verifyAsar rejects missing required runtime packages, transitive dependencies, and entry files", async () => {
+	const writeAsarWithFiles = async (files) => {
+		const resources = mkdtempSync(join(tmpdir(), "tinadec-asar-runtime-"));
+		const srcDir = mkdtempSync(join(tmpdir(), "tinadec-asar-runtime-src-"));
+		try {
+			writeNonEmpty(
+				join(srcDir, "package.json"),
+				JSON.stringify({ name: "@tinadec/desktop", version: "0.6.3", main: "electron/main.cjs" }),
+			);
+			writeNonEmpty(join(srcDir, "dist", "index.html"), "<!doctype html>");
+			writeNonEmpty(join(srcDir, "electron", "main.cjs"), "const { autoUpdater } = require('electron-updater');");
+			writeNonEmpty(join(srcDir, "electron", "preload.cjs"), "");
+			writeNonEmpty(join(srcDir, "electron", "serviceManager.cjs"), "");
+			for (const [rel, content] of Object.entries(files)) {
+				writeNonEmpty(join(srcDir, rel), content);
+			}
+			await createPackage(srcDir, join(resources, "app.asar"));
+			return resources;
+		} finally {
+			rmSync(srcDir, { recursive: true, force: true });
+		}
+	};
+
+	const missingRoot = await writeAsarWithFiles({});
+	const missingDep = await writeAsarWithFiles({
+		"node_modules/electron-updater/package.json": JSON.stringify({
+			name: "electron-updater",
+			main: "out/main.js",
+			dependencies: { "builder-util-runtime": "^9.0.0" },
+		}),
+		"node_modules/electron-updater/out/main.js": "require('builder-util-runtime');",
+	});
+	const missingEntry = await writeAsarWithFiles({
+		"node_modules/electron-updater/package.json": JSON.stringify({
+			name: "electron-updater",
+			main: "out/main.js",
+			dependencies: { "js-yaml": "^4.0.0" },
+		}),
+		"node_modules/electron-updater/out/main.js": "require('js-yaml');",
+		"node_modules/js-yaml/package.json": JSON.stringify({
+			name: "js-yaml",
+			exports: { ".": { require: "./index.js" } },
+		}),
+	});
+	const complete = await writeAsarWithFiles({
+		"electron/terminalManager.cjs": "const pty = require('node-pty');",
+		"node_modules/electron-updater/package.json": JSON.stringify({
+			name: "electron-updater",
+			main: "out/main.js",
+			dependencies: { "js-yaml": "^4.0.0", ms: "^2.1.0" },
+		}),
+		"node_modules/electron-updater/out/main.js": "module.exports = {};",
+		"node_modules/js-yaml/package.json": JSON.stringify({
+			name: "js-yaml",
+			exports: { ".": { require: "./index.js" } },
+		}),
+		"node_modules/js-yaml/index.js": "module.exports = {};",
+		"node_modules/ms/package.json": JSON.stringify({ name: "ms", main: "./index" }),
+		"node_modules/ms/index.js": "module.exports = () => {};",
+		"node_modules/node-pty/package.json": JSON.stringify({
+			name: "node-pty",
+			main: "./lib/index.js",
+			dependencies: { "node-addon-api": "^7.0.0" },
+		}),
+		"node_modules/node-pty/lib/index.js": "module.exports = {};",
+	});
+
+	try {
+		assert.throws(
+			() => verifyAsar(missingRoot, "0.6.3"),
+			/app\.asar is missing node_modules\/electron-updater\/package\.json \(required by electron\/main\.cjs\)/,
+		);
+		assert.throws(
+			() => verifyAsar(missingDep, "0.6.3"),
+			/app\.asar is missing node_modules\/builder-util-runtime\/package\.json \(required by electron-updater\)/,
+		);
+		assert.throws(
+			() => verifyAsar(missingEntry, "0.6.3"),
+			/app\.asar is missing entry file for js-yaml/,
+		);
+		const verified = verifyAsar(complete, "0.6.3");
+		assert.deepEqual(verified.runtimeModules, ["electron-updater", "js-yaml", "ms", "node-pty"]);
+	} finally {
+		uncacheAll();
+		for (const dir of [missingRoot, missingDep, missingEntry, complete]) {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	}
+});
+
+test("apps/desktop/package.json build.files covers every non-builtin electron require and its transitive dependencies", () => {
+	const desktopDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+	const electronDir = join(desktopDir, "electron");
+	const pkg = JSON.parse(readFileSync(join(desktopDir, "package.json"), "utf8"));
+	const includedModules = new Set(
+		(pkg.build?.files ?? [])
+			.filter((entry) => entry && typeof entry === "object" && typeof entry.to === "string" && entry.to.startsWith("node_modules/"))
+			.map((entry) => entry.to.slice("node_modules/".length)),
+	);
+
+	const walkCjs = (dir, out = []) => {
+		for (const entry of readdirSync(dir, { withFileTypes: true })) {
+			const full = join(dir, entry.name);
+			if (entry.isDirectory()) walkCjs(full, out);
+			else if (entry.name.endsWith(".cjs") && !entry.name.endsWith(".test.cjs") && !entry.name.endsWith(".probe.cjs")) {
+				out.push(full);
+			}
+		}
+		return out;
+	};
+
+	const resolvePkgManifest = (name, fromDir) => {
+		let cur = fromDir;
+		while (true) {
+			const candidate = join(cur, "node_modules", name, "package.json");
+			if (existsSync(candidate)) return candidate;
+			const parent = dirname(cur);
+			if (parent === cur) return null;
+			cur = parent;
+		}
+	};
+
+	const queue = [];
+	for (const file of walkCjs(electronDir)) {
+		const source = readFileSync(file, "utf8");
+		for (const name of extractStaticRequirePackages(source)) {
+			queue.push({ name, fromDir: desktopDir });
+		}
+	}
+
+	const visited = new Set();
+	const missing = [];
+	while (queue.length > 0) {
+		const { name, fromDir } = queue.shift();
+		if (visited.has(name)) continue;
+		visited.add(name);
+		if (!includedModules.has(name)) missing.push(name);
+		if (name === "node-pty") continue;
+		const manifestPath = resolvePkgManifest(name, fromDir);
+		assert.ok(manifestPath, `Cannot resolve package manifest for '${name}'`);
+		const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+		for (const dep of Object.keys(manifest.dependencies ?? {})) {
+			if (!visited.has(dep)) queue.push({ name: dep, fromDir: dirname(manifestPath) });
+		}
+	}
+
+	assert.deepEqual(missing, [], `build.files is missing runtime packages: ${missing.join(", ")}`);
+	assert.ok(visited.has("electron-updater"));
+	assert.ok(visited.has("smol-toml"));
+	assert.ok(visited.has("node-pty"));
+});
+
+test("assertNoFatalElectronStderr rejects unhandled rejections and missing modules", () => {
+	assert.doesNotThrow(() => assertNoFatalElectronStderr("[tinadec] ready\n", "Packaged Windows"));
+	assert.throws(
+		() => assertNoFatalElectronStderr("UnhandledPromiseRejectionWarning: Error: Cannot find module 'electron-updater'\n", "Packaged Windows"),
+		/logged fatal Electron error/,
+	);
+	assert.throws(
+		() => assertNoFatalElectronStderr("Error: MODULE_NOT_FOUND\n", "linux-x64 packaged"),
+		/logged fatal Electron error/,
+	);
 });

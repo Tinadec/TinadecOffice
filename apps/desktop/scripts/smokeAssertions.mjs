@@ -91,3 +91,11 @@ export const smokeChecks = [
 	{ url: toolsReadinessUrl, validate: validateToolsReadiness, label: "bundled tools readiness", key: "toolsReadiness" },
 	{ url: harnessManifestUrl, validate: validateHarnessManifest, label: "bundled harness manifest", key: "harnessManifest" },
 ];
+
+export function assertNoFatalElectronStderr(stderr, label) {
+	const text = typeof stderr === "string" ? stderr : "";
+	const match = text.match(/^(?:.*(?:UnhandledPromiseRejectionWarning|Error:\s*Cannot find module|MODULE_NOT_FOUND).*)$/m);
+	if (match) {
+		throw new Error(`${label} logged fatal Electron error: ${match[0].trim()}`);
+	}
+}

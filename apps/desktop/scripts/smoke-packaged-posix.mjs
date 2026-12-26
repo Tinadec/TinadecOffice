@@ -14,7 +14,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { hostRuntimeTarget } from "./runtimeTargets.mjs";
-import { smokeChecks, smokeHostControlToken, smokePorts, smokeProbeHeaders } from "./smokeAssertions.mjs";
+import { assertNoFatalElectronStderr, smokeChecks, smokeHostControlToken, smokePorts, smokeProbeHeaders } from "./smokeAssertions.mjs";
 
 // One credential per smoke run: handed to the packaged app at launch and sent with every probe.
 const hostControlToken = smokeHostControlToken();
@@ -369,6 +369,7 @@ export async function runPackagedPosixSmoke(options = {}) {
 		for (const check of smokeChecks) {
 			results[check.key] = await waitForJson(check, child, timeoutMs);
 		}
+		assertNoFatalElectronStderr(stderr, label);
 		console.log(
 			`${label} smoke passed (Core ${results.coreHealth.version}, readiness ${results.coreReadiness.status}, tools ${results.toolsManifest.length}).`,
 		);

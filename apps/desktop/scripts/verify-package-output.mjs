@@ -1,11 +1,11 @@
-import { createRequire } from "node:module";
+import { builtinModules, createRequire } from "node:module";
 import {
 	existsSync,
 	readFileSync,
 	readdirSync,
 	statSync,
 } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
@@ -13,6 +13,149 @@ const { extractFile, listPackage } = require("@electron/asar");
 const scriptsDir = dirname(fileURLToPath(import.meta.url));
 const desktopDir = resolve(scriptsDir, "..");
 const productName = "TinadecOffice";
+const BUILTIN_MODULES = new Set([
+	...builtinModules,
+	...builtinModules.map((name) => `node:${name}`),
+	"electron",
+]);
+// node-pty declares node-addon-api strictly for native build-time headers.
+const SKIP_TRANSITIVE_DEPS = new Set(["node-pty"]);
+
+function packageNameFromSpecifier(specifier) {
+	if (!specifier || specifier.startsWith(".") || specifier.startsWith("/") || BUILTIN_MODULES.has(specifier)) {
+		return null;
+	}
+	return specifier.startsWith("@")
+		? specifier.split("/").slice(0, 2).join("/")
+		: specifier.split("/")[0];
+}
+
+function stripCommentsKeepingStrings(source) {
+	let out = "";
+	let i = 0;
+	while (i < source.length) {
+		const ch = source[i];
+		const next = source[i + 1];
+		if (ch === "/" && next === "/") {
+			while (i < source.length && source[i] !== "\n") i += 1;
+			continue;
+		}
+		if (ch === "/" && next === "*") {
+			i += 2;
+			while (i < source.length && !(source[i] === "*" && source[i + 1] === "/")) i += 1;
+			i += 2;
+			continue;
+		}
+		if (ch === "'" || ch === '"' || ch === "`") {
+			const quote = ch;
+			out += ch;
+			i += 1;
+			while (i < source.length) {
+				const cur = source[i];
+				out += cur;
+				if (cur === "\\") {
+					if (i + 1 < source.length) out += source[i + 1];
+					i += 2;
+					continue;
+				}
+				i += 1;
+				if (cur === quote) break;
+			}
+			continue;
+		}
+		out += ch;
+		i += 1;
+	}
+	return out;
+}
+
+export function extractStaticRequirePackages(source) {
+	const cleaned = stripCommentsKeepingStrings(source);
+	const packages = new Set();
+	const pattern = /\brequire\(\s*(['"])([^'"]+)\1\s*\)/g;
+	let match;
+	while ((match = pattern.exec(cleaned)) !== null) {
+		const pkg = packageNameFromSpecifier(match[2]);
+		if (pkg) packages.add(pkg);
+	}
+	return [...packages].sort();
+}
+
+function resolveExportTarget(target) {
+	if (typeof target === "string") return target;
+	if (!target || typeof target !== "object") return null;
+	for (const key of ["require", "node", "default"]) {
+		const resolved = resolveExportTarget(target[key]);
+		if (resolved) return resolved;
+	}
+	return null;
+}
+
+export function resolvePackageEntryCandidates(manifest) {
+	let entry = null;
+	if (manifest.exports) {
+		if (typeof manifest.exports === "string") entry = manifest.exports;
+		else if (typeof manifest.exports === "object") {
+			entry = resolveExportTarget(manifest.exports["."] ?? manifest.exports);
+		}
+	}
+	if (!entry && typeof manifest.main === "string" && manifest.main.trim()) {
+		entry = manifest.main.trim();
+	}
+	if (!entry) entry = "index.js";
+	const normalized = entry.replaceAll("\\", "/").replace(/^\.\//, "");
+	return [
+		normalized,
+		`${normalized}.js`,
+		`${normalized}.cjs`,
+		`${normalized}/index.js`,
+		`${normalized}/index.cjs`,
+	];
+}
+
+export function verifyAsarRuntimeModules(appAsar, entries) {
+	const entrySet = entries instanceof Set ? entries : new Set(entries);
+	const electronFiles = [...entrySet]
+		.filter((entry) => entry.startsWith("electron/") && entry.endsWith(".cjs"))
+		.sort();
+	const queue = [];
+	for (const file of electronFiles) {
+		const source = extractFile(appAsar, file.replaceAll("/", sep)).toString("utf8");
+		for (const pkg of extractStaticRequirePackages(source)) {
+			queue.push({ name: pkg, requiredBy: file });
+		}
+	}
+	const checked = new Set();
+	while (queue.length > 0) {
+		const { name, requiredBy } = queue.shift();
+		if (checked.has(name)) continue;
+		checked.add(name);
+		const pkgPrefix = `node_modules/${name}`;
+		const manifestEntry = `${pkgPrefix}/package.json`;
+		if (!entrySet.has(manifestEntry)) {
+			throw new Error(`app.asar is missing ${manifestEntry} (required by ${requiredBy}).`);
+		}
+		let manifest;
+		try {
+			manifest = JSON.parse(extractFile(appAsar, manifestEntry.replaceAll("/", sep)).toString("utf8"));
+		} catch (error) {
+			throw new Error(
+				`Cannot read ${manifestEntry} in app.asar: ${error instanceof Error ? error.message : String(error)}`,
+			);
+		}
+		const candidates = resolvePackageEntryCandidates(manifest);
+		if (!candidates.some((candidate) => entrySet.has(`${pkgPrefix}/${candidate}`))) {
+			throw new Error(
+				`app.asar is missing entry file for ${name} (tried ${candidates.map((c) => `${pkgPrefix}/${c}`).join(", ")}).`,
+			);
+		}
+		if (SKIP_TRANSITIVE_DEPS.has(name)) continue;
+		for (const dep of Object.keys(manifest.dependencies ?? {})) {
+			if (!checked.has(dep)) queue.push({ name: dep, requiredBy: name });
+		}
+	}
+	return [...checked].sort();
+}
 
 function requireWindowsX64() {
 	if (process.platform !== "win32" || process.arch !== "x64") {
@@ -182,7 +325,8 @@ export function verifyAsar(resources, expectedVersion) {
 			`Unexpected app.asar version ${String(manifest.version)}; expected ${expectedVersion}.`,
 		);
 	}
-	return { appAsar, entries: entries.size };
+	const runtimeModules = verifyAsarRuntimeModules(appAsar, entries);
+	return { appAsar, entries: entries.size, runtimeModules };
 }
 
 function verifyUnpackedNodePty(resources) {

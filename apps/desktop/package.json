@@ -65,6 +65,86 @@
           "build/**/*",
           "!prebuilds/win32-arm64/**"
         ]
+      },
+      {
+        "from": "../../node_modules/argparse",
+        "to": "node_modules/argparse",
+        "filter": ["**/*", "!**/*.d.ts", "!**/*.map"]
+      },
+      {
+        "from": "../../node_modules/builder-util-runtime",
+        "to": "node_modules/builder-util-runtime",
+        "filter": ["**/*", "!**/*.d.ts", "!**/*.map"]
+      },
+      {
+        "from": "../../node_modules/debug",
+        "to": "node_modules/debug",
+        "filter": ["**/*", "!**/*.d.ts", "!**/*.map"]
+      },
+      {
+        "from": "../../node_modules/electron-updater",
+        "to": "node_modules/electron-updater",
+        "filter": ["**/*", "!**/*.d.ts", "!**/*.map"]
+      },
+      {
+        "from": "../../node_modules/fs-extra",
+        "to": "node_modules/fs-extra",
+        "filter": ["**/*", "!**/*.d.ts", "!**/*.map"]
+      },
+      {
+        "from": "../../node_modules/graceful-fs",
+        "to": "node_modules/graceful-fs",
+        "filter": ["**/*", "!**/*.d.ts", "!**/*.map"]
+      },
+      {
+        "from": "../../node_modules/js-yaml",
+        "to": "node_modules/js-yaml",
+        "filter": ["**/*", "!**/*.d.ts", "!**/*.map"]
+      },
+      {
+        "from": "../../node_modules/jsonfile",
+        "to": "node_modules/jsonfile",
+        "filter": ["**/*", "!**/*.d.ts", "!**/*.map"]
+      },
+      {
+        "from": "../../node_modules/lazy-val",
+        "to": "node_modules/lazy-val",
+        "filter": ["**/*", "!**/*.d.ts", "!**/*.map"]
+      },
+      {
+        "from": "../../node_modules/lodash.escaperegexp",
+        "to": "node_modules/lodash.escaperegexp",
+        "filter": ["**/*", "!**/*.d.ts", "!**/*.map"]
+      },
+      {
+        "from": "../../node_modules/lodash.isequal",
+        "to": "node_modules/lodash.isequal",
+        "filter": ["**/*", "!**/*.d.ts", "!**/*.map"]
+      },
+      {
+        "from": "../../node_modules/ms",
+        "to": "node_modules/ms",
+        "filter": ["**/*", "!**/*.d.ts", "!**/*.map"]
+      },
+      {
+        "from": "../../node_modules/sax",
+        "to": "node_modules/sax",
+        "filter": ["**/*", "!**/*.d.ts", "!**/*.map"]
+      },
+      {
+        "from": "../../node_modules/semver",
+        "to": "node_modules/semver",
+        "filter": ["**/*", "!**/*.d.ts", "!**/*.map"]
+      },
+      {
+        "from": "../../node_modules/tiny-typed-emitter",
+        "to": "node_modules/tiny-typed-emitter",
+        "filter": ["**/*", "!**/*.d.ts", "!**/*.map"]
+      },
+      {
+        "from": "../../node_modules/universalify",
+        "to": "node_modules/universalify",
+        "filter": ["**/*", "!**/*.d.ts", "!**/*.map"]
       }
     ],
     "extraResources": [

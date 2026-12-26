@@ -30,6 +30,7 @@ import {
 	validateToolsManifest,
 	validateToolsReadiness,
 	validateHarnessManifest,
+	assertNoFatalElectronStderr,
 } from "./smokeAssertions.mjs";
 
 // One credential per smoke run: handed to the packaged app at launch and sent with every probe.
@@ -384,6 +385,7 @@ export async function runPackagedWindowsSmoke(options = {}) {
 			child,
 			timeoutMs,
 		);
+		assertNoFatalElectronStderr(stderr, label);
 		console.log(
 			`${label} smoke passed (Core ${coreHealth.version}, readiness ${coreReadiness.status}, tools ${toolsManifest.length}).`,
 		);
