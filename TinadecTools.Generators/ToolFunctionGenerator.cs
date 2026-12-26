@@ -168,15 +168,27 @@ public sealed class ToolFunctionGenerator : IIncrementalGenerator
             return "{\"type\":\"object\",\"additionalProperties\":true}";
         }
 
-        var properties = namedType.GetMembers()
+        var memberProps = namedType.GetMembers()
             .OfType<IPropertySymbol>()
             .Where(property => !property.IsStatic && property.DeclaredAccessibility == Accessibility.Public && property.GetMethod is not null)
             .OrderBy(GetJsonPropertyName, StringComparer.Ordinal)
+            .ToArray();
+        var properties = memberProps
             .Select(property => $"\"{escape(GetJsonPropertyName(property))}\":"
                 + WithDescription(BuildSchemaForType(property.Type, depth, visited), GetDescription(property)))
             .ToArray();
-        return "{\"type\":\"object\",\"properties\":{" + string.Join(",", properties) + "},\"additionalProperties\":false}";
+        var required = memberProps
+            .Where(IsRequiredProperty)
+            .Select(property => $"\"{escape(GetJsonPropertyName(property))}\"")
+            .ToArray();
+        var requiredClause = required.Length == 0 ? string.Empty : ",\"required\":[" + string.Join(",", required) + "]";
+        return "{\"type\":\"object\",\"properties\":{" + string.Join(",", properties) + "}" + requiredClause + ",\"additionalProperties\":false}";
     }
+
+    private static bool IsRequiredProperty(IPropertySymbol property) =>
+        property.IsRequired
+        || property.GetAttributes().Any(candidate =>
+            candidate.AttributeClass?.ToDisplayString() == "System.ComponentModel.DataAnnotations.RequiredAttribute");
 
     /// <summary>
     /// Merges a description INTO the property's own schema. Appending it as a sibling

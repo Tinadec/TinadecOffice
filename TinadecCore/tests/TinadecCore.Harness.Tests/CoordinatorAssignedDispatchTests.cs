@@ -315,6 +315,54 @@ public sealed class CoordinatorAssignedDispatchTests
         Assert.Equal("plain text", ExecutionAgent.ModelFacingResult("plain text"));
     }
 
+    [Fact]
+    public void ReadFileResult_ReachesTheModelCompactWithContinuationMetadata()
+    {
+        const string raw = """
+            {"success":true,"error":null,"file_hash":"MJYY","total_lines":225,"start_row":1,"end_row":2,"truncated":true,"next_start_row":3,"all_contents":[{"content":{"Content":"package ledger\r","LineNumber":1,"StartOffset":0,"EndOffset":16},"line_hash":"1|YS"},{"content":{"Content":"// hi\r","LineNumber":2,"StartOffset":16,"EndOffset":23},"line_hash":"2|AB"}]}
+            """;
+
+        var compact = ExecutionAgent.ModelFacingResult(raw);
+
+        Assert.Equal("file_hash: MJYY\nlines: 1-2 of 225 (truncated=true, next_start_row=3)\n1|YS: package ledger\n2|AB: // hi", compact);
+        Assert.DoesNotContain("\r", compact);
+    }
+
+    [Fact]
+    public async Task BuildConversationAsync_GroupsParallelToolCallsByBatchId()
+    {
+        var history = new[]
+        {
+            new WorkerToolTurn
+            {
+                BatchId = "batch-1",
+                CallId = "c1",
+                ToolId = "read_file",
+                ArgumentsJson = """{"filepath":"a.go"}""",
+                AssistantText = "Reading both files",
+                ResultJson = """{"ok":true}"""
+            },
+            new WorkerToolTurn
+            {
+                BatchId = "batch-1",
+                CallId = "c2",
+                ToolId = "read_file",
+                ArgumentsJson = """{"filepath":"b.go"}""",
+                ResultJson = """{"ok":true}"""
+            }
+        };
+
+        var messages = await ExecutionAgent.BuildConversationAsync(
+            "goal", history, [], maxHistoryMessages: 20, CancellationToken.None);
+
+        Assert.Equal(4, messages.Count); // user + 1 grouped assistant + 2 tool results
+        var calls = messages[1].Contents.OfType<Microsoft.Extensions.AI.FunctionCallContent>().ToArray();
+        Assert.Equal(["c1", "c2"], calls.Select(c => c.CallId).ToArray());
+        Assert.Equal("Reading both files", messages[1].Text);
+        Assert.Equal(Microsoft.Extensions.AI.ChatRole.Tool, messages[2].Role);
+        Assert.Equal(Microsoft.Extensions.AI.ChatRole.Tool, messages[3].Role);
+    }
+
     private static DurableTaskNode Dispatched(DurableTaskNode by, string handle, string status) => new()
     {
         TaskId = Guid.NewGuid(),

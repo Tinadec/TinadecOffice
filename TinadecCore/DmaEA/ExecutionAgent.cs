@@ -219,59 +219,86 @@ public sealed class ExecutionAgent
         }
         AddInterruptions(0);
         var index = 0;
-        foreach (var turn in history)
+        while (index < history.Count)
         {
-            var assistantContents = new List<AIContent>();
-            if (!string.IsNullOrWhiteSpace(turn.AssistantText)) assistantContents.Add(new TextContent(turn.AssistantText));
-            assistantContents.Add(new FunctionCallContent(turn.CallId, turn.ToolId, ParseArguments(turn.ArgumentsJson)));
-            messages.Add(new ChatMessage(ChatRole.Assistant, assistantContents));
-            if (!string.IsNullOrWhiteSpace(turn.ResultJson))
+            var batchId = history[index].BatchId;
+            var batchEnd = index + 1;
+            if (!string.IsNullOrEmpty(batchId))
             {
-                var result = turn.ResultOnExecution && fullResults?.GetValueOrDefault(turn.CallId) is { } full ? full : turn.ResultJson;
-                IReadOnlyList<AIContent> toolVisualParts = [];
-                if (index >= recentVisualWindowStart)
+                while (batchEnd < history.Count && string.Equals(history[batchEnd].BatchId, batchId, StringComparison.Ordinal))
                 {
-                    var remainingSlots = Math.Max(0, maxImagesPerTurn - usedImages);
-                    var remainingBytes = Math.Max(0, AttachmentImageParts.MaxTotalBytesPerTurn - usedImageBytes);
-                    var extracted = await AttachmentImageParts.ExtractToolResultImagesAsync(
-                        turn.ToolId,
-                        result,
-                        effectiveResolution,
-                        attachments,
-                        sessionId,
-                        remainingSlots,
-                        remainingBytes,
-                        cancellationToken).ConfigureAwait(false);
-                    result = extracted.SanitizedResultJson;
-                    if (!string.IsNullOrWhiteSpace(extracted.PromptNote))
-                    {
-                        result = ModelFacingResult(result) + "\n" + extracted.PromptNote;
-                    }
-                    if (extracted.Parts.Count > 0)
-                    {
-                        toolVisualParts = extracted.Parts;
-                        usedImages += extracted.Parts.OfType<DataContent>().Count();
-                        usedImageBytes += extracted.Parts.OfType<DataContent>().Sum(dc => (long)dc.Data.Length);
-                    }
-                    if (deliveredAttachmentIds is not null && extracted.DeliveredAttachmentIds.Count > 0)
-                    {
-                        deliveredAttachmentIds.AddRange(extracted.DeliveredAttachmentIds);
-                    }
-                }
-
-                messages.Add(new ChatMessage(ChatRole.Tool,
-                [
-                    new FunctionResultContent(turn.CallId, ModelFacingResult(result))
-                ]));
-
-                if (toolVisualParts.Count > 0)
-                {
-                    messages.Add(new ChatMessage(
-                        ChatRole.User,
-                        [new TextContent(VisualOutputLabel(turn.ToolId, turn.CallId)), .. toolVisualParts]));
+                    batchEnd++;
                 }
             }
-            AddInterruptions(++index);
+
+            var assistantContents = new List<AIContent>();
+            var pendingVisualMessages = new List<ChatMessage>();
+            var toolResultMessages = new List<ChatMessage>();
+            var addedText = false;
+
+            for (var i = index; i < batchEnd; i++)
+            {
+                var turn = history[i];
+                if (!addedText && !string.IsNullOrWhiteSpace(turn.AssistantText))
+                {
+                    assistantContents.Add(new TextContent(turn.AssistantText));
+                    addedText = true;
+                }
+                assistantContents.Add(new FunctionCallContent(turn.CallId, turn.ToolId, ParseArguments(turn.ArgumentsJson)));
+
+                if (!string.IsNullOrWhiteSpace(turn.ResultJson))
+                {
+                    var result = turn.ResultOnExecution && fullResults?.GetValueOrDefault(turn.CallId) is { } full ? full : turn.ResultJson;
+                    IReadOnlyList<AIContent> toolVisualParts = [];
+                    if (i >= recentVisualWindowStart)
+                    {
+                        var remainingSlots = Math.Max(0, maxImagesPerTurn - usedImages);
+                        var remainingBytes = Math.Max(0, AttachmentImageParts.MaxTotalBytesPerTurn - usedImageBytes);
+                        var extracted = await AttachmentImageParts.ExtractToolResultImagesAsync(
+                            turn.ToolId,
+                            result,
+                            effectiveResolution,
+                            attachments,
+                            sessionId,
+                            remainingSlots,
+                            remainingBytes,
+                            cancellationToken).ConfigureAwait(false);
+                        result = extracted.SanitizedResultJson;
+                        if (!string.IsNullOrWhiteSpace(extracted.PromptNote))
+                        {
+                            result = ModelFacingResult(result) + "\n" + extracted.PromptNote;
+                        }
+                        if (extracted.Parts.Count > 0)
+                        {
+                            toolVisualParts = extracted.Parts;
+                            usedImages += extracted.Parts.OfType<DataContent>().Count();
+                            usedImageBytes += extracted.Parts.OfType<DataContent>().Sum(dc => (long)dc.Data.Length);
+                        }
+                        if (deliveredAttachmentIds is not null && extracted.DeliveredAttachmentIds.Count > 0)
+                        {
+                            deliveredAttachmentIds.AddRange(extracted.DeliveredAttachmentIds);
+                        }
+                    }
+
+                    toolResultMessages.Add(new ChatMessage(ChatRole.Tool,
+                    [
+                        new FunctionResultContent(turn.CallId, ModelFacingResult(result))
+                    ]));
+
+                    if (toolVisualParts.Count > 0)
+                    {
+                        pendingVisualMessages.Add(new ChatMessage(
+                            ChatRole.User,
+                            [new TextContent(VisualOutputLabel(turn.ToolId, turn.CallId)), .. toolVisualParts]));
+                    }
+                }
+            }
+
+            messages.Add(new ChatMessage(ChatRole.Assistant, assistantContents));
+            messages.AddRange(toolResultMessages);
+            messages.AddRange(pendingVisualMessages);
+            index = batchEnd;
+            AddInterruptions(index);
         }
         AddInterruptions(int.MaxValue);
         var goalMessage = goalParts is { Count: > 0 }
@@ -330,6 +357,10 @@ public sealed class ExecutionAgent
         try
         {
             using var document = JsonDocument.Parse(json);
+            if (TryFormatCompactReadFileResult(document.RootElement, out var compactRead))
+            {
+                return compactRead;
+            }
             var buffer = new System.Buffers.ArrayBufferWriter<byte>(json.Length);
             using (var writer = new Utf8JsonWriter(buffer, ModelFacingWriterOptions))
             {
@@ -341,6 +372,65 @@ public sealed class ExecutionAgent
         {
             return json;
         }
+    }
+
+    /// <summary>
+    /// Projects <c>read_file</c>'s verbose per-line JSON envelope (which repeats Content/LineNumber/
+    /// StartOffset/EndOffset/line_hash keys on every line and inflates small files 5x-14x) into a
+    /// compact model-facing text block preserving <c>file_hash</c>, every <c>line_hash</c>, and
+    /// truncation/continuation metadata. Raw JSON remains untouched in storage and projectors.
+    /// </summary>
+    private static bool TryFormatCompactReadFileResult(JsonElement root, out string formatted)
+    {
+        formatted = string.Empty;
+        if (root.ValueKind != JsonValueKind.Object) return false;
+        if (!root.TryGetProperty("success", out var successProp) || successProp.ValueKind != JsonValueKind.True) return false;
+        if (!root.TryGetProperty("all_contents", out var contentsProp) || contentsProp.ValueKind != JsonValueKind.Array) return false;
+        if (!root.TryGetProperty("file_hash", out var hashProp) || hashProp.ValueKind != JsonValueKind.String) return false;
+
+        var sb = new System.Text.StringBuilder(512);
+        sb.Append("file_hash: ").Append(hashProp.GetString());
+        if (root.TryGetProperty("start_row", out var startProp) && startProp.TryGetInt32(out var startRow)
+            && root.TryGetProperty("end_row", out var endProp) && endProp.TryGetInt32(out var endRow)
+            && root.TryGetProperty("total_lines", out var totalProp) && totalProp.TryGetInt32(out var totalLines))
+        {
+            sb.Append("\nlines: ").Append(startRow).Append('-').Append(endRow).Append(" of ").Append(totalLines);
+            if (root.TryGetProperty("truncated", out var truncProp) && truncProp.ValueKind == JsonValueKind.True)
+            {
+                sb.Append(" (truncated=true");
+                if (root.TryGetProperty("next_start_row", out var nextProp) && nextProp.TryGetInt32(out var nextRow))
+                {
+                    sb.Append(", next_start_row=").Append(nextRow);
+                }
+                sb.Append(')');
+            }
+        }
+
+        foreach (var item in contentsProp.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object) return false;
+            var lineHash = item.TryGetProperty("line_hash", out var lh) && lh.ValueKind == JsonValueKind.String ? lh.GetString() : string.Empty;
+            var lineText = string.Empty;
+            if (item.TryGetProperty("content", out var inner))
+            {
+                if (inner.ValueKind == JsonValueKind.Object && inner.TryGetProperty("Content", out var textProp) && textProp.ValueKind == JsonValueKind.String)
+                {
+                    lineText = textProp.GetString() ?? string.Empty;
+                }
+                else if (inner.ValueKind == JsonValueKind.String)
+                {
+                    lineText = inner.GetString() ?? string.Empty;
+                }
+            }
+            if (lineText.EndsWith('\r'))
+            {
+                lineText = lineText[..^1];
+            }
+            sb.Append('\n').Append(lineHash).Append(": ").Append(lineText);
+        }
+
+        formatted = sb.ToString();
+        return true;
     }
 
     private static string SerializeArguments(IDictionary<string, object?>? arguments) => JsonSerializer.Serialize(arguments ?? new Dictionary<string, object?>(), JsonOptions);
@@ -419,6 +509,14 @@ public sealed class WorkerToolTurn
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? ToolSuccess { get; set; }
+
+    /// <summary>
+    /// Groups multiple parallel tool calls emitted in the same assistant response so
+    /// conversation replay reconstructs one assistant message with all <c>tool_calls</c>
+    /// instead of flattening them into sequential pairs.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? BatchId { get; set; }
 
     /// <summary>
     /// True when the result was too large to keep inline: <see cref="ResultJson"/> then holds a

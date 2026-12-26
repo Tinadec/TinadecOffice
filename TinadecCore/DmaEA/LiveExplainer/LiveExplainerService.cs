@@ -868,9 +868,16 @@ public sealed class LiveExplainerService : IHostedService, IDisposable
         }
 
         // L2: On-demand Ephemeral Read-Only Scouts (0-2 max) only for hard/complex slices.
-        // Deduplicate by exact assignment signature so repeated passes do not fire identical scouts.
+        // Skip large-diff scouts on terminal passes (post-answer summary cannot be consumed),
+        // while keeping retry-diagnosis scouts available for post-run audit replay.
         var scoutAssignments = LiveExplainerSemanticFolder.BuildScoutAssignments(
             touchedSnapshot, signalsSnapshot, teammatesSnapshot, semanticWindow, consecutiveFailures);
+        if (isTerminalPass)
+        {
+            scoutAssignments = scoutAssignments
+                .Where(a => !string.Equals(a.ScoutId, "scout-large-diff", StringComparison.Ordinal))
+                .ToArray();
+        }
 
         string? scoutNote = null;
         if (scoutAssignments.Count > 0)

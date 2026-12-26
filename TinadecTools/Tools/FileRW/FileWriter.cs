@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.ComponentModel.DataAnnotations;
 using System.Text;
 using System.Text.Json.Serialization;
 using NLog;
@@ -13,75 +14,94 @@ namespace TinadecTools.Tools.FileRW;
 /// </summary>
 public sealed class HashedLineContent
 {
+    [Required]
     [Description("The full replacement line text.")]
     [JsonPropertyName("content")] public string Content { get; set; } = string.Empty;
 
+    [Required]
     [Description("The line_hash read_file returned for the line currently at this position, copied verbatim.")]
     [JsonPropertyName("hash")] public string Hash { get; set; } = string.Empty;
 }
 
 public sealed class ReplaceLinesParams
 {
+    [Required]
     [Description("Absolute path of the file to edit, inside the workspace.")]
     [JsonPropertyName("filepath")] public string FilePath { get; set; } = string.Empty;
 
+    [Required]
     [Description("1-based first line to replace.")]
     [JsonPropertyName("start_row")] public int StartRow { get; set; }
 
+    [Required]
     [Description("1-based last line to replace (inclusive). Equals start_row for a single line.")]
     [JsonPropertyName("end_row")] public int EndRow { get; set; }
 
+    [Required]
     [Description("Replacement lines, each carrying the anchor hash of the line it replaces. The count must match the replaced range.")]
     [JsonPropertyName("content")] public List<HashedLineContent> Content { get; set; } = new();
 }
 
 public sealed class FileHashMutationParams
 {
+    [Required]
     [Description("Absolute path of the file to edit, inside the workspace.")]
     [JsonPropertyName("filepath")] public string FilePath { get; set; } = string.Empty;
 
+    [Required]
     [Description("0-based byte offset the mutation starts at.")]
     [JsonPropertyName("start_offset")] public long StartOffset { get; set; }
 
+    [Required]
     [Description("Number of bytes to replace or delete.")]
     [JsonPropertyName("length")] public long Length { get; set; }
 
+    [Required]
     [Description("Replacement text (UTF-8).")]
     [JsonPropertyName("content")] public string Content { get; set; } = string.Empty;
 
+    [Required]
     [Description("Current whole-file hash, as returned by a previous read or edit of this file.")]
     [JsonPropertyName("file_hash")] public string FileHash { get; set; } = string.Empty;
 }
 
 public sealed class InsertLineParams
 {
+    [Required]
     [Description("Absolute path of the file to edit, inside the workspace.")]
     [JsonPropertyName("filepath")] public string FilePath { get; set; } = string.Empty;
 
+    [Required]
     [Description("1-based line number the insertion is anchored to.")]
     [JsonPropertyName("line_number")] public int LineNumber { get; set; }
 
     [Description("Insert before or after the anchor line: \"before\" or \"after\".")]
     [JsonPropertyName("position")] public string Position { get; set; } = "after";
 
+    [Required]
     [Description("Lines to insert.")]
     [JsonPropertyName("content")] public List<string> Content { get; set; } = new();
 
+    [Required]
     [Description("Current whole-file hash, as returned by a previous read or edit of this file.")]
     [JsonPropertyName("file_hash")] public string FileHash { get; set; } = string.Empty;
 }
 
 public sealed class DeleteLineParams
 {
+    [Required]
     [Description("Absolute path of the file to edit, inside the workspace.")]
     [JsonPropertyName("filepath")] public string FilePath { get; set; } = string.Empty;
 
+    [Required]
     [Description("1-based first line to delete.")]
     [JsonPropertyName("start_row")] public int StartRow { get; set; }
 
+    [Required]
     [Description("1-based last line to delete (inclusive).")]
     [JsonPropertyName("end_row")] public int EndRow { get; set; }
 
+    [Required]
     [Description("Current whole-file hash, as returned by a previous read or edit of this file.")]
     [JsonPropertyName("file_hash")] public string FileHash { get; set; } = string.Empty;
 }

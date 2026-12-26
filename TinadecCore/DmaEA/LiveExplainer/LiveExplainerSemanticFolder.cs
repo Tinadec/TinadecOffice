@@ -69,7 +69,7 @@ public static partial class LiveExplainerSemanticFolder
         var commandPreview = ExtractString(paramsDoc?.RootElement, "command", "cmd", "CommandLine", "query", "pattern");
 
         var touchedFile = ExtractFileDiffStats(toolName, targetPath, paramsDoc?.RootElement, resultDoc?.RootElement, isFailure);
-        var compactSummary = BuildCompactSummary(toolName, normalizedStatus, targetPath, commandPreview, touchedFile, resultDoc?.RootElement, execution.SafeErrorMessage);
+        var compactSummary = BuildCompactSummary(toolName, normalizedStatus, targetPath, commandPreview, touchedFile, paramsDoc?.RootElement, resultDoc?.RootElement, execution.SafeErrorMessage);
         var phase = InferPhaseFromTool(toolName, commandPreview);
         var (signalCode, signalSummary) = ClassifyToolGovernanceSignal(execution, targetPath);
 
@@ -117,7 +117,7 @@ public static partial class LiveExplainerSemanticFolder
                 GovernanceSignalCodes.Timeout,
                 "warning",
                 signal.Summary ?? "执行步骤发生超时。"),
-            _ when summaryLower.Contains("worktree") || summaryLower.Contains("write_scope") => (
+            _ when summaryLower.Contains("worktree_guard") || summaryLower.Contains("write_scope_violation") || summaryLower.Contains("write_scope_blocked") => (
                 GovernanceSignalCodes.WorktreeGuard,
                 "warning",
                 signal.Summary ?? "触发工作树隔离守卫。"),
@@ -143,7 +143,13 @@ public static partial class LiveExplainerSemanticFolder
         if (lowerType.Contains("timeout") || lowerSummary.Contains("timed out"))
             return (GovernanceSignalCodes.Timeout, "warning", FirstNonEmpty(summary, "执行步骤发生超时。"));
 
-        if (lowerType.Contains("lease.conflict") || lowerType.Contains("worktree_guard") || lowerSummary.Contains("write_scope"))
+        if (lowerType.Contains("lease.conflict")
+            || lowerType.Contains("worktree_guard")
+            || lowerType.Contains("write_scope_violation")
+            || lowerType.Contains("write_scope_blocked")
+            || lowerType.Contains("write_scope.denied")
+            || lowerSummary.Contains("worktree_guard")
+            || lowerSummary.Contains("write_scope_violation"))
             return (GovernanceSignalCodes.WorktreeGuard, "warning", FirstNonEmpty(summary, "触发工作树隔离或写权限范围守卫。"));
 
         if (lowerType.Contains("context_pressure") || lowerSummary.Contains("context pressure"))
@@ -270,13 +276,14 @@ public static partial class LiveExplainerSemanticFolder
         var assignments = new List<ScoutAssignment>(2);
 
         var totalChurn = touchedFiles.Sum(f => f.AddedLines + f.RemovedLines);
-        if (totalChurn >= 120 || touchedFiles.Count >= 4)
+        if ((totalChurn >= 120 || touchedFiles.Count >= 4) && semanticWindow.Count > 0)
         {
             var filesSummary = string.Join("; ", touchedFiles.Take(8).Select(f => $"{f.Path} (+{f.AddedLines}/-{f.RemovedLines})"));
+            var recentActions = string.Join("\n", semanticWindow.TakeLast(6));
             assignments.Add(new ScoutAssignment(
                 "scout-large-diff",
                 "large_batch_diff",
-                $"请用 2 句话浓缩以下大批量文件改动的架构意图与风险点：{filesSummary}"));
+                $"请基于以下已观测到的文件改动统计与近期动作（不要猜测未提供的 diff 内容），用 2 句话说明改动范围与待验证风险：\n文件：{filesSummary}\n近期动作：\n{recentActions}"));
         }
 
         var hasSameArgsRetry = signals.Any(s => s.Code == GovernanceSignalCodes.SameArgsRetry || s.Code == GovernanceSignalCodes.LoopDetected);
@@ -487,6 +494,7 @@ public static partial class LiveExplainerSemanticFolder
         string? path,
         string? command,
         TouchedFileStatDto? touched,
+        JsonElement? parameters,
         JsonElement? result,
         string? errorMessage)
     {
@@ -503,12 +511,18 @@ public static partial class LiveExplainerSemanticFolder
         if (!string.IsNullOrWhiteSpace(path))
         {
             var displayPath = NormalizeDisplayPath(path);
+            var startRow = ExtractInt(result, "start_row") ?? ExtractInt(parameters, "start_row");
+            var endRow = ExtractInt(result, "end_row") ?? ExtractInt(parameters, "end_row");
+            var totalLines = ExtractInt(result, "total_lines");
+            var rangeSuffix = startRow.HasValue && endRow.HasValue && endRow.Value < int.MaxValue
+                ? (totalLines.HasValue && totalLines.Value > 0 ? $" [L{startRow}-{endRow}/{totalLines}]" : $" [L{startRow}-{endRow}]")
+                : string.Empty;
             var contentText = ExtractString(result, "content", "output", "text");
             if (!string.IsNullOrEmpty(contentText))
             {
-                return $"{displayPath} ({CountLines(contentText)} 行)";
+                return $"{displayPath}{rangeSuffix} ({CountLines(contentText)} 行)";
             }
-            return displayPath;
+            return $"{displayPath}{rangeSuffix}";
         }
 
         if (!string.IsNullOrWhiteSpace(command))

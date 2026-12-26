@@ -116,6 +116,29 @@ public sealed class LiveExplainerTests : IAsyncLifetime
             Assert.Equal(signalCode, alert.Code);
             Assert.False(string.IsNullOrWhiteSpace(alert.SuggestedSteerPrompt));
         }
+
+        // Regression: mentioning write_scope in a worker's blocked prose must NOT trigger WORKTREE_GUARD.
+        Assert.Null(LiveExplainerSemanticFolder.ClassifyLifecycleEvent(
+            "worker.blocked", "任务要求与 INSTRUCTIONS.md 冲突，未越界修改 write_scope", null));
+        var realGuard = LiveExplainerSemanticFolder.ClassifyLifecycleEvent(
+            "worktree_guard.blocked", "scope denied", null);
+        Assert.NotNull(realGuard);
+        Assert.Equal(GovernanceSignalCodes.WorktreeGuard, realGuard!.Value.Code);
+
+        // Regression: read_file summaries preserve line ranges so paginated reads don't collide.
+        var page2Exec = readExec with
+        {
+            ParametersJson = JsonSerializer.Serialize(new { filepath = "C:/repo/ledger.go", start_row = 151 }),
+            ResultJson = JsonSerializer.Serialize(new { start_row = 151, end_row = 225, total_lines = 225 })
+        };
+        Assert.Contains("[L151-225/225]", LiveExplainerSemanticFolder.FoldToolExecution(page2Exec).ToolCall.CompactSummary);
+
+        // Regression: large-diff Scout is skipped when semanticWindow has zero observed facts.
+        var largeDiffOnly = new[] { new TouchedFileStatDto { Path = "ledger.go", AddedLines = 145, RemovedLines = 220 } };
+        Assert.Empty(LiveExplainerSemanticFolder.BuildScoutAssignments(largeDiffOnly, [], [], [], 0));
+        var withContext = LiveExplainerSemanticFolder.BuildScoutAssignments(largeDiffOnly, [], [], ["[succeeded] write_file: ledger.go (+145/-220)"], 0);
+        Assert.Single(withContext);
+        Assert.Contains("write_file: ledger.go", withContext[0].FocusPrompt);
     }
 
     [Fact]

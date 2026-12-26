@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Text;
 using System.Text.Json.Serialization;
 using TinadecTools.Abstractions;
@@ -47,6 +48,7 @@ public sealed class StatPathResponse
 
 public sealed class WriteFileParams
 {
+    [Required]
     [JsonPropertyName("filepath")] public string FilePath { get; set; } = string.Empty;
     [JsonPropertyName("content")] public string Content { get; set; } = string.Empty;
     [JsonPropertyName("content_base64")] public string? ContentBase64 { get; set; }
@@ -55,7 +57,9 @@ public sealed class WriteFileParams
 
 public sealed class DeleteFileParams
 {
+    [Required]
     [JsonPropertyName("filepath")] public string FilePath { get; set; } = string.Empty;
+    [Required]
     [JsonPropertyName("file_hash")] public string FileHash { get; set; } = string.Empty;
 }
 

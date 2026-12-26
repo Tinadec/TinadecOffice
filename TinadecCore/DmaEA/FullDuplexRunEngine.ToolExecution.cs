@@ -763,6 +763,8 @@ internal sealed partial class FullDuplexRunEngine
                 else
                 {
                     var existingCallIds = task.ToolTurns.Select(item => item.CallId).ToHashSet(StringComparer.Ordinal);
+                    var batchId = model.Calls.Count > 1 ? Guid.NewGuid().ToString("N") : null;
+                    var isFirstInBatch = true;
                     foreach (var call in model.Calls)
                     {
                         if (!existingCallIds.Add(call.CallId))
@@ -775,8 +777,10 @@ internal sealed partial class FullDuplexRunEngine
                             CallId = call.CallId,
                             ToolId = call.ToolId,
                             ArgumentsJson = call.ArgumentsJson,
-                            AssistantText = task.ToolTurns.Count == 0 ? model.Text : null
+                            AssistantText = isFirstInBatch ? model.Text : null,
+                            BatchId = batchId
                         });
+                        isFirstInBatch = false;
                     }
                     if (completedTurnResult is null)
                     {
@@ -832,7 +836,10 @@ internal sealed partial class FullDuplexRunEngine
 
         if (task.RequiredTools.Count == 0)
         {
-            var descriptors = authorized
+            var defaultAuthorized = configuration.Workspace is { IsGitRepository: false }
+                ? authorized.Where(entry => !entry.Id.StartsWith("git_", StringComparison.OrdinalIgnoreCase)).ToArray()
+                : authorized;
+            var descriptors = defaultAuthorized
                 .Select(entry => new WorkerToolDescriptor(entry.Id, entry.Description, entry.InputSchema))
                 .ToList();
             if (carriesTeamSurface && !descriptors.Any(d => TeamTaskBoardProtocol.IsTeamTasks(d.ToolId)))

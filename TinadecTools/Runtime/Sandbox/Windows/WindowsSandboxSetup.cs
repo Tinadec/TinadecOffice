@@ -44,6 +44,8 @@ internal static class WindowsSandboxSetup
         SandboxAccountManager.CreateSandboxAccount();
     }
 
+    private static readonly TimeSpan UacElevationTimeout = TimeSpan.FromSeconds(25);
+
     internal static async Task TriggerUacSetupAsync(CancellationToken ct)
     {
         var psi = CreateSelfStartInfo(SetupModeArg, useShellExecute: true);
@@ -52,15 +54,20 @@ internal static class WindowsSandboxSetup
         psi.Verb = "runas";
         psi.CreateNoWindow = false;
 
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeoutCts.CancelAfter(UacElevationTimeout);
+
         try
         {
             using var proc = Process.Start(psi);
             if (proc is not null)
             {
-                try { await proc.WaitForExitAsync(ct).ConfigureAwait(false); }
+                try { await proc.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false); }
                 catch (OperationCanceledException)
                 {
                     try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException) { }
+                    if (!ct.IsCancellationRequested)
+                        throw new InvalidOperationException($"UAC elevation timed out after {(int)UacElevationTimeout.TotalSeconds}s. Run sandbox setup interactively before using shell commands.");
                     throw;
                 }
             }
