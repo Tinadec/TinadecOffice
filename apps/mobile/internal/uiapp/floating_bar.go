@@ -55,16 +55,19 @@ func renderPersistentFloatingTabBar(a *store.AppState) {
 		}
 	})
 
-	// Hide/retract bar smoothly downward when chat or Settings overlay is pushed.
-	overlayOpen := func() bool { return a.Chat.Get() != nil || a.SettingsPage.Get() != "" }
+	// Hide/retract bar smoothly downward when chat/Settings overlay is pushed or mobile soft keyboard is visible.
+	safe := ui.Current().SafeArea()
+	barHidden := func() bool {
+		return a.Chat.Get() != nil || a.SettingsPage.Get() != "" || safe.Get().Bottom > 120
+	}
 	barY := ui.Spring(func() float32 {
-		if overlayOpen() {
+		if barHidden() {
 			return 118
 		}
 		return 0
 	}, springHero.Spring)
 	barOpacity := ui.AnimateTo(func() float32 {
-		if overlayOpen() {
+		if barHidden() {
 			return 0
 		}
 		return 1
@@ -113,7 +116,7 @@ func renderPersistentFloatingTabBar(a *store.AppState) {
 		}),
 		ui.LivePose(ui.AnimatedPose{Y: barY}),
 		ui.LiveOpacity(barOpacity),
-	).Role(ui.RoleTabList).PassThrough(overlayOpen)
+	).Role(ui.RoleTabList).PassThrough(barHidden)
 
 	bar.MaterialFunc(func() ui.Material {
 		pal := currentPalette(a)

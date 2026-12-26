@@ -197,6 +197,22 @@ func TestFiveTabsAndCompanionFlow(t *testing.T) {
 	drainUI()
 	tester.Advance(450 * time.Millisecond)
 
+	// Verify Android system Back gesture pops Settings subpage -> root -> closed cleanly.
+	state.OpenSettings("network")
+	drainUI()
+	tester.Advance(450 * time.Millisecond)
+	tester.Key(0, ui.KeyBack)
+	drainUI()
+	if state.SettingsPage.Peek() != "root" {
+		t.Fatalf("expected KeyBack to pop network -> root, got %q", state.SettingsPage.Peek())
+	}
+	tester.Key(0, ui.KeyBack)
+	drainUI()
+	if state.SettingsPage.Peek() != "" {
+		t.Fatalf("expected second KeyBack to close Settings, got %q", state.SettingsPage.Peek())
+	}
+	tester.Advance(450 * time.Millisecond)
+
 	// Verify 2-step pairing fingerprint confirmation flow.
 	fp := strings.Repeat("1a", 32)
 	if err := state.PreparePairingInput("tinadec://pair?host=192.168.1.9&port=48735&code=654321&fp=" + fp + "&name=OfficePC&relay=relay%2Bhttps%3A%2F%2Frelay.tinadec.dev"); err != nil {

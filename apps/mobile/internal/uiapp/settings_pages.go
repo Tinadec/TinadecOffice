@@ -432,7 +432,7 @@ func renderSettingsAppearancePage(a *store.AppState, pal MonetPalette, mat Mater
 						paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 							Title: i18n.T("选择背景壁纸", "Choose background wallpaper"),
 							Filters: []mygo.FileFilter{
-								{Name: "Images", Extensions: []string{"png", "jpg", "jpeg", "webp"}},
+								{Name: "Images", Extensions: []string{"png", "jpg", "jpeg", "webp"}, MIMETypes: []string{"image/*"}},
 							},
 						})
 						if err != nil || len(paths) == 0 {

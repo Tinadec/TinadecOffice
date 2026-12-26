@@ -1,13 +1,9 @@
 package uiapp
 
 import (
-	"fmt"
-	"runtime"
-
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/tinadec/office-mobile/internal/i18n"
 	"github.com/tinadec/office-mobile/internal/store"
 )
 
@@ -19,7 +15,38 @@ import (
 //   - Animated toast pill and native mobile sheets
 func RootView(a *store.AppState) func() {
 	return func() {
-		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Overflow(s.Clip)).Children(func() {
+		// Handle Android system back gesture / button cleanly across sheets, Settings stack, and Chat.
+		ui.Shortcut(0, ui.KeyBack, func() {
+			switch {
+			case a.PairSheetOpen.Peek():
+				a.PairSheetOpen.Set(false)
+			case a.NewBotSheetOpen.Peek():
+				a.NewBotSheetOpen.Set(false)
+			case a.NewGroupSheetOpen.Peek():
+				a.NewGroupSheetOpen.Set(false)
+			case a.TopicsSheetOpen.Peek():
+				a.TopicsSheetOpen.Set(false)
+			case a.BotInfoSheetOpen.Peek():
+				a.BotInfoSheetOpen.Set(false)
+			case a.SessionSheetOpen.Peek():
+				a.SessionSheetOpen.Set(false)
+			case a.SettingsPage.Peek() == "root":
+				a.CloseSettings()
+			case a.SettingsPage.Peek() != "":
+				a.OpenSettings("root")
+			case a.Chat.Peek() != nil:
+				a.CloseChat()
+			}
+		})
+
+		ui.Box().Style(
+			s.Width(s.Fill),
+			s.Height(s.Fill),
+			s.Overflow(s.Clip),
+			s.Dynamic(func() s.Attr {
+				return s.Background(currentPalette(a).Canvas)
+			}),
+		).Children(func() {
 			// 1. Living breathing Monet wallpaper orbs (GPU paint-time keyframes).
 			renderAmbientCanvas(a)
 
@@ -72,7 +99,7 @@ func RootView(a *store.AppState) func() {
 				if chatOpen() {
 					return 0
 				}
-				return 440
+				return 640
 			}, springHero.Spring)
 			chatOpacity := ui.AnimateTo(func() float32 {
 				if chatOpen() {
@@ -113,7 +140,7 @@ func RootView(a *store.AppState) func() {
 				if settingsOpen() {
 					return 0
 				}
-				return 440
+				return 640
 			}, springHero.Spring)
 			settingsOpacity := ui.AnimateTo(func() float32 {
 				if settingsOpen() {
@@ -216,81 +243,22 @@ func renderAnimatedTabLayer(a *store.AppState, idx int, body func(*store.AppStat
 	})
 }
 
-// Launch syncs the live OS accent color (Windows DWM / macOS / Android Monet) and opens the window.
+// Launch syncs the live OS accent color and opens the unified animated RootView window
+// identically on Android, iOS, and desktop preview (same floating capsule tab bar,
+// multi-page animated Settings, Companion Chat, wallpaper, and synced avatars everywhere).
 func Launch(a *store.AppState) {
 	if prefs := mygo.Theme.Preferences(); prefs.Accent.A != 0 {
 		a.SystemAccent.Set(prefs.Accent)
 	}
-	if runtime.GOOS == "ios" || runtime.GOOS == "android" {
-		launchNativeTabs(a)
-		return
-	}
 	win := mygo.NewWindow(mygo.WindowOptions{
-		Title:     "TinadecOffice Mobile Preview",
-		Width:     430,
-		Height:    900,
-		MinWidth:  360,
-		MinHeight: 640,
-		Content:   ui.View(RootView(a)),
+		Title:           "TinadecOffice",
+		Width:           430,
+		Height:          900,
+		MinWidth:        360,
+		MinHeight:       640,
+		BackgroundColor: "#09090B",
+		Content:         ui.View(RootView(a)),
 	})
 	a.Post = func(fn func()) { win.Update(fn) }
 	win.Show()
-}
-
-func launchNativeTabs(a *store.AppState) {
-	makeTabWindow := func(title string, tabIdx int, body func(*store.AppState, MonetPalette, MaterialMode)) *mygo.Window {
-		return mygo.NewWindow(mygo.WindowOptions{
-			Title:  title,
-			Hidden: true,
-			Content: ui.View(func() {
-				ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Overflow(s.Clip)).Children(func() {
-					renderAmbientCanvas(a)
-					ui.Dynamic(func() {
-						pal := currentPalette(a)
-						mat := currentMaterial(a)
-						if chat := a.Chat.Get(); chat != nil && a.ActiveTab.Get() == tabIdx {
-							renderChatOverlay(a, pal, mat, chat)
-							return
-						}
-						body(a, pal, mat)
-					})
-					renderAllSheets(a)
-				})
-			}),
-		})
-	}
-
-	feedWin := makeTabWindow(i18n.T("动态", "Feed"), store.TabFeed, renderFeedTab)
-	botsWin := makeTabWindow(i18n.T("伙伴", "Bots"), store.TabBots, renderBotsTab)
-	agentsWin := makeTabWindow(i18n.T("会话", "Agents"), store.TabAgents, renderAgentsTab)
-	usageWin := makeTabWindow(i18n.T("用量", "Usage"), store.TabUsage, renderUsageTab)
-	autoWin := makeTabWindow(i18n.T("自动化", "Automations"), store.TabAutomations, renderAutomationsTab)
-
-	a.Post = func(fn func()) { feedWin.Update(fn) }
-
-	tabs, err := mygo.NewTabs(
-		mygo.TabItem{Title: i18n.T("动态", "Feed"), Symbol: "tray.full", Icon: TabIconPNG("feed"), Window: feedWin},
-		mygo.TabItem{Title: i18n.T("伙伴", "Bots"), Symbol: "bubble.left.and.bubble.right", Icon: TabIconPNG("bots"), Window: botsWin},
-		mygo.TabItem{Title: i18n.T("会话", "Agents"), Symbol: "terminal", Icon: TabIconPNG("agents"), Window: agentsWin},
-		mygo.TabItem{Title: i18n.T("用量", "Usage"), Symbol: "gauge", Icon: TabIconPNG("usage"), Window: usageWin},
-		mygo.TabItem{Title: i18n.T("自动化", "Automations"), Symbol: "clock", Icon: TabIconPNG("automations"), Window: autoWin},
-	)
-	if err != nil {
-		feedWin.Show()
-		return
-	}
-	tabs.OnSelect(func(idx int) { a.ActiveTab.Set(idx) })
-	ui.Effect(func() {
-		snap := a.Snapshot.Get()
-		if snap.NeedsYouBots > 0 {
-			tabs.SetBadge(store.TabBots, fmt.Sprintf("%d", snap.NeedsYouBots))
-		} else {
-			tabs.SetBadge(store.TabBots, "")
-		}
-		if snap.NeedsYouAgents > 0 {
-			tabs.SetBadge(store.TabAgents, fmt.Sprintf("%d", snap.NeedsYouAgents))
-		} else {
-			tabs.SetBadge(store.TabAgents, "")
-		}
-	})
 }
