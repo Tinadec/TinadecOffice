@@ -1401,12 +1401,22 @@ internal sealed partial class FullDuplexRunEngine
         var taskEvidence = checkpoint.Tasks
             .Where(task => !string.IsNullOrWhiteSpace(task.ResultSummary) || task.Evidence.Count > 0)
             .TakeLast(MaxRunEvidenceTurns)
-            .Select(task => TruncateEvidence(
-                $"task {task.TaskKey} {task.Status}: {task.ResultSummary ?? string.Empty}; "
-                + string.Join(" | ", task.Evidence
+            .Select(task =>
+            {
+                var visibleEvidence = task.Evidence
                     .Where(item => !string.IsNullOrWhiteSpace(item)
-                        && !string.Equals(item, task.ResultSummary, StringComparison.Ordinal))
-                    .Take(2))))
+                        && !string.Equals(item, task.ResultSummary, StringComparison.Ordinal)
+                        && !item.StartsWith("dispatch:", StringComparison.Ordinal)
+                        && !item.StartsWith("worker_outcome:", StringComparison.Ordinal)
+                        && !item.StartsWith("closeout:", StringComparison.Ordinal)
+                        && !item.StartsWith("closeout_reason:", StringComparison.Ordinal)
+                        && !item.StartsWith("hard_ceiling:", StringComparison.Ordinal)
+                        && !item.StartsWith("tool_outcome_fact:", StringComparison.Ordinal))
+                    .Take(2)
+                    .ToArray();
+                var suffix = visibleEvidence.Length == 0 ? string.Empty : "; " + string.Join(" | ", visibleEvidence);
+                return TruncateEvidence($"task {task.TaskKey} {task.Status}: {task.ResultSummary ?? string.Empty}{suffix}");
+            })
             .ToList();
         var toolEvidence = turns
             .TakeLast(MaxRunEvidenceTurns)

@@ -1205,7 +1205,11 @@ internal sealed partial class FullDuplexRunEngine
         var hasTaskDispatch = worker.AllowedTools.Any(CoreVirtualToolPolicy.IsTaskDispatch);
         var dispatchSection = hasTeamSpawn || hasTaskDispatch
             ? "\n\n" + BuildDispatchRosterSection(
-                DispatchRosterForWorker(configuration, workerDefinition.Id, worker.GenerationDepth),
+                await FilterUnavailableDispatchTargetToolsAsync(
+                    run,
+                    configuration,
+                    DispatchRosterForWorker(configuration, workerDefinition.Id, worker.GenerationDepth),
+                    cancellationToken).ConfigureAwait(false),
                 usesTeamSpawn: hasTeamSpawn)
             : string.Empty;
 

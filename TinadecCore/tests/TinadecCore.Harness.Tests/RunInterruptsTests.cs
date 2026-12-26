@@ -220,6 +220,54 @@ public sealed class RunInterruptsTests
         Assert.Equal(expectedId, parsed.EvidenceId);
     }
 
+    [Fact]
+    public void DeferredToolGroups_DefersHeavyClusters_AndUnlocksOnIntentOrCall()
+    {
+        using var emptySchema = System.Text.Json.JsonDocument.Parse("""{"type":"object","properties":{}}""");
+        var tools = new[]
+        {
+            new WorkerToolDescriptor("read_file", "read", emptySchema.RootElement.Clone()),
+            new WorkerToolDescriptor("tinadec_inspect", "inspect", emptySchema.RootElement.Clone()),
+            new WorkerToolDescriptor("browser_run", "run", emptySchema.RootElement.Clone()),
+            new WorkerToolDescriptor("browser_click", "click", emptySchema.RootElement.Clone()),
+            new WorkerToolDescriptor("tinadec_mode_apply", "apply", emptySchema.RootElement.Clone()),
+        };
+
+        // Ordinary coding goal (contains "build" / "guide" — must NOT trigger "ui" false positive)
+        var cpCode = new FullDuplexCheckpointV1 { UserGoal = "Fix build guide in src/pricing.js" };
+        var narrowed = DeferredToolGroups.Apply(tools, cpCode);
+        Assert.Equal(["read_file", "tinadec_inspect", "enable_tool_group"], narrowed.Select(t => t.ToolId).ToArray());
+
+        // Explicit unlock via EnabledToolGroups
+        cpCode.EnabledToolGroups.Add(DeferredToolGroups.BrowserGroup);
+        var browserUnlocked = DeferredToolGroups.Apply(tools, cpCode);
+        Assert.Contains(browserUnlocked, t => t.ToolId == "browser_run");
+        Assert.DoesNotContain(browserUnlocked, t => t.ToolId == "tinadec_mode_apply");
+        Assert.Contains(browserUnlocked, t => t.ToolId == "enable_tool_group");
+
+        // Auto-unlock on explicit browser + config keywords
+        var cpBoth = new FullDuplexCheckpointV1 { UserGoal = "Open http://localhost:3000 screenshot and update agent pack" };
+        var bothUnlocked = DeferredToolGroups.Apply(tools, cpBoth);
+        Assert.Equal(tools.Length, bothUnlocked.Count);
+        Assert.DoesNotContain(bothUnlocked, t => t.ToolId == "enable_tool_group");
+    }
+
+    [Fact]
+    public void TaskEvidenceText_DoesNotDuplicateResultSummaryInEvidence()
+    {
+        var task = new DurableTaskNode
+        {
+            TaskKey = "pricing-audit",
+            Title = "Audit",
+            Status = "completed",
+            ResultSummary = "Fixed tax order in src/pricing.js.",
+            Evidence = ["Fixed tax order in src/pricing.js.", "execution:abc123"]
+        };
+        var text = FullDuplexRunEngine.TaskEvidenceText(task);
+        Assert.Equal(1, text.Split("Fixed tax order in src/pricing.js.", StringSplitOptions.None).Length - 1);
+        Assert.Contains("execution:abc123", text);
+    }
+
     private sealed class Factory(IChatClient client) : IAgentChatClientFactory
     {
         public Task<ChatResolution> ResolveChatAsync(string routePurpose, CancellationToken cancellationToken = default) =>

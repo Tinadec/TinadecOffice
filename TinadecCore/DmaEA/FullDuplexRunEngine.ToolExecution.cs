@@ -266,6 +266,15 @@ internal sealed partial class FullDuplexRunEngine
                 checkpoint = await HandleTeamTasksAsync(run, checkpoint, task, pendingTurn, descriptors, cancellationToken).ConfigureAwait(false);
                 continue;
             }
+            if (pendingTurn is not null && DeferredToolGroups.IsEnableTool(pendingTurn.ToolId))
+            {
+                await using (await EnterCheckpointGateAsync(runGuid, cancellationToken).ConfigureAwait(false))
+                {
+                    checkpoint = await HandleEnableToolGroupAsync(run, checkpoint, pendingTurn, cancellationToken).ConfigureAwait(false);
+                }
+                descriptors = await GetWorkerToolsAsync(run, configuration, task, worker, cancellationToken, checkpoint).ConfigureAwait(false);
+                continue;
+            }
             if (pendingTurn is not null && CoreVirtualToolPolicy.IsTeamPlan(pendingTurn.ToolId))
             {
                 checkpoint = await HandleTeamPlanAsync(run, checkpoint, task, pendingTurn, descriptors, cancellationToken).ConfigureAwait(false);
@@ -927,7 +936,7 @@ internal sealed partial class FullDuplexRunEngine
                     }
                 }
             }
-            return descriptors;
+            return DeferredToolGroups.Apply(descriptors, checkpoint);
         }
 
         var byId = authorized.ToDictionary(entry => entry.Id, StringComparer.OrdinalIgnoreCase);
@@ -954,6 +963,45 @@ internal sealed partial class FullDuplexRunEngine
             throw new InvalidDataException($"Task '{task.TaskKey}' requires tool '{required}', which is not authorized for the assigned worker instance.");
         }
         return entries;
+    }
+
+    private async Task<FullDuplexCheckpointV1> HandleEnableToolGroupAsync(
+        RunState run,
+        FullDuplexCheckpointV1 checkpoint,
+        WorkerToolTurn turn,
+        CancellationToken cancellationToken)
+    {
+        var requested = DeferredToolGroups.ParseRequestedGroups(turn.ArgumentsJson);
+        if (requested.Count == 0)
+        {
+            turn.ResultJson = JsonSerializer.Serialize(new
+            {
+                ok = false,
+                error = "Specify at least one valid group in 'groups': browser, tinadec_config."
+            });
+            turn.DispatchStatus = ToolDispatchStatus.Failed;
+            turn.ToolSuccess = false;
+            return await SaveCheckpointAsync(checkpoint, checkpoint.CheckpointRevision, "tool-group-invalid", cancellationToken).ConfigureAwait(false);
+        }
+        var added = new List<string>();
+        foreach (var group in requested)
+        {
+            if (!checkpoint.EnabledToolGroups.Contains(group, StringComparer.OrdinalIgnoreCase))
+            {
+                checkpoint.EnabledToolGroups.Add(group);
+                added.Add(group);
+            }
+        }
+        turn.ResultJson = JsonSerializer.Serialize(new
+        {
+            ok = true,
+            enabled_groups = checkpoint.EnabledToolGroups.ToArray(),
+            newly_enabled = added.ToArray(),
+            note = "Requested tool groups are now unlocked and available on your next turn."
+        });
+        turn.DispatchStatus = ToolDispatchStatus.Completed;
+        turn.ToolSuccess = true;
+        return await SaveCheckpointAsync(checkpoint, checkpoint.CheckpointRevision, "tool-group-enabled", cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<FullDuplexCheckpointV1> HandlePeerDelegationToolAsync(

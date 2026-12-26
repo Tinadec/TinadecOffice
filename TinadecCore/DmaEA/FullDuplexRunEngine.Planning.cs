@@ -158,9 +158,11 @@ internal sealed partial class FullDuplexRunEngine
                 var instructionsForAttempt = attempt == 0
                     ? basePlannerInstructions
                     : basePlannerInstructions + BuildPlannerRetryHint(lastError, plannerParseError);
+                var plannerRoster = await FilterUnavailableRosterToolsAsync(
+                    run, configuration, BuildFrozenPlannerRoster(configuration), cancellationToken).ConfigureAwait(false);
                 planned = await planner.PlanAsync(
                     contextForPlanner,
-                    BuildFrozenPlannerRoster(configuration),
+                    plannerRoster,
                     instructionsForAttempt,
                     configuration,
                     cancellationToken).ConfigureAwait(false);
@@ -547,6 +549,85 @@ internal sealed partial class FullDuplexRunEngine
         return $"## 可派发执行者（{toolLabel}）\n"
             + "按职责选择专长匹配的队友，把其 id 原样填入参数，并提供自足的任务背景、工作区绝对路径、write_scope 边界与可核对验收条件。\n"
             + string.Join("\n", lines);
+    }
+
+    private async Task<(bool PruneMcp, bool PruneAttachments)> ResolveUnavailableOptionalToolsAsync(
+        RunState run,
+        FrozenRunConfigurationV1 configuration,
+        IEnumerable<string> toolIds,
+        CancellationToken cancellationToken)
+    {
+        var pruneMcp = false;
+        if (toolIds.Any(t => t is "mcp_list" or "mcp_search" or "mcp_invoke")
+            && _services.GetService(typeof(IMcpServerService)) is IMcpServerService mcpServers)
+        {
+            try
+            {
+                var configured = await mcpServers.ListConfiguredAsync(configuration.Workspace?.ProjectId, cancellationToken).ConfigureAwait(false);
+                pruneMcp = !configured.Any(server => server.Enabled);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                pruneMcp = false;
+            }
+        }
+        var pruneAttachments = false;
+        if (toolIds.Any(CoreVirtualToolPolicy.IsReadAttachment)
+            && _services.GetService(typeof(IMessageAttachmentStore)) is IMessageAttachmentStore attachments
+            && Guid.TryParse(run.SessionId, out var sessionId))
+        {
+            try
+            {
+                var listed = await attachments.ListAsync(sessionId, cancellationToken).ConfigureAwait(false);
+                pruneAttachments = listed.Count == 0;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                pruneAttachments = false;
+            }
+        }
+        return (pruneMcp, pruneAttachments);
+    }
+
+    private async Task<IReadOnlyList<AgentDefinition>> FilterUnavailableRosterToolsAsync(
+        RunState run,
+        FrozenRunConfigurationV1 configuration,
+        IReadOnlyList<AgentDefinition> roster,
+        CancellationToken cancellationToken)
+    {
+        if (roster.Count == 0) return roster;
+        var (pruneMcp, pruneAttachments) = await ResolveUnavailableOptionalToolsAsync(
+            run, configuration, roster.SelectMany(a => a.AllowedTools), cancellationToken).ConfigureAwait(false);
+        if (!pruneMcp && !pruneAttachments) return roster;
+        return roster.Select(agent => ToPlannerRosterEntry(
+            agent.Id,
+            agent.Name,
+            agent.AgentType,
+            agent.Capabilities,
+            agent.AllowedTools
+                .Where(t => !(pruneMcp && t is "mcp_list" or "mcp_search" or "mcp_invoke"))
+                .Where(t => !(pruneAttachments && CoreVirtualToolPolicy.IsReadAttachment(t)))
+                .ToArray(),
+            agent.Description)).ToArray();
+    }
+
+    private async Task<IReadOnlyList<FrozenDispatchTarget>> FilterUnavailableDispatchTargetToolsAsync(
+        RunState run,
+        FrozenRunConfigurationV1 configuration,
+        IReadOnlyList<FrozenDispatchTarget> targets,
+        CancellationToken cancellationToken)
+    {
+        if (targets.Count == 0) return targets;
+        var (pruneMcp, pruneAttachments) = await ResolveUnavailableOptionalToolsAsync(
+            run, configuration, targets.SelectMany(t => t.Tools), cancellationToken).ConfigureAwait(false);
+        if (!pruneMcp && !pruneAttachments) return targets;
+        return targets.Select(target => target with
+        {
+            Tools = target.Tools
+                .Where(t => !(pruneMcp && t is "mcp_list" or "mcp_search" or "mcp_invoke"))
+                .Where(t => !(pruneAttachments && CoreVirtualToolPolicy.IsReadAttachment(t)))
+                .ToArray()
+        }).ToArray();
     }
 
     internal static IReadOnlyList<AgentDefinition> BuildFrozenPlannerRoster(FrozenRunConfigurationV1 configuration)

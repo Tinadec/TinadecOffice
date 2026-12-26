@@ -2182,10 +2182,15 @@ internal sealed partial class FullDuplexRunEngine
         if (!string.IsNullOrWhiteSpace(worker)) text.Append("Worker: ").AppendLine(worker);
         if (task.WriteScope is { Count: > 0 } scope) text.Append("Write scope: ").AppendLine(string.Join(", ", scope));
         text.AppendLine("Result:").AppendLine(string.IsNullOrWhiteSpace(task.ResultSummary) ? "(no result text)" : task.ResultSummary);
-        if (task.Evidence.Count > 0)
+        var summaryTrimmed = (task.ResultSummary ?? string.Empty).Trim();
+        var distinctEvidence = task.Evidence
+            .Where(item => !string.IsNullOrWhiteSpace(item)
+                && !string.Equals(item.Trim(), summaryTrimmed, StringComparison.Ordinal))
+            .ToArray();
+        if (distinctEvidence.Length > 0)
         {
             text.AppendLine("Evidence:");
-            foreach (var item in task.Evidence) text.Append("- ").AppendLine(item);
+            foreach (var item in distinctEvidence) text.Append("- ").AppendLine(item);
         }
         if (task.CriteriaVerdicts.Count > 0)
         {

@@ -52,6 +52,9 @@ internal sealed class FullDuplexCheckpointV1
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool IsExploreFirstCoordinator { get; set; }
 
+    /// <summary>Deferred tool groups explicitly unlocked during this run (e.g. "browser", "tinadec_config").</summary>
+    public List<string> EnabledToolGroups { get; set; } = [];
+
     public int SupervisionRound { get; set; }
     public string? SupervisionDecision { get; set; }
     public List<string> SupervisionReasons { get; set; } = [];

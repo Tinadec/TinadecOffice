@@ -77,14 +77,17 @@ public sealed class ExecutionAgent
         // master owns the goal end to end — it may do the work itself AND hand parts off,
         // which is the whole point of that mode. Same loop, same governance, different
         // instruction.
+        var criteriaText = task.SuccessCriteria.Any()
+            ? string.Join("; ", task.SuccessCriteria)
+            : "Complete the assigned brief and report checkable evidence.";
         var taskInstructions = string.Equals(agent.Layer, "operation", StringComparison.Ordinal)
             ? $"你是会话智能体（{agent.Name}），正在亲自执行用户的这个目标。你可以直接调用工具把它做掉；"
                 + "遇到可并行拆分或需要专项能力的部分，就派给子智能体去做。\n"
-                + $"标题：{task.Title}\n描述：{task.Description}\n成功标准：{string.Join("; ", task.SuccessCriteria)}\n"
+                + $"标题：{task.Title}\n描述：{task.Description}\n成功标准：{criteriaText}\n"
                 + "完成后简要说明你实际做了什么、以及有什么没做到。\n"
                 + WorkerOutcomeProtocol.Instructions
-            : $"你是执行层 agent（{agent.Name}）。执行以下任务：\n标题：{task.Title}\n描述：{task.Description}\n成功标准：{string.Join("; ", task.SuccessCriteria)}\n"
-                + "只输出完成摘要。\n"
+            : $"你是执行层 agent（{agent.Name}）。执行以下任务：\n标题：{task.Title}\n描述：{task.Description}\n成功标准：{criteriaText}\n"
+                + "完成后输出带可核查证据的简洁完成摘要。\n"
                 + WorkerOutcomeProtocol.Instructions;
         var instructions = string.IsNullOrWhiteSpace(assembledInstructions)
             ? taskInstructions
