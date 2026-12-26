@@ -3079,7 +3079,7 @@ export interface paths {
         put?: never;
         /**
          * Model connectivity probe
-         * @description One minimal real completion through the resolved chat route (1 token, 10s timeout, 60s result cache). ?force=true bypasses the cache.
+         * @description One minimal real completion through the resolved chat route or an explicit provider/model target (1 token, 10s timeout, 60s result cache). ?force=true bypasses the cache.
          */
         post: operations["postApiV1Model-probe"];
         delete?: never;
