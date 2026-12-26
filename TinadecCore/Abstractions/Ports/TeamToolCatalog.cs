@@ -85,7 +85,7 @@ public static class TeamToolCatalog
 
         new(
             CoreVirtualToolPolicy.TeamIntegrateToolId,
-            "Inspect, cleanly integrate, or abort isolated teammate Git worktrees into the target workspace branch via `IWorktreeIntegratorService`. "
+            "Inspect, cleanly integrate, or abort isolated teammate Git worktrees into the target workspace branch. "
             + "`inspect` checks dirty files, `write_scope` violations, and cross-teammate file overlaps without mutating the target branch; `integrate` "
             + "refuses overlaps/scope violations fail-closed and automatically rolls back (`git merge --abort` / `git cherry-pick --abort`) on any conflict.",
             Obj(

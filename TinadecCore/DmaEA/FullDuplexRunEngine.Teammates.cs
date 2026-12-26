@@ -67,6 +67,25 @@ internal sealed partial class FullDuplexRunEngine
                 drained.Add(normal);
             return drained;
         }
+
+        public void DropDeliveredBoardMessages(IReadOnlySet<long> deliveredSeqs)
+        {
+            if (deliveredSeqs.Count == 0) return;
+            FilterDelivered(UrgentInbox, deliveredSeqs);
+            FilterDelivered(NormalInbox, deliveredSeqs);
+        }
+
+        private static void FilterDelivered(ConcurrentQueue<LiveMailboxMessage> queue, IReadOnlySet<long> deliveredSeqs)
+        {
+            var kept = new List<LiveMailboxMessage>();
+            while (queue.TryDequeue(out var message))
+            {
+                if (message.Kind == "steer" || !deliveredSeqs.Contains(message.Seq))
+                    kept.Add(message);
+            }
+            foreach (var message in kept)
+                queue.Enqueue(message);
+        }
     }
 
     internal sealed class RunTeammateActorHub(Guid runId)

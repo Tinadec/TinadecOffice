@@ -126,8 +126,8 @@ public sealed class AgentPackUpgradeArchiveTests : IAsyncDisposable
         var dto = JsonSerializer.Deserialize<AgentPackManifestDto>(rawManifest, serverOptions)!;
         var envelope = AgentPackService.CreateEnvelope(dto);
 
-        Assert.Equal("4.0.6", dto.Metadata!.Version);
-        Assert.Contains($"GRAPH_SEED_PACK_VERSION = '4.0.6'", indexText, StringComparison.Ordinal);
+        Assert.Equal("4.0.7", dto.Metadata!.Version);
+        Assert.Contains($"GRAPH_SEED_PACK_VERSION = '4.0.7'", indexText, StringComparison.Ordinal);
         Assert.Contains($"GRAPH_SEED_PACK_DIGEST = '{envelope.Integrity!.Digest}'", indexText, StringComparison.Ordinal);
 
         Assert.Equal(10, dto.Resources!.Agents.Count);

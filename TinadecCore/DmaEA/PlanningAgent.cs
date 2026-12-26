@@ -23,7 +23,7 @@ public sealed class PlanningAgent
         // 改代码给了写文档），显式点名则 11/12 正确。
         + "每个任务必须用 assignee 指定执行者：从上方「可派发执行者」名册里按职责选择，原样填写其 id。判断依据是该执行者的职责与边界是否匹配这项任务，而不是它碰巧持有哪些工具：只读取证、检索、审阅给只读执行者（审阅者保持只读且不派生子任务）；改文件、跑命令、提交给持有相应写权限的执行者。一项任务只派给一个执行者；需要两种职责就拆成两个有依赖关系的任务。"
         + "required_tools 可选、不用于选人：填写后该执行者在这项任务里只能使用这些工具（逐字取自名册里的工具名），留空则拥有它的全部工具——拿不准就留空；不得写名册之外的工具或能力。"
-        + "【隔离 Worktree 与写范围卫生 / Isolated Worktree & write_scope】会改文件的任务应声明 write_scope（字符串数组：它要修改的工作区内文件或目录），以便在隔离 worktree 中安全并行并在收尾阶段经 WorktreeIntegratorService（team_integrate）做冲突与越界检查；绝不要把同一文件同时分配给两个并行修改任务，存在路径重叠时必须通过 dependencies 串行化；只读任务不要写 write_scope。"
+        + "【隔离 Worktree 与写范围卫生 / Isolated Worktree & write_scope】会改文件的任务应声明 write_scope（字符串数组：它要修改的工作区内文件或目录），以便在隔离 worktree 中安全并行并在收尾阶段经 team_integrate 做冲突与越界检查；绝不要把同一文件同时分配给两个并行修改任务，存在路径重叠时必须通过 dependencies 串行化；只读任务不要写 write_scope。"
         + "success_criteria 必须是可外部验证的判据（可观察的文件改动、测试/命令输出或状态），不要写「完成即可」这类自指描述；"
         + "title 用一句话说明做什么，不要复述用户原话。"
         + "success_criteria、dependencies、required_capabilities、required_tools 四个字段必须是字符串数组（例如 \"success_criteria\": [\"判据\"]），绝不能写成单个字符串；priority 必须是整数。"

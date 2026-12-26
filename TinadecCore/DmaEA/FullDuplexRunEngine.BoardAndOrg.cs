@@ -717,7 +717,18 @@ internal sealed partial class FullDuplexRunEngine
         callerTask.TeamWaitDeadline = null;
         callerTask.AwaitingBoardSeq = 0;
 
-        turn.ResultJson = BuildTeamWaitSnapshotJson(checkpoint, effectiveHandles, sinceSeq, timedOut);
+        turn.ResultJson = BuildTeamWaitSnapshotJson(checkpoint, effectiveHandles, sinceSeq, timedOut, out var deliveredBoardSeqs);
+        var waiterHandle = callerTask.IsCoordinatorTask
+            ? "coordinator"
+            : callerTask.TeammateHandle ?? callerTask.WorkerHandle;
+        if (deliveredBoardSeqs.Count > 0)
+        {
+            DropDeliveredBoardInterruptions(callerTask, deliveredBoardSeqs);
+            if (!string.IsNullOrWhiteSpace(waiterHandle))
+            {
+                GetOrCreateActorHub(runId).GetMailbox(waiterHandle).DropDeliveredBoardMessages(deliveredBoardSeqs);
+            }
+        }
         turn.DispatchStatus = ToolDispatchStatus.Completed;
         turn.ToolSuccess = true;
         checkpoint = await SaveCheckpointAsync(checkpoint, checkpoint.CheckpointRevision, "team-wait-resolved", cancellationToken).ConfigureAwait(false);
@@ -1329,7 +1340,8 @@ internal sealed partial class FullDuplexRunEngine
         FullDuplexCheckpointV1 checkpoint,
         IReadOnlyList<string> targetHandles,
         long sinceBoardSeq,
-        bool timedOut)
+        bool timedOut,
+        out HashSet<long> deliveredBoardSeqs)
     {
         var filterSet = targetHandles.Count > 0
             ? new HashSet<string>(targetHandles, StringComparer.OrdinalIgnoreCase)
@@ -1366,6 +1378,8 @@ internal sealed partial class FullDuplexRunEngine
             })
             .ToArray();
 
+        deliveredBoardSeqs = recentMessages.Select(m => m.seq).ToHashSet();
+
         return JsonSerializer.Serialize(new
         {
             ok = true,
@@ -1373,6 +1387,25 @@ internal sealed partial class FullDuplexRunEngine
             latest_board_seq = checkpoint.NextTeamBoardSeq,
             teammates,
             messages = recentMessages
+        });
+    }
+
+    internal static void DropDeliveredBoardInterruptions(
+        DurableTaskNode callerTask,
+        IReadOnlySet<long> deliveredBoardSeqs)
+    {
+        if (callerTask.Interruptions is not { Count: > 0 } interruptions || deliveredBoardSeqs.Count == 0)
+            return;
+        interruptions.RemoveAll(item =>
+        {
+            if (string.IsNullOrWhiteSpace(item.Steering)) return false;
+            var match = System.Text.RegularExpressions.Regex.Match(
+                item.Steering,
+                @"^\[LIVE TEAM BOARD MESSAGE #(\d+)\b",
+                System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+            return match.Success
+                && long.TryParse(match.Groups[1].Value, out var seq)
+                && deliveredBoardSeqs.Contains(seq);
         });
     }
 

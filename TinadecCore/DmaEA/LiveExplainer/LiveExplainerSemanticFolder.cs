@@ -411,7 +411,7 @@ public static partial class LiveExplainerSemanticFolder
     {
         var lower = toolName.ToLowerInvariant();
         if (lower.Contains("edit") || lower.Contains("write") || lower.Contains("patch") || lower.Contains("create")
-            || lower.Contains("delete") || lower.Contains("replace") || lower.Contains("test") || lower.Contains("build"))
+            || lower.Contains("insert") || lower.Contains("delete") || lower.Contains("replace") || lower.Contains("test") || lower.Contains("build"))
         {
             return LiveDigestPhases.Verification;
         }
@@ -438,8 +438,10 @@ public static partial class LiveExplainerSemanticFolder
     {
         if (isFailure || string.IsNullOrWhiteSpace(targetPath)) return null;
         var lowerTool = toolName.ToLowerInvariant();
+        if (lowerTool.StartsWith("git_", StringComparison.Ordinal)) return null;
         var isMutatingTool = lowerTool.Contains("edit") || lowerTool.Contains("write") || lowerTool.Contains("patch")
-            || lowerTool.Contains("create") || lowerTool.Contains("replace");
+            || lowerTool.Contains("create") || lowerTool.Contains("insert") || lowerTool.Contains("delete")
+            || lowerTool.Contains("replace");
         if (!isMutatingTool) return null;
 
         var added = ExtractInt(result, "added_lines", "lines_added", "insertions", "added");

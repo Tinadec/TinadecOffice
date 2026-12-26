@@ -169,4 +169,25 @@ public sealed class SpaceCompositionTests
         };
         Assert.Null(FullDuplexRunEngine.TaskWriteScopeRefusal(config, checkpoint, task, readAllowed));
     }
+
+    [Fact]
+    public void DropDeliveredBoardInterruptions_RemovesOnlyDeliveredBoardSeqs_AndPreservesHumanSteers()
+    {
+        var task = new DurableTaskNode
+        {
+            Interruptions =
+            [
+                new(1, "[LIVE TEAM BOARD MESSAGE #3 from @tax-fixer (handoff)]: done", null, 0, DateTimeOffset.UtcNow),
+                new(1, "[LIVE TEAM BOARD MESSAGE #4 from @config-guard (handoff)]: done", null, 0, DateTimeOffset.UtcNow),
+                new(1, "[LIVE TEAM BOARD MESSAGE #5 from @reviewer (review)]: new note", null, 0, DateTimeOffset.UtcNow),
+                new(1, "[DIRECT HUMAN STEER -> @coordinator]: keep going", null, 0, DateTimeOffset.UtcNow),
+            ]
+        };
+
+        FullDuplexRunEngine.DropDeliveredBoardInterruptions(task, new HashSet<long> { 3, 4 });
+
+        Assert.Equal(2, task.Interruptions.Count);
+        Assert.Contains(task.Interruptions, i => i.Steering.Contains("#5", StringComparison.Ordinal));
+        Assert.Contains(task.Interruptions, i => i.Steering.Contains("DIRECT HUMAN STEER", StringComparison.Ordinal));
+    }
 }

@@ -677,8 +677,44 @@ public sealed class AgentTeamsV3Tests : IAsyncLifetime
         _ = maxParallelWorkers;
         _factory = new TeamsV3HostFactory(_root, router, provider);
         var client = _factory.CreateClient();
+        await ConfigureFakeChatRouteAsync(client);
         await InstallGraphSeedPackAsync(client, mutateManifest);
         return client;
+    }
+
+    private static async Task ConfigureFakeChatRouteAsync(HttpClient client)
+    {
+        using var createRes = await client.PostAsJsonAsync("/api/v1/model-providers", new
+        {
+            driver = "openai",
+            display_name = "Teams V3 Fake OpenAI",
+            connection_kind = "api-key",
+            base_url = "http://127.0.0.1:59998/v1",
+            api_key = "sk-teams-v3-test",
+            model = "fake-teams-v3",
+            capabilities = new[] { "chat" },
+            enabled = true
+        });
+        Assert.Equal(HttpStatusCode.OK, createRes.StatusCode);
+        var created = await createRes.Content.ReadFromJsonAsync<JsonElement>();
+        var providerId = created.GetProperty("id").GetGuid();
+
+        var routes = await client.GetFromJsonAsync<JsonElement[]>("/api/v1/model-routes") ?? [];
+        var chatRoute = routes.FirstOrDefault(r =>
+            r.TryGetProperty("purpose", out var p) && string.Equals(p.GetString(), "chat", StringComparison.OrdinalIgnoreCase));
+        var rev = chatRoute.ValueKind == JsonValueKind.Object && chatRoute.TryGetProperty("revision", out var revEl)
+            ? revEl.GetInt64()
+            : 0L;
+        using var putReq = new HttpRequestMessage(HttpMethod.Put, "/api/v1/model-routes/chat")
+        {
+            Content = JsonContent.Create(new
+            {
+                candidates = new[] { new { provider_instance_id = providerId, model = "fake-teams-v3", position = 0 } }
+            })
+        };
+        putReq.Headers.TryAddWithoutValidation("If-Match", $"\"{rev}\"");
+        using var putRes = await client.SendAsync(putReq);
+        Assert.Equal(HttpStatusCode.OK, putRes.StatusCode);
     }
 
     private async Task<Guid> CreateTeamSessionAsync(HttpClient client, string workspace, string title)
@@ -961,12 +997,12 @@ public sealed class AgentTeamsV3Tests : IAsyncLifetime
                 if (router._handlers.TryGetValue(effectiveHandle!, out var handler))
                 {
                     var msg = await handler(turn, list, options).ConfigureAwait(false);
-                    return new ChatResponse(EnsureOutcomeMarkerIfTextOnly(msg, options?.Instructions));
+                    return new ChatResponse(EnsureOutcomeMarkerIfTextOnly(msg, combinedPrompt));
                 }
 
                 return new ChatResponse(EnsureOutcomeMarkerIfTextOnly(
                     new ChatMessage(ChatRole.Assistant, $"Completed default turn for @{effectiveHandle}."),
-                    options?.Instructions));
+                    combinedPrompt));
             }
 
             public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
@@ -981,13 +1017,39 @@ public sealed class AgentTeamsV3Tests : IAsyncLifetime
                 }
             }
 
-            private static ChatMessage EnsureOutcomeMarkerIfTextOnly(ChatMessage msg, string? instructions)
+            private static ChatMessage EnsureOutcomeMarkerIfTextOnly(ChatMessage msg, string? combinedPrompt)
             {
                 if (msg.Contents.OfType<FunctionCallContent>().Any() || string.IsNullOrWhiteSpace(msg.Text))
                     return msg;
                 if (msg.Text.Contains(WorkerOutcomeProtocol.Marker, StringComparison.OrdinalIgnoreCase))
                     return msg;
-                return new ChatMessage(ChatRole.Assistant, msg.Text.TrimEnd() + "\n" + WorkerOutcomeProtocol.Marker + " completed");
+                var sb = new StringBuilder(msg.Text.TrimEnd());
+                if (!string.IsNullOrWhiteSpace(combinedPrompt)
+                    && !msg.Text.Contains(WorkerOutcomeProtocol.CriterionMarker, StringComparison.OrdinalIgnoreCase))
+                {
+                    var criteria = new List<string>();
+                    foreach (var line in combinedPrompt.Split('\n'))
+                    {
+                        var trimmed = line.Trim();
+                        if (trimmed.StartsWith("Success criteria:", StringComparison.OrdinalIgnoreCase))
+                        {
+                            var inline = trimmed["Success criteria:".Length..].Trim();
+                            if (!string.IsNullOrWhiteSpace(inline))
+                                criteria.Add(inline);
+                        }
+                    }
+                    if (combinedPrompt.Contains("The goal is satisfied and the answer reports what actually happened.", StringComparison.Ordinal))
+                        criteria.Add("The goal is satisfied and the answer reports what actually happened.");
+                    if (combinedPrompt.Contains("Complete the assigned brief and report checkable evidence.", StringComparison.Ordinal))
+                        criteria.Add("Complete the assigned brief and report checkable evidence.");
+                    foreach (var criterion in criteria.Distinct(StringComparer.Ordinal))
+                    {
+                        sb.Append('\n').Append(WorkerOutcomeProtocol.CriterionMarker).Append(' ')
+                            .Append(criterion).Append(" || verified in AgentTeamsV3Tests");
+                    }
+                }
+                sb.Append('\n').Append(WorkerOutcomeProtocol.Marker).Append(" completed");
+                return new ChatMessage(ChatRole.Assistant, sb.ToString());
             }
         }
     }
