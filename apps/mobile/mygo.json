@@ -1,0 +1,26 @@
+{
+  "name": "TinadecOffice",
+  "displayName": "Tinadec",
+  "identifier": "dev.tinadec.office.mobile",
+  "version": "0.6.4",
+  "icon": "icon.png",
+  "urlSchemes": ["tinadec"],
+  "ios": {
+    "distribution": "unsigned",
+    "multipleWindows": true,
+    "infoPlist": {
+      "NSCameraUsageDescription": "Scan pairing QR codes shown on your TinadecOffice desktop.",
+      "NSFaceIDUsageDescription": "Unlock TinadecOffice and protect paired host credentials.",
+      "NSLocalNetworkUsageDescription": "Connect directly to your paired TinadecOffice desktop over your local network."
+    }
+  },
+  "android": {
+    "permissions": [
+      "INTERNET",
+      "CAMERA",
+      "USE_BIOMETRIC"
+    ],
+    "splash": "#09090B",
+    "splashDark": "#09090B"
+  }
+}

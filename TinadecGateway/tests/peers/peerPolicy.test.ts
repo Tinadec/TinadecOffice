@@ -1,6 +1,13 @@
 /** Peer policy is a public authorization contract, independent of socket plumbing. */
 import { describe, expect, test } from 'bun:test';
-import { buildSanitizedPeerCoreHeaders, evaluatePeerPolicy, type PeerAccessPolicy, type PeerControllerContext } from '../../src/peers/peerPolicyGuard.js';
+import {
+  buildSanitizedPeerCoreHeaders,
+  evaluatePeerPolicy,
+  filterPeerCollectionResponse,
+  isCompanionSseBlockAllowed,
+  type PeerAccessPolicy,
+  type PeerControllerContext,
+} from '../../src/peers/peerPolicyGuard.js';
 
 describe('Peer policy and header boundary', () => {
   test('5. PeerPolicyGuard role matrix, selected workspace whitelist, sync_all_sessions=0, and forged header stripping', () => {
@@ -179,5 +186,130 @@ describe('Peer policy and header boundary', () => {
     expect(sanitized['x-tinadec-storage-id']).toBe('scope-alpha');
     expect(sanitized['last-event-id']).toBe('42');
     expect(sanitized.cookie).toBeUndefined();
+  });
+
+  test('6. PeerPolicyGuard enforces companion_mode (none / selected / all), owner-only companion settings, collection filtering, and SSE filtering', () => {
+    const makeCtx = (overrides: Partial<PeerAccessPolicy>): PeerControllerContext => ({
+      controllerDeviceId: 'mobile-1',
+      displayName: 'Phone',
+      clientFingerprint: 'b'.repeat(64),
+      policy: {
+        controller_device_id: 'mobile-1',
+        role: 'operator',
+        workspace_mode: 'all',
+        companion_mode: 'all',
+        companion_ids: [],
+        revision: 'rev-2',
+        ...overrides,
+      },
+    });
+
+    const allCtx = makeCtx({ role: 'operator', companion_mode: 'all' });
+    const observerCtx = makeCtx({ role: 'observer', companion_mode: 'all' });
+    const ownerCtx = makeCtx({ role: 'owner', companion_mode: 'all' });
+    const noneCtx = makeCtx({ role: 'owner', companion_mode: 'none' });
+    const selectedCtx = makeCtx({
+      role: 'operator',
+      companion_mode: 'selected',
+      companion_ids: ['cmp_1'],
+    });
+
+    // Global companion settings & Cubism SDK mutations require owner
+    expect(evaluatePeerPolicy({ kind: 'http', method: 'PATCH', path: '/api/v1/companion-settings', controller: allCtx })).toMatchObject({
+      allowed: false,
+      status: 403,
+      code: 'policy_denied',
+    });
+    expect(evaluatePeerPolicy({ kind: 'http', method: 'PATCH', path: '/api/v1/companion-settings', controller: ownerCtx }).allowed).toBe(true);
+    expect(evaluatePeerPolicy({ kind: 'http', method: 'POST', path: '/api/v1/companion-avatars/sdk/import', controller: allCtx }).allowed).toBe(false);
+    expect(evaluatePeerPolicy({ kind: 'http', method: 'POST', path: '/api/v1/companion-avatars/sdk/import', controller: ownerCtx }).allowed).toBe(true);
+
+    // Observer can read companions but cannot send messages or approve mandates
+    expect(evaluatePeerPolicy({ kind: 'http', method: 'GET', path: '/api/v1/companions', controller: observerCtx }).allowed).toBe(true);
+    expect(evaluatePeerPolicy({ kind: 'http', method: 'POST', path: '/api/v1/companion-conversations/cv_1/messages', controller: observerCtx }).allowed).toBe(false);
+    expect(evaluatePeerPolicy({ kind: 'http', method: 'POST', path: '/api/v1/companions/cmp_1/mandates/m_1/decision', controller: observerCtx }).allowed).toBe(false);
+
+    // companion_mode = 'none' blocks even owner from companion routes & avatar image sync
+    expect(evaluatePeerPolicy({ kind: 'http', method: 'GET', path: '/api/v1/companions', controller: noneCtx })).toMatchObject({
+      allowed: false,
+      status: 403,
+      code: 'policy_denied',
+    });
+    expect(evaluatePeerPolicy({ kind: 'http', method: 'GET', path: '/api/v1/companion-avatars/images/av_1', controller: noneCtx }).allowed).toBe(false);
+    expect(evaluatePeerPolicy({ kind: 'http', method: 'GET', path: '/api/v1/companion-events', controller: noneCtx }).allowed).toBe(false);
+    expect(evaluatePeerPolicy({ kind: 'http', method: 'GET', path: '/api/companions/conversations/cv_1/recruitment-events', controller: noneCtx }).allowed).toBe(false);
+
+    // companion_mode = 'selected' allows avatar image sync, cmp_1, blocks cmp_2, creation, and mixed groups
+    expect(evaluatePeerPolicy({ kind: 'http', method: 'GET', path: '/api/v1/companion-avatars', controller: selectedCtx }).allowed).toBe(true);
+    expect(evaluatePeerPolicy({ kind: 'http', method: 'GET', path: '/api/v1/companion-avatars/images/av_1', controller: selectedCtx }).allowed).toBe(true);
+    expect(evaluatePeerPolicy({ kind: 'http', method: 'GET', path: '/api/v1/companions/activity', controller: selectedCtx }).allowed).toBe(true);
+    expect(evaluatePeerPolicy({ kind: 'http', method: 'GET', path: '/api/v1/companions/cmp_1', controller: selectedCtx }).allowed).toBe(true);
+    expect(evaluatePeerPolicy({ kind: 'http', method: 'GET', path: '/api/v1/companions/cmp_2', controller: selectedCtx })).toMatchObject({
+      allowed: false,
+      status: 403,
+      code: 'policy_denied',
+    });
+    expect(evaluatePeerPolicy({ kind: 'http', method: 'POST', path: '/api/v1/companions', controller: selectedCtx }).allowed).toBe(false);
+    expect(
+      evaluatePeerPolicy({
+        kind: 'http',
+        method: 'POST',
+        path: '/api/v1/companion-conversations/cv_1/members',
+        bodyJson: { companion_id: 'cmp_2' },
+        controller: selectedCtx,
+      }).allowed,
+    ).toBe(false);
+    expect(
+      evaluatePeerPolicy({
+        kind: 'http',
+        method: 'POST',
+        path: '/api/v1/companion-conversations/cv_group/messages',
+        companionIds: ['cmp_1', 'cmp_2'],
+        controller: selectedCtx,
+      }).allowed,
+    ).toBe(false);
+    expect(
+      evaluatePeerPolicy({
+        kind: 'http',
+        method: 'POST',
+        path: '/api/v1/companion-conversations/cv_1/messages',
+        companionIds: ['cmp_1'],
+        controller: selectedCtx,
+      }).allowed,
+    ).toBe(true);
+
+    // Collection response filtering
+    const filteredCompanions = filterPeerCollectionResponse(
+      '/api/v1/companions',
+      [{ id: 'cmp_1', name: 'A' }, { id: 'cmp_2', name: 'B' }],
+      selectedCtx,
+    );
+    expect(filteredCompanions).toEqual([{ id: 'cmp_1', name: 'A' }]);
+
+    const filteredConvs = filterPeerCollectionResponse(
+      '/api/v1/companion-conversations',
+      [
+        { id: 'cv_ok', members: [{ member_kind: 'user' }, { member_kind: 'companion', companion_id: 'cmp_1' }] },
+        { id: 'cv_mix', members: [{ member_kind: 'companion', companion_id: 'cmp_1' }, { member_kind: 'companion', companion_id: 'cmp_2' }] },
+      ],
+      selectedCtx,
+    );
+    expect(filteredConvs).toEqual([
+      { id: 'cv_ok', members: [{ member_kind: 'user' }, { member_kind: 'companion', companion_id: 'cmp_1' }] },
+    ]);
+
+    // SSE event filtering
+    expect(
+      isCompanionSseBlockAllowed('event: companion.activity\ndata: {"companion_id":"cmp_1","summary":"hi"}', selectedCtx.policy),
+    ).toBe(true);
+    expect(
+      isCompanionSseBlockAllowed('event: companion.activity\ndata: {"companion_id":"cmp_2","summary":"secret"}', selectedCtx.policy),
+    ).toBe(false);
+    expect(
+      isCompanionSseBlockAllowed(': keepalive', selectedCtx.policy),
+    ).toBe(true);
+    expect(
+      isCompanionSseBlockAllowed('event: companion.settings\ndata: {"autonomy_paused":false}', selectedCtx.policy),
+    ).toBe(true);
   });
 });

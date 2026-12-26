@@ -16,12 +16,14 @@ import {
   MonitorSmartphone,
   Plus,
   Plug,
+  QrCode,
   Radar,
   RefreshCw,
   Save,
   Server,
   ShieldAlert,
   ShieldCheck,
+  Smartphone,
   Trash2,
   Unplug,
 } from '@lucide/vue'
@@ -61,6 +63,14 @@ import { useNotifications } from '@/composables/useNotifications'
 import { errorCodeMessage } from '@/lib/apiError'
 import { toErrorState } from '@/composables/useErrorState'
 import { homeController } from '@/controllers/HomeController'
+import {
+  buildMobilePairingUri,
+  encodeQrMatrix,
+  qrMatrixToSvgPath,
+  type MobileRelayMode,
+} from '@/lib/mobilePairingUri'
+
+const MOBILE_RELAY_PREF_KEY = 'tinadec.peer.mobileRelayPref.v1'
 
 const PEERS_NOTIFY_KEY = 'peer-devices-settings'
 const localApi = endpointScopedApi(baseApi, () => 'local')
@@ -589,6 +599,66 @@ async function copyAddressAndCode() {
   const addr = selectedAddress.value || inboundSettings.value.reachable_addresses[0] || ''
   const bundle = addr && code ? `${addr} (${code})` : code || addr
   await copyText(bundle, t('peers.copiedBundle'))
+}
+
+// ---- Mobile QR & Relay Fallback preference ----
+function loadMobileRelayPref(): { mode: MobileRelayMode; customUrl: string } {
+  try {
+    const raw = window.localStorage.getItem(MOBILE_RELAY_PREF_KEY)
+    if (raw) {
+      const parsed = JSON.parse(raw) as { mode?: unknown; customUrl?: unknown }
+      if (parsed.mode === 'official' || parsed.mode === 'custom' || parsed.mode === 'off') {
+        return {
+          mode: parsed.mode,
+          customUrl: typeof parsed.customUrl === 'string' ? parsed.customUrl : '',
+        }
+      }
+    }
+  } catch {
+    // ignore storage failures
+  }
+  return { mode: 'official', customUrl: '' }
+}
+
+const initialRelayPref = loadMobileRelayPref()
+const mobileRelayMode = ref<MobileRelayMode>(initialRelayPref.mode)
+const mobileCustomRelayUrl = ref<string>(initialRelayPref.customUrl)
+
+watch([mobileRelayMode, mobileCustomRelayUrl], ([mode, customUrl]) => {
+  try {
+    window.localStorage.setItem(MOBILE_RELAY_PREF_KEY, JSON.stringify({ mode, customUrl }))
+  } catch {
+    // ignore storage failures
+  }
+})
+
+const mobilePairingUri = computed(() => {
+  if (!activePairingCodeValid.value || !pairingCode.value?.pairing_code) return ''
+  const addr = selectedAddress.value || inboundSettings.value.reachable_addresses[0] || ''
+  return buildMobilePairingUri({
+    address: addr,
+    fallbackPort: inboundSettings.value.listen_port || 48735,
+    code: pairingCode.value.pairing_code,
+    fingerprint: inboundSettings.value.local_fingerprint || '',
+    displayName: inboundSettings.value.display_name || '',
+    relayMode: mobileRelayMode.value,
+    customRelayUrl: mobileCustomRelayUrl.value,
+  })
+})
+
+const mobileQrSvg = computed(() => {
+  const uri = mobilePairingUri.value
+  if (!uri) return null
+  try {
+    return qrMatrixToSvgPath(encodeQrMatrix(uri), 2)
+  } catch {
+    return null
+  }
+})
+
+async function copyMobilePairingUri() {
+  if (!mobilePairingUri.value) return
+  await copyText(mobilePairingUri.value, t('peers.inbound.copiedMobileUri'))
 }
 
 // ---- Block 2 handlers ----
@@ -1197,7 +1267,89 @@ defineExpose({
             </UiButton>
           </div>
         </div>
-        <p v-else class="peer-empty-inline">{{ t('peers.inbound.codeInactive') }}</p>
+        <div v-if="activePairingCodeValid && pairingCode?.pairing_code && mobilePairingUri" class="peer-mobile-pair-card" data-testid="peer-mobile-pair-card">
+          <div v-if="mobileQrSvg" class="peer-mobile-qr-frame" data-testid="peer-mobile-qr">
+            <svg
+              :viewBox="`0 0 ${mobileQrSvg.viewBoxSize} ${mobileQrSvg.viewBoxSize}`"
+              class="peer-mobile-qr-svg"
+              role="img"
+              :aria-label="t('peers.inbound.mobilePairTitle')"
+              shape-rendering="crispEdges"
+            >
+              <rect width="100%" height="100%" fill="#ffffff" />
+              <path :d="mobileQrSvg.path" fill="#0f172a" />
+            </svg>
+          </div>
+
+          <div class="peer-mobile-pair-body">
+            <div class="peer-mobile-pair-head">
+              <Smartphone :size="15" aria-hidden="true" />
+              <strong>{{ t('peers.inbound.mobilePairTitle') }}</strong>
+            </div>
+            <p class="peer-mobile-pair-hint">{{ t('peers.inbound.mobilePairHint') }}</p>
+
+            <div class="peer-mobile-relay-row">
+              <span class="peer-mobile-relay-label">{{ t('peers.inbound.mobileRelayLabel') }}</span>
+              <div class="peer-pair-tabs" role="radiogroup" :aria-label="t('peers.inbound.mobileRelayLabel')">
+                <button
+                  type="button"
+                  role="radio"
+                  :aria-checked="mobileRelayMode === 'official'"
+                  class="peer-pair-tab"
+                  :class="{ active: mobileRelayMode === 'official' }"
+                  data-testid="peer-mobile-relay-official"
+                  @click="mobileRelayMode = 'official'"
+                >
+                  {{ t('peers.inbound.mobileRelayOfficial') }}
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  :aria-checked="mobileRelayMode === 'custom'"
+                  class="peer-pair-tab"
+                  :class="{ active: mobileRelayMode === 'custom' }"
+                  data-testid="peer-mobile-relay-custom"
+                  @click="mobileRelayMode = 'custom'"
+                >
+                  {{ t('peers.inbound.mobileRelayCustom') }}
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  :aria-checked="mobileRelayMode === 'off'"
+                  class="peer-pair-tab"
+                  :class="{ active: mobileRelayMode === 'off' }"
+                  data-testid="peer-mobile-relay-off"
+                  @click="mobileRelayMode = 'off'"
+                >
+                  {{ t('peers.inbound.mobileRelayOff') }}
+                </button>
+              </div>
+            </div>
+
+            <UiInput
+              v-if="mobileRelayMode === 'custom'"
+              v-model="mobileCustomRelayUrl"
+              :placeholder="t('peers.inbound.mobileRelayCustomPlaceholder')"
+              class="font-mono"
+              data-testid="peer-mobile-relay-custom-input"
+            />
+
+            <div class="peer-inline-controls">
+              <UiButton
+                type="button"
+                variant="outline"
+                size="sm"
+                data-testid="peer-copy-mobile-uri-btn"
+                @click="copyMobilePairingUri"
+              >
+                <QrCode :size="13" />
+                <span>{{ t('peers.inbound.copyMobileUri') }}</span>
+              </UiButton>
+            </div>
+          </div>
+        </div>
+        <p v-else-if="!activePairingCodeValid || !pairingCode?.pairing_code" class="peer-empty-inline">{{ t('peers.inbound.codeInactive') }}</p>
       </div>
     </section>
 
@@ -1843,5 +1995,70 @@ defineExpose({
 .peer-denv-launch-btn--primary:hover:not(:disabled) {
   opacity: 0.92;
   background: var(--bg-primary-button, var(--accent-primary, #18181b));
+}
+
+.peer-mobile-pair-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 14px;
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-muted);
+  background: var(--surface-section);
+}
+
+.peer-mobile-qr-frame {
+  flex: 0 0 auto;
+  width: 128px;
+  height: 128px;
+  padding: 6px;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid color-mix(in srgb, var(--border-muted) 80%, transparent);
+  box-sizing: border-box;
+}
+
+.peer-mobile-qr-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.peer-mobile-pair-body {
+  flex: 1 1 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.peer-mobile-pair-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.peer-mobile-pair-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.peer-mobile-relay-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.peer-mobile-relay-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
 }
 </style>

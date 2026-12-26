@@ -1,0 +1,207 @@
+package uiapp
+
+import (
+	"bytes"
+	"image"
+	"image/color"
+	"image/png"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/tinadec/office-mobile/internal/i18n"
+	"github.com/tinadec/office-mobile/internal/store"
+)
+
+func hasText(tester *ui.Tester, needle string) bool {
+	return slices.ContainsFunc(tester.Texts(), func(s string) bool {
+		return strings.Contains(s, needle)
+	})
+}
+
+func TestFiveTabsAndCompanionFlow(t *testing.T) {
+	i18n.SetLocale(i18n.ZhCN)
+	state := store.NewAppState(store.NewMemorySecrets())
+	defer state.Close()
+
+	// Start real in-process mock mTLS host so all 5 tabs show live data.
+	if err := state.StartDemoHost(); err != nil {
+		t.Fatalf("StartDemoHost: %v", err)
+	}
+
+	tester := ui.NewTester(RootView(state), 430, 900)
+	defer tester.Close()
+	tester.Frame()
+
+	// Verify all 5 floating bottom navigation labels are present.
+	for _, label := range []string{"动态", "伙伴", "会话", "用量", "自动化"} {
+		if !hasText(tester, label) {
+			t.Fatalf("missing bottom tab %q in %v", label, tester.Texts())
+		}
+	}
+	// Feed promotes Tina & pending approval above computers (clean minimalist home, no cluttered demo chips).
+	if !hasText(tester, "Tina") || !hasText(tester, "待你审批") {
+		t.Fatalf("Feed missing companion/approval content: %v", tester.Texts())
+	}
+
+	// Verify real companion avatars synced asynchronously over mTLS from the host.
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if len(state.AvatarImages.Peek()) >= 3 {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if got := len(state.AvatarImages.Peek()); got < 3 {
+		t.Fatalf("expected >= 3 synced companion avatars over mTLS, got %d", got)
+	}
+	tester.Frame()
+
+	// Switch materials and light/dark mode live without panic.
+	state.MaterialMode.Set(string(MaterialAcrylic))
+	tester.Frame()
+	state.DarkTheme.Set(false)
+	tester.Frame()
+	state.MonetSeed.Set("teal")
+	tester.Frame()
+	state.DarkTheme.Set(true)
+	state.MaterialMode.Set(string(MaterialLiquidGlass))
+	tester.Frame()
+
+	// Switch across all remaining tabs, advancing through animated mid-flight & settled frames.
+	for _, tc := range []struct {
+		tab    int
+		expect string
+	}{
+		{store.TabBots, "移动端攻坚群"},
+		{store.TabAgents, "peerPolicyGuard"},
+		{store.TabUsage, "Claude"},
+		{store.TabAutomations, "每日晨间伙伴简报"},
+	} {
+		state.ActiveTab.Set(tc.tab)
+		tester.Advance(64 * time.Millisecond)  // mid-spring slide/fade frame
+		tester.Advance(450 * time.Millisecond) // settled frame
+		if !hasText(tester, tc.expect) {
+			t.Fatalf("tab %d missing expected text %q; got %v", tc.tab, tc.expect, tester.Texts())
+		}
+	}
+
+	// Open companion chat overlay (slides in from right) and close it cleanly.
+	snap := state.Snapshot.Peek()
+	if len(snap.BotRows) == 0 {
+		t.Fatal("expected seeded bot rows")
+	}
+	if err := state.OpenBotRow(snap.BotRows[0]); err != nil {
+		t.Fatalf("OpenBotRow: %v", err)
+	}
+	tester.Advance(80 * time.Millisecond)
+	tester.Advance(500 * time.Millisecond)
+	if !hasText(tester, "Tina") {
+		t.Fatalf("chat overlay missing title: %v", tester.Texts())
+	}
+	state.CloseChat()
+	tester.Advance(500 * time.Millisecond)
+
+	// Verify Usage tab renders real /api/v1/model-invocations breakdown and Used/Remaining toggle.
+	state.ActiveTab.Set(store.TabUsage)
+	tester.Advance(450 * time.Millisecond)
+	if !hasText(tester, "claude-sonnet-4") || !hasText(tester, "未上报 token") {
+		t.Fatalf("Usage tab missing model invocation breakdown: %v", tester.Texts())
+	}
+	state.UsageDisplay.Set("remaining")
+	tester.Frame()
+	if !hasText(tester, "剩余") {
+		t.Fatalf("Usage tab did not reflect remaining display mode: %v", tester.Texts())
+	}
+
+	// Verify Orca-grade multi-page animated Settings navigation.
+	for _, tc := range []struct {
+		page   string
+		expect string
+	}{
+		{"root", "Lincube"},
+		{"account", "DENV"},
+		{"network", "官方中继"},
+		{"appearance", "选择壁纸图片"},
+		{"notifications", "伙伴授权与招募审批"},
+		{"chat", "触感反馈"},
+		{"security", "本机 mTLS"},
+		{"diagnostics", "连接与握手日志"},
+		{"about", "tinadec-peer-http/1"},
+	} {
+		state.OpenSettings(tc.page)
+		tester.Advance(450 * time.Millisecond)
+		if !hasText(tester, tc.expect) {
+			t.Fatalf("settings page %q missing expected text %q; got %v", tc.page, tc.expect, tester.Texts())
+		}
+	}
+	state.CloseSettings()
+	tester.Advance(450 * time.Millisecond)
+
+	// Verify user-selectable wallpaper loads, renders with scrim, and resets cleanly to solid canvas.
+	wpImg := image.NewRGBA(image.Rect(0, 0, 16, 16))
+	wpImg.Set(0, 0, color.RGBA{R: 40, G: 80, B: 120, A: 255})
+	var wpBuf bytes.Buffer
+	_ = png.Encode(&wpBuf, wpImg)
+	wpFile := filepath.Join(t.TempDir(), "desk-wallpaper.png")
+	if err := os.WriteFile(wpFile, wpBuf.Bytes(), 0o600); err != nil {
+		t.Fatalf("WriteFile wallpaper: %v", err)
+	}
+	if err := state.SetWallpaperFile(wpFile); err != nil {
+		t.Fatalf("SetWallpaperFile: %v", err)
+	}
+	state.OpenSettings("appearance")
+	tester.Advance(450 * time.Millisecond)
+	if !hasText(tester, "desk-wallpaper.png") || !hasText(tester, "恢复纯色背景") {
+		t.Fatalf("Appearance page missing active wallpaper controls: %v", tester.Texts())
+	}
+	state.ClearWallpaper()
+	tester.Frame()
+	if state.WallpaperImage.Peek() != nil {
+		t.Fatal("expected nil wallpaper image after ClearWallpaper")
+	}
+	state.CloseSettings()
+	tester.Advance(450 * time.Millisecond)
+
+	// Verify 2-step pairing fingerprint confirmation flow.
+	fp := strings.Repeat("1a", 32)
+	if err := state.PreparePairingInput("tinadec://pair?host=192.168.1.9&port=48735&code=654321&fp=" + fp + "&name=OfficePC&relay=relay%2Bhttps%3A%2F%2Frelay.tinadec.dev"); err != nil {
+		t.Fatalf("PreparePairingInput: %v", err)
+	}
+	if state.PairConfirm.Peek() == nil || state.PairConfirm.Peek().Name != "OfficePC" {
+		t.Fatalf("expected staged PairConfirm payload, got %+v", state.PairConfirm.Peek())
+	}
+}
+
+func TestMonetPaletteEngine(t *testing.T) {
+	// Default Office monochrome palette uses pure zinc surfaces (no muddy color tint).
+	darkZinc := GenerateOfficePalette("neutral", color.NRGBA{}, true)
+	if darkZinc.Canvas.R != 0x09 || darkZinc.Canvas.G != 0x09 || darkZinc.Canvas.B != 0x0B {
+		t.Fatalf("expected #09090B dark Office canvas, got %+v", darkZinc.Canvas)
+	}
+	lightZinc := GenerateOfficePalette("neutral", color.NRGBA{}, false)
+	if lightZinc.Canvas.R != 0xFF || lightZinc.Canvas.G != 0xFF || lightZinc.Canvas.B != 0xFF {
+		t.Fatalf("expected #FFFFFF light Office canvas, got %+v", lightZinc.Canvas)
+	}
+	// Empty OS accent falls back to non-purple default blue (#2F80ED) in system mode.
+	fallback := ResolvePresetSeed("system", color.NRGBA{})
+	if fallback.R != 0x2F || fallback.G != 0x80 || fallback.B != 0xED {
+		t.Fatalf("unexpected fallback seed: %+v", fallback)
+	}
+	sky := GenerateMonetPalette(ResolvePresetSeed("sky", color.NRGBA{}), true)
+	teal := GenerateMonetPalette(ResolvePresetSeed("teal", color.NRGBA{}), true)
+	if sky.Primary == teal.Primary {
+		t.Fatalf("expected distinct Monet accent primaries for sky and teal seeds")
+	}
+	if sky.Canvas != darkZinc.Canvas {
+		t.Fatalf("chromatic accents must preserve clean neutral Office canvas")
+	}
+	light := GenerateMonetPalette(ResolvePresetSeed("amber", color.NRGBA{}), false)
+	if light.Dark || light.Text.R > 40 {
+		t.Fatalf("expected dark ink on light Office surface, got %+v", light.Text)
+	}
+}

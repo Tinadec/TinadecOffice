@@ -1,0 +1,182 @@
+name: Mobile release (standalone / experimental)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version override (default: desktop version from apps/desktop/package.json)'
+        required: false
+        default: ''
+        type: string
+      release_tag:
+        description: 'GitHub Release tag when publish_release=true (default: v<version>-mobile)'
+        required: false
+        default: ''
+        type: string
+      build_android:
+        description: 'Build Android APK & AAB'
+        required: false
+        default: true
+        type: boolean
+      android_target:
+        description: 'Android ABI target'
+        required: false
+        default: 'android'
+        type: choice
+        options:
+          - android
+          - android/arm64
+      build_ios:
+        description: 'Build iOS IPA (or simulator .app)'
+        required: false
+        default: true
+        type: boolean
+      ios_distribution:
+        description: 'iOS distribution mode (signed modes require Apple secrets; falls back to unsigned if omitted)'
+        required: false
+        default: 'unsigned'
+        type: choice
+        options:
+          - unsigned
+          - ad-hoc
+          - app-store
+          - simulator
+      publish_release:
+        description: 'Create an experimental standalone GitHub Prerelease (stable releases follow desktop-release.yml)'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  prepare:
+    name: Resolve mobile version (aligned with desktop)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      package_version: ${{ steps.meta.outputs.package_version }}
+      release_tag: ${{ steps.meta.outputs.release_tag }}
+      should_publish_release: ${{ steps.meta.outputs.should_publish_release }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Resolve version from apps/desktop/package.json
+        id: meta
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version || '' }}
+          INPUT_TAG: ${{ inputs.release_tag || '' }}
+          INPUT_PUBLISH: ${{ inputs.publish_release || false }}
+        run: |
+          set -euo pipefail
+          desktop_version="$(jq -r '.version // empty' apps/desktop/package.json)"
+          version="${INPUT_VERSION:-$desktop_version}"
+          version="${version#v}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid version: ${version}"
+            exit 1
+          fi
+          tag="${INPUT_TAG:-v${version}-mobile}"
+          {
+            echo "package_version=${version}"
+            echo "release_tag=${tag}"
+            echo "should_publish_release=${INPUT_PUBLISH}"
+          } >> "$GITHUB_OUTPUT"
+          echo "Prepared standalone mobile build: version=${version}, tag=${tag}, publish=${INPUT_PUBLISH}"
+
+  build:
+    needs: [prepare]
+    uses: ./.github/workflows/_mobile-build.yml
+    with:
+      package_version: ${{ needs.prepare.outputs.package_version }}
+      artifact_prefix: TinadecOffice-Mobile
+      retention_days: 14
+      build_android: ${{ inputs.build_android }}
+      android_target: ${{ inputs.android_target }}
+      build_ios: ${{ inputs.build_ios }}
+      ios_distribution: ${{ inputs.ios_distribution }}
+      prefer_signed_ios: false
+    secrets: inherit
+
+  release:
+    name: Publish Experimental Mobile Prerelease
+    needs: [prepare, build]
+    if: needs.prepare.outputs.should_publish_release == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Download Android artifacts
+        if: inputs.build_android
+        uses: actions/download-artifact@v8
+        with:
+          name: TinadecOffice-Mobile-Android
+          path: release-artifacts
+
+      - name: Download iOS artifacts
+        if: inputs.build_ios
+        uses: actions/download-artifact@v8
+        with:
+          name: TinadecOffice-Mobile-iOS
+          path: release-artifacts
+
+      - name: Generate SHA256SUMS
+        working-directory: release-artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          files=($(find . -maxdepth 1 -type f ! -name 'SHA256SUMS' -printf '%f\n' | sort))
+          if [[ ${#files[@]} -eq 0 ]]; then
+            echo "::error::No mobile release artifacts found to publish"
+            exit 1
+          fi
+          sha256sum "${files[@]}" > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Publish standalone mobile prerelease
+        working-directory: release-artifacts
+        shell: bash
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
+          PACKAGE_VERSION: ${{ needs.prepare.outputs.package_version }}
+          ANDROID_SIGNING: ${{ needs.build.outputs.android_signing_mode || 'skipped' }}
+          IOS_SIGNING: ${{ needs.build.outputs.ios_signing_mode || 'skipped' }}
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/mobile-release-notes.md" <<EOF
+          ## TinadecOffice Mobile \`${RELEASE_TAG}\` (Experimental Preview)
+
+          Version aligned with TinadecOffice Desktop \`v${PACKAGE_VERSION}\`. Future stable releases (\`vX.Y.Z\`) automatically bundle Mobile packages alongside Desktop in \`desktop-release.yml\`.
+
+          ### Packages
+          - **Android** (\`${ANDROID_SIGNING}\` signed): \`.apk\` (direct install) and \`.aab\` (Google Play)
+          - **iOS** (\`${IOS_SIGNING}\`): \`.ipa\` (arm64)
+          - **Checksums**: \`SHA256SUMS\`
+          EOF
+
+          mapfile -t assets < <(find . -maxdepth 1 -type f ! -name 'SHA256SUMS' -printf '%f\n' | sort)
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" SHA256SUMS "${assets[@]}" --clobber
+            gh release edit "$RELEASE_TAG" \
+              --prerelease \
+              --latest=false \
+              --notes-file "$RUNNER_TEMP/mobile-release-notes.md" \
+              --title "TinadecOffice Mobile ${RELEASE_TAG}"
+          else
+            gh release create "$RELEASE_TAG" \
+              SHA256SUMS "${assets[@]}" \
+              --prerelease \
+              --latest=false \
+              --target "$GITHUB_SHA" \
+              --title "TinadecOffice Mobile ${RELEASE_TAG}" \
+              --notes-file "$RUNNER_TEMP/mobile-release-notes.md"
+          fi

@@ -25,10 +25,14 @@ import { PeerDevServerLeaseManager } from './peerDevServerTunnel.js';
 import {
   buildSanitizedPeerCoreHeaders,
   evaluatePeerPolicy,
+  extractTargetCompanionConversationId,
   extractTargetSessionId,
   filterPeerCollectionResponse,
+  isCompanionSseBlockAllowed,
+  isPeerCollectionFilterPath,
   isPeerSitePath,
   normalizePeerAccessPolicy,
+  normalizePeerCompanionMode,
   type PeerAccessPolicy,
   type PeerControllerContext,
   type PeerPolicyEvent,
@@ -1036,6 +1040,29 @@ export class PeerTlsServer {
         }
       }
 
+      let companionIds: string[] | null = null;
+      if (normalizePeerCompanionMode(session.controller.policy.companion_mode) === 'selected') {
+        const targetConversationId = extractTargetCompanionConversationId(reqFrame.path);
+        if (targetConversationId) {
+          companionIds = await this.resolveCompanionConversationMembers(
+            targetConversationId,
+            abort.signal,
+            this.getHeader(reqFrame.headers, 'x-tinadec-storage-id'),
+          );
+          if (!companionIds) {
+            this.sendHttpProblemResponse(
+              session.connection,
+              streamId,
+              403,
+              'policy_denied',
+              'Companion conversation scope could not be verified.',
+              reqFrame.path,
+            );
+            return;
+          }
+        }
+      }
+
       const decision = evaluatePeerPolicy({
         kind: 'http',
         method: reqFrame.method,
@@ -1046,6 +1073,7 @@ export class PeerTlsServer {
         controller: session.controller,
         resolveStorageProjectId: (sid) => this.storageProjectCache.get(sid),
         sessionMeta,
+        companionIds,
       });
 
       if (!decision.allowed) {
@@ -1221,15 +1249,13 @@ export class PeerTlsServer {
         return;
       }
 
-      // Filter list responses (`/api/v1/projects`, `/api/v1/sessions`, `/api/v1/storage/scopes`) per policy.
+      // Filter list responses (projects, sessions, storage scopes, companion collections) per policy.
       if (
         reqFrame.method.toUpperCase() === 'GET' &&
         response.status >= 200 &&
         response.status < 300 &&
         contentType.includes('application/json') &&
-        (normPath === '/api/v1/projects' ||
-          normPath === '/api/v1/sessions' ||
-          normPath === '/api/v1/storage/scopes')
+        isPeerCollectionFilterPath(normPath)
       ) {
         const text = await response.text();
         let outBytes = Buffer.from(text, 'utf8');
@@ -1268,16 +1294,42 @@ export class PeerTlsServer {
 
       if (response.body) {
         const reader = response.body.getReader();
+        const filterCompanionSse =
+          normPath === '/api/v1/companion-events' &&
+          contentType.includes('text/event-stream') &&
+          normalizePeerCompanionMode(session.controller.policy.companion_mode) === 'selected';
         try {
-          while (!abort.signal.aborted && !session.connection.isClosed) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            if (value && value.byteLength > 0) {
-              // Slice into <= 1 MB chunks so no single chunk ever approaches the 32 MB frame cap.
-              const maxChunk = 1024 * 1024;
-              for (let off = 0; off < value.byteLength; off += maxChunk) {
-                const slice = value.subarray(off, Math.min(off + maxChunk, value.byteLength));
-                session.connection.sendFrame({ type: 'http.res.chunk', streamId }, slice);
+          if (filterCompanionSse) {
+            const decoder = new TextDecoder();
+            let buffer = '';
+            while (!abort.signal.aborted && !session.connection.isClosed) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              if (!value || value.byteLength === 0) continue;
+              buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+              let sepIdx: number;
+              while ((sepIdx = buffer.indexOf('\n\n')) >= 0) {
+                const rawBlock = buffer.slice(0, sepIdx);
+                buffer = buffer.slice(sepIdx + 2);
+                if (isCompanionSseBlockAllowed(rawBlock, session.controller.policy)) {
+                  session.connection.sendFrame(
+                    { type: 'http.res.chunk', streamId },
+                    Buffer.from(`${rawBlock}\n\n`, 'utf8'),
+                  );
+                }
+              }
+            }
+          } else {
+            while (!abort.signal.aborted && !session.connection.isClosed) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              if (value && value.byteLength > 0) {
+                // Slice into <= 1 MB chunks so no single chunk ever approaches the 32 MB frame cap.
+                const maxChunk = 1024 * 1024;
+                for (let off = 0; off < value.byteLength; off += maxChunk) {
+                  const slice = value.subarray(off, Math.min(off + maxChunk, value.byteLength));
+                  session.connection.sendFrame({ type: 'http.res.chunk', streamId }, slice);
+                }
               }
             }
           }
@@ -1584,6 +1636,43 @@ export class PeerTlsServer {
           : policy.revision ?? '1',
       policy,
     };
+  }
+
+  private async resolveCompanionConversationMembers(
+    conversationId: string,
+    signal: AbortSignal,
+    storageId?: string,
+  ): Promise<string[] | null> {
+    const fetchImpl = this.options.fetchImpl ?? fetch;
+    try {
+      const url = new URL(
+        `/api/v1/companion-conversations/${encodeURIComponent(conversationId)}`,
+        this.options.coreUrl(),
+      ).toString();
+      const res = await fetchImpl(url, {
+        headers: {
+          ...this.buildInternalCoreHeaders(),
+          'x-tinadec-principal': 'dev@local',
+          ...(storageId ? { 'x-tinadec-storage-id': storageId } : {}),
+        },
+        signal,
+        redirect: 'error',
+      });
+      if (!res.ok) return null;
+      const conv = (await res.json()) as Record<string, unknown>;
+      if (!conv || !Array.isArray(conv.members)) return null;
+      const ids: string[] = [];
+      for (const m of conv.members) {
+        if (!m || typeof m !== 'object') continue;
+        const rec = m as Record<string, unknown>;
+        if (rec.member_kind !== 'companion') continue;
+        const cid = typeof rec.companion_id === 'string' ? rec.companion_id.trim() : '';
+        if (cid) ids.push(cid);
+      }
+      return ids.length > 0 ? ids : null;
+    } catch {
+      return null;
+    }
   }
 
   private async resolveSessionScopeMetadata(

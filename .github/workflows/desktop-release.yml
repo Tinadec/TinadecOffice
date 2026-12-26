@@ -11,6 +11,11 @@ on:
         required: false
         default: true
         type: boolean
+      include_mobile:
+        description: "Also build Android & iOS mobile packages with the same release version"
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: read
@@ -83,10 +88,26 @@ jobs:
       run_smoke: ${{ github.event_name != 'workflow_dispatch' || inputs.run_smoke }}
       validate_stable_tag: ${{ needs.prepare.outputs.is_tag_release == 'true' }}
 
+  build-mobile:
+    if: github.event_name != 'workflow_dispatch' || inputs.include_mobile
+    needs: [prepare]
+    uses: ./.github/workflows/_mobile-build.yml
+    with:
+      package_version: ${{ needs.prepare.outputs.package_version }}
+      artifact_prefix: TinadecOffice-Mobile
+      retention_days: 14
+      prefer_signed_ios: true
+    secrets: inherit
+
   release:
     name: Publish GitHub Release
-    if: needs.prepare.outputs.is_tag_release == 'true'
-    needs: [prepare, build]
+    if: >-
+      always() &&
+      needs.prepare.outputs.is_tag_release == 'true' &&
+      needs.prepare.result == 'success' &&
+      needs.build.result == 'success' &&
+      (needs.build-mobile.result == 'success' || needs.build-mobile.result == 'skipped')
+    needs: [prepare, build, build-mobile]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -114,6 +135,20 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: TinadecOffice-osx-arm64
+          path: release-artifacts
+
+      - name: Download verified Android mobile package
+        if: needs.build-mobile.result == 'success'
+        uses: actions/download-artifact@v8
+        with:
+          name: TinadecOffice-Mobile-Android
+          path: release-artifacts
+
+      - name: Download verified iOS mobile package
+        if: needs.build-mobile.result == 'success'
+        uses: actions/download-artifact@v8
+        with:
+          name: TinadecOffice-Mobile-iOS
           path: release-artifacts
 
       - name: Merge the Office channel catalogs

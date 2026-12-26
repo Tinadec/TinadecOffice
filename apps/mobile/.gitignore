@@ -1,0 +1,12 @@
+# Local preview executables & MyGo packaging outputs
+tinadec-mobile.exe
+tinadec-mobile
+dist/
+.mygo/
+*.apk
+*.aab
+*.ipa
+*.jks
+*.keystore
+*.p12
+*.mobileprovision

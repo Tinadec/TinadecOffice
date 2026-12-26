@@ -1,0 +1,384 @@
+name: Reusable Mobile Build (Android & iOS)
+
+on:
+  workflow_call:
+    inputs:
+      package_version:
+        description: 'Version string matching desktop release (e.g. 0.6.4 or 0.6.4-mobile.1)'
+        required: true
+        type: string
+      artifact_prefix:
+        description: 'Uploaded artifact name prefix'
+        required: false
+        default: 'TinadecOffice-Mobile'
+        type: string
+      retention_days:
+        description: 'Artifact retention in days'
+        required: false
+        default: 14
+        type: number
+      checkout_ref:
+        description: 'Optional git ref/SHA to check out'
+        required: false
+        default: ''
+        type: string
+      build_android:
+        description: 'Build Android APK & AAB'
+        required: false
+        default: true
+        type: boolean
+      android_target:
+        description: 'Android target (android | android/arm64)'
+        required: false
+        default: 'android'
+        type: string
+      build_ios:
+        description: 'Build iOS IPA (or simulator .app)'
+        required: false
+        default: true
+        type: boolean
+      ios_distribution:
+        description: 'iOS distribution mode (unsigned | ad-hoc | app-store | simulator)'
+        required: false
+        default: 'unsigned'
+        type: string
+      prefer_signed_ios:
+        description: 'Automatically use signed app-store/ad-hoc iOS build when Apple secrets exist'
+        required: false
+        default: true
+        type: boolean
+    secrets:
+      ANDROID_KEYSTORE_BASE64:
+        required: false
+      MYGO_ANDROID_KEYSTORE_PASSWORD:
+        required: false
+      ANDROID_KEY_ALIAS:
+        required: false
+      MYGO_ANDROID_KEY_PASSWORD:
+        required: false
+      IOS_CERTIFICATE_P12_BASE64:
+        required: false
+      IOS_CERTIFICATE_PASSWORD:
+        required: false
+      IOS_PROVISIONING_PROFILE_BASE64:
+        required: false
+    outputs:
+      android_signing_mode:
+        description: 'Android signing mode used (release | debug)'
+        value: ${{ jobs.build-android.outputs.signing_mode }}
+      ios_signing_mode:
+        description: 'iOS signing mode used (app-store | ad-hoc | unsigned | simulator)'
+        value: ${{ jobs.build-ios.outputs.signing_mode }}
+
+permissions:
+  contents: read
+
+env:
+  GOTOOLCHAIN: auto
+
+jobs:
+  test-mobile:
+    name: Mobile Go vet & tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.checkout_ref }}
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/mobile/go.mod
+          cache-dependency-path: apps/mobile/go.sum
+
+      - name: Run mobile Go vet & race tests
+        working-directory: apps/mobile
+        run: |
+          set -euo pipefail
+          go vet ./...
+          go test -race -count=1 -timeout 60s ./...
+
+  build-android:
+    name: Build Mobile Android (APK & AAB)
+    needs: [test-mobile]
+    if: inputs.build_android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    outputs:
+      signing_mode: ${{ steps.sign.outputs.signing_mode }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.checkout_ref }}
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/mobile/go.mod
+          cache-dependency-path: apps/mobile/go.sum
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Cache Gradle packages
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-mobile-${{ runner.os }}-${{ hashFiles('apps/mobile/go.sum', 'apps/mobile/mygo.json') }}
+          restore-keys: |
+            gradle-mobile-${{ runner.os }}-
+
+      - name: Verify Android SDK & NDK toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [[ ! -d "$sdk/platforms" ]]; then
+            echo "::error::Android SDK not found at ${sdk}"
+            exit 1
+          fi
+          echo "ANDROID_HOME=${sdk}" >> "$GITHUB_ENV"
+
+          ndk="$(ls -1d "${sdk}"/ndk/* 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [[ -z "$ndk" ]]; then
+            echo "No Android NDK preinstalled; installing ndk;27.2.12479018..."
+            yes | "${sdk}/cmdline-tools/latest/bin/sdkmanager" --sdk_root="${sdk}" "ndk;27.2.12479018" >/dev/null
+            ndk="${sdk}/ndk/27.2.12479018"
+          fi
+          echo "ANDROID_NDK_HOME=${ndk}" >> "$GITHUB_ENV"
+          echo "Using ANDROID_HOME=${sdk}, ANDROID_NDK_HOME=${ndk}"
+
+      - name: Configure optional Android release keystore
+        id: sign
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.MYGO_ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          cp apps/mobile/mygo.json "${RUNNER_TEMP}/mygo.json.orig"
+          if [[ -n "$KEYSTORE_B64" && -n "$KEYSTORE_PASS" ]]; then
+            ks_path="${RUNNER_TEMP}/android-release.jks"
+            printf '%s' "$KEYSTORE_B64" | base64 --decode > "$ks_path"
+            chmod 600 "$ks_path"
+            alias_name="${KEY_ALIAS:-tinadec}"
+            jq --arg ks "$ks_path" --arg alias "$alias_name" \
+              '.android.keystore = $ks | .android.keyAlias = $alias' \
+              "${RUNNER_TEMP}/mygo.json.orig" > apps/mobile/mygo.json
+            echo "signing_mode=release" >> "$GITHUB_OUTPUT"
+            echo "Configured Android release keystore signing (alias=${alias_name})."
+          else
+            echo "signing_mode=debug" >> "$GITHUB_OUTPUT"
+            echo "ANDROID_KEYSTORE_BASE64 not set; building debug-signed APK/AAB for sideloading & QA."
+          fi
+
+      - name: Build Android APK and AAB with MyGo
+        working-directory: apps/mobile
+        shell: bash
+        env:
+          PACKAGE_VERSION: ${{ inputs.package_version }}
+          ANDROID_TARGET: ${{ inputs.android_target }}
+          MYGO_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.MYGO_ANDROID_KEYSTORE_PASSWORD }}
+          MYGO_ANDROID_KEY_PASSWORD: ${{ secrets.MYGO_ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          go tool mygo doctor || true
+          go tool mygo build -platform "${ANDROID_TARGET}" -version "${PACKAGE_VERSION}" -o dist .
+
+      - name: Clean up temporary keystore and restore mygo.json
+        if: always()
+        shell: bash
+        run: |
+          rm -f "${RUNNER_TEMP}/android-release.jks"
+          if [[ -f "${RUNNER_TEMP}/mygo.json.orig" ]]; then
+            mv -f "${RUNNER_TEMP}/mygo.json.orig" apps/mobile/mygo.json
+          fi
+
+      - name: Stage Android artifacts
+        shell: bash
+        env:
+          SIGNING_MODE: ${{ steps.sign.outputs.signing_mode }}
+        run: |
+          set -euo pipefail
+          mkdir -p staging-android
+          shopt -s nullglob
+          files=(apps/mobile/dist/android/*.apk apps/mobile/dist/android/*.aab)
+          if [[ ${#files[@]} -eq 0 ]]; then
+            echo "::error::No .apk or .aab produced under apps/mobile/dist/android"
+            ls -la apps/mobile/dist || true
+            exit 1
+          fi
+          for f in "${files[@]}"; do
+            cp -v "$f" staging-android/
+          done
+          {
+            echo "### Android Build (${SIGNING_MODE} signed)"
+            ls -lh staging-android
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Android artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.artifact_prefix }}-Android
+          path: staging-android
+          retention-days: ${{ inputs.retention_days }}
+          if-no-files-found: error
+
+  build-ios:
+    name: Build Mobile iOS (IPA)
+    needs: [test-mobile]
+    if: inputs.build_ios
+    runs-on: macos-15
+    timeout-minutes: 35
+    outputs:
+      signing_mode: ${{ steps.sign.outputs.signing_mode }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.checkout_ref }}
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/mobile/go.mod
+          cache-dependency-path: apps/mobile/go.sum
+
+      - name: Verify Xcode & iOS SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcode-select -p
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Configure iOS distribution & optional Apple signing
+        id: sign
+        shell: bash
+        env:
+          REQUESTED_DIST: ${{ inputs.ios_distribution }}
+          PREFER_SIGNED: ${{ inputs.prefer_signed_ios }}
+          CERT_P12_B64: ${{ secrets.IOS_CERTIFICATE_P12_BASE64 }}
+          CERT_PASS: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          PROFILE_B64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+        run: |
+          set -euo pipefail
+          cp apps/mobile/mygo.json "${RUNNER_TEMP}/mygo.json.orig"
+
+          if [[ "$REQUESTED_DIST" == "simulator" ]]; then
+            echo "signing_mode=simulator" >> "$GITHUB_OUTPUT"
+            echo "ios_target=ios/simulator" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ -n "$CERT_P12_B64" && -n "$PROFILE_B64" && ( "$REQUESTED_DIST" != "unsigned" || "$PREFER_SIGNED" == "true" ) ]]; then
+            dist_mode="$REQUESTED_DIST"
+            if [[ "$dist_mode" == "unsigned" ]]; then
+              dist_mode="app-store"
+            fi
+
+            keychain_path="${RUNNER_TEMP}/mygo-ios.keychain-db"
+            keychain_pass="$(uuidgen)"
+            p12_path="${RUNNER_TEMP}/ios-cert.p12"
+            prof_tmp="${RUNNER_TEMP}/ios.mobileprovision"
+
+            printf '%s' "$CERT_P12_B64" | base64 --decode > "$p12_path"
+            printf '%s' "$PROFILE_B64" | base64 --decode > "$prof_tmp"
+
+            security create-keychain -p "$keychain_pass" "$keychain_path"
+            security set-keychain-settings -lut 21600 "$keychain_path"
+            security unlock-keychain -p "$keychain_pass" "$keychain_path"
+            security import "$p12_path" -P "$CERT_PASS" -A -t cert -f pkcs12 -k "$keychain_path"
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_pass" "$keychain_path"
+            security list-keychain -d user -s "$keychain_path" login.keychain-db
+
+            prof_uuid="$(security cms -D -i "$prof_tmp" | plutil -extract UUID raw -)"
+            prof_dir="${HOME}/Library/MobileDevice/Provisioning Profiles"
+            mkdir -p "$prof_dir"
+            cp "$prof_tmp" "${prof_dir}/${prof_uuid}.mobileprovision"
+            echo "INSTALLED_PROFILE_PATH=${prof_dir}/${prof_uuid}.mobileprovision" >> "$GITHUB_ENV"
+
+            jq --arg dist "$dist_mode" --arg prof "$prof_uuid" \
+              '.ios.distribution = $dist | .ios.provisioningProfile = $prof' \
+              "${RUNNER_TEMP}/mygo.json.orig" > apps/mobile/mygo.json
+
+            echo "signing_mode=${dist_mode}" >> "$GITHUB_OUTPUT"
+            echo "ios_target=ios" >> "$GITHUB_OUTPUT"
+            echo "Configured iOS signed distribution (${dist_mode}, profile=${prof_uuid})."
+          else
+            jq '.ios.distribution = "unsigned" | del(.ios.provisioningProfile)' \
+              "${RUNNER_TEMP}/mygo.json.orig" > apps/mobile/mygo.json
+            echo "signing_mode=unsigned" >> "$GITHUB_OUTPUT"
+            echo "ios_target=ios" >> "$GITHUB_OUTPUT"
+            echo "Building unsigned arm64 .ipa (ready for sideloading / re-signing)."
+          fi
+
+      - name: Build iOS package with MyGo
+        working-directory: apps/mobile
+        shell: bash
+        env:
+          PACKAGE_VERSION: ${{ inputs.package_version }}
+          IOS_TARGET: ${{ steps.sign.outputs.ios_target }}
+        run: |
+          set -euo pipefail
+          go tool mygo build -platform "${IOS_TARGET}" -version "${PACKAGE_VERSION}" -o dist .
+
+      - name: Clean up ephemeral keychain, secrets, and mygo.json
+        if: always()
+        shell: bash
+        run: |
+          security delete-keychain "${RUNNER_TEMP}/mygo-ios.keychain-db" 2>/dev/null || true
+          rm -f "${RUNNER_TEMP}/ios-cert.p12" "${RUNNER_TEMP}/ios.mobileprovision"
+          if [[ -n "${INSTALLED_PROFILE_PATH:-}" ]]; then
+            rm -f "${INSTALLED_PROFILE_PATH}"
+          fi
+          if [[ -f "${RUNNER_TEMP}/mygo.json.orig" ]]; then
+            mv -f "${RUNNER_TEMP}/mygo.json.orig" apps/mobile/mygo.json
+          fi
+
+      - name: Stage iOS artifacts
+        shell: bash
+        env:
+          PACKAGE_VERSION: ${{ inputs.package_version }}
+          SIGNING_MODE: ${{ steps.sign.outputs.signing_mode }}
+        run: |
+          set -euo pipefail
+          mkdir -p staging-ios
+          if [[ "$SIGNING_MODE" == "simulator" ]]; then
+            sim_app="$(find apps/mobile/dist/ios-simulator -maxdepth 2 -name '*.app' | head -n 1 || true)"
+            if [[ -z "$sim_app" ]]; then
+              echo "::error::No simulator .app found under apps/mobile/dist/ios-simulator"
+              exit 1
+            fi
+            ditto -c -k --sequesterRsrc --keepParent "$sim_app" "staging-ios/tinadecoffice-${PACKAGE_VERSION}-ios-simulator.app.zip"
+          else
+            shopt -s nullglob
+            ipas=(apps/mobile/dist/ios-arm64/*.ipa)
+            if [[ ${#ipas[@]} -eq 0 ]]; then
+              echo "::error::No .ipa produced under apps/mobile/dist/ios-arm64"
+              ls -la apps/mobile/dist || true
+              exit 1
+            fi
+            for f in "${ipas[@]}"; do
+              base="$(basename "$f")"
+              if [[ "$SIGNING_MODE" == "unsigned" ]]; then
+                cp -v "$f" "staging-ios/${base%.ipa}-unsigned.ipa"
+              else
+                cp -v "$f" "staging-ios/${base}"
+              fi
+            done
+          fi
+          {
+            echo "### iOS Build (${SIGNING_MODE})"
+            ls -lh staging-ios
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload iOS artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.artifact_prefix }}-iOS
+          path: staging-ios
+          retention-days: ${{ inputs.retention_days }}
+          if-no-files-found: error

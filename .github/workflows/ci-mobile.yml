@@ -1,0 +1,60 @@
+name: CI — Mobile Client
+
+on:
+  pull_request:
+    paths:
+      - 'apps/mobile/**'
+      - 'TinadecGateway/src/peers/**'
+      - '.github/workflows/ci-mobile.yml'
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-mobile-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GOTOOLCHAIN: auto
+
+jobs:
+  mobile-check:
+    name: Mobile Go Vet, Tests & Cross-Compile
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/mobile/go.mod
+          cache-dependency-path: apps/mobile/go.sum
+
+      - name: Verify mobile manifest and app icon
+        shell: bash
+        run: |
+          set -euo pipefail
+          jq -e '.name and .identifier and .version and .icon' mygo.json >/dev/null
+          test -s icon.png
+
+      - name: Go vet
+        run: go vet ./...
+
+      - name: Go test (race)
+        run: go test -race -count=1 -timeout 60s ./...
+
+      - name: Cross-compile sanity check (desktop preview targets)
+        shell: bash
+        run: |
+          set -euo pipefail
+          for target in "windows/amd64" "linux/amd64" "darwin/arm64"; do
+            goos="${target%/*}"
+            goarch="${target#*/}"
+            echo "Checking compile for ${goos}/${goarch}..."
+            CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" go build -o /dev/null .
+          done

@@ -57,6 +57,8 @@ export interface PolicyEvaluationInput {
   resolveStorageProjectId?: (storageId: string) => string | null | undefined;
   /** Optional session metadata lookup for selected workspaces & sync_all_sessions=0 checks. */
   sessionMeta?: SessionScopeMetadata | null;
+  /** Optional resolved companion IDs participating in a target conversation (for companion_mode='selected'). */
+  companionIds?: readonly string[] | null;
 }
 
 export type PolicyDecision =
@@ -155,6 +157,186 @@ function normalizePath(rawPath: string): string {
   return collapsed.length > 1 && collapsed.endsWith('/') ? collapsed.slice(0, -1) : collapsed;
 }
 
+export function isCompanionDomainPath(path: string): boolean {
+  const lower = normalizePath(path).toLowerCase();
+  return (
+    lower === '/api/v1/companions' ||
+    lower.startsWith('/api/v1/companions/') ||
+    lower.startsWith('/api/v1/companion-') ||
+    lower === '/api/companions' ||
+    lower.startsWith('/api/companions/')
+  );
+}
+
+/**
+ * Extract target companionId from `/api/v1/companions/:companionId...` (excluding static `/activity`).
+ */
+export function extractTargetCompanionId(path: string): string | null {
+  const norm = normalizePath(path);
+  const match = /^\/api\/v1\/companions\/([^/]+)(?:\/|$)/i.exec(norm);
+  if (!match) return null;
+  const candidate = decodeURIComponent(match[1]!).trim();
+  if (!candidate || candidate.toLowerCase() === 'activity') return null;
+  return candidate;
+}
+
+/**
+ * Extract target conversationId from `/api/v1/companion-conversations/:conversationId...`
+ * or `/api/companions/conversations/:conversationId...`.
+ */
+export function extractTargetCompanionConversationId(path: string): string | null {
+  const norm = normalizePath(path);
+  const v1Match = /^\/api\/v1\/companion-conversations\/([^/]+)(?:\/|$)/i.exec(norm);
+  if (v1Match) return decodeURIComponent(v1Match[1]!).trim() || null;
+  const aliasMatch = /^\/api\/companions\/conversations\/([^/]+)(?:\/|$)/i.exec(norm);
+  if (aliasMatch) return decodeURIComponent(aliasMatch[1]!).trim() || null;
+  return null;
+}
+
+function checkCompanionCapability(
+  method: string,
+  path: string,
+  search: URLSearchParams,
+  bodyJson: Record<string, unknown> | null | undefined,
+  policy: PeerAccessPolicy,
+  resolvedCompanionIds?: readonly string[] | null,
+): string | null {
+  if (!isCompanionDomainPath(path)) return null;
+
+  const lower = path.toLowerCase();
+  const upperMethod = method.toUpperCase();
+  const isMutation = upperMethod !== 'GET' && upperMethod !== 'HEAD' && upperMethod !== 'OPTIONS';
+
+  // Global companion settings and BYO Cubism SDK mutations are owner-only.
+  if (isMutation && lower === '/api/v1/companion-settings') {
+    if (policy.role !== 'owner') {
+      return 'Modifying global companion settings requires owner role.';
+    }
+  }
+  if (
+    isMutation &&
+    (lower === '/api/v1/companion-avatars/sdk' || lower.startsWith('/api/v1/companion-avatars/sdk/'))
+  ) {
+    if (policy.role !== 'owner') {
+      return 'Managing the Live2D Cubism SDK requires owner role.';
+    }
+  }
+
+  const companionMode = normalizePeerCompanionMode(policy.companion_mode);
+  if (companionMode === 'none') {
+    return 'Companion access is disabled for this peer policy.';
+  }
+  if (companionMode === 'all') {
+    return null;
+  }
+
+  const allowedCompanions = parseAllowedCompanionIds(policy);
+
+  // Creating new companions is disallowed when restricted to a fixed companion whitelist.
+  if (lower === '/api/v1/companions' && upperMethod === 'POST') {
+    return "Creating companions is disabled when companion_mode is 'selected'.";
+  }
+
+  // Direct `/api/v1/companions/:companionId...`
+  const targetCompanionId = extractTargetCompanionId(path);
+  if (targetCompanionId && !allowedCompanions.has(targetCompanionId)) {
+    return `Companion '${targetCompanionId}' is not authorized by selected companion whitelist.`;
+  }
+
+  // Query / body companion ID selectors
+  const queryCompanionId = (search.get('companion_id') ?? search.get('companionId'))?.trim();
+  if (queryCompanionId && !allowedCompanions.has(queryCompanionId)) {
+    return `Companion '${queryCompanionId}' is not authorized by selected companion whitelist.`;
+  }
+  if (bodyJson) {
+    for (const key of ['companion_id', 'companionId', 'proposer_id', 'target_companion_id', 'actor_companion_id']) {
+      const raw = bodyJson[key];
+      const val = typeof raw === 'string' ? raw.trim() : '';
+      if (val && !allowedCompanions.has(val)) {
+        return `Companion '${val}' is not authorized by selected companion whitelist.`;
+      }
+    }
+  }
+
+  // Resolved conversation participant companion IDs (fail-closed: every member must be allowed).
+  if (resolvedCompanionIds && resolvedCompanionIds.length > 0) {
+    for (const cid of resolvedCompanionIds) {
+      if (!allowedCompanions.has(cid)) {
+        return `Conversation member companion '${cid}' is not authorized by selected companion whitelist.`;
+      }
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Evaluate whether a raw companion SSE event block (`event: ... \n data: ...`) may be sent
+ * to a controller whose `companion_mode` is `'selected'`. Returns true when allowed.
+ */
+export function isCompanionSseBlockAllowed(block: string, policy: PeerAccessPolicy): boolean {
+  const mode = normalizePeerCompanionMode(policy.companion_mode);
+  if (mode === 'all') return true;
+  if (mode === 'none') return false;
+
+  const allowed = parseAllowedCompanionIds(policy);
+  let eventName = '';
+  const dataLines: string[] = [];
+  for (const line of block.replace(/\r\n/g, '\n').split('\n')) {
+    if (!line || line.startsWith(':')) continue;
+    const idx = line.indexOf(':');
+    const key = idx < 0 ? line : line.slice(0, idx);
+    const val = idx < 0 ? '' : line.slice(idx + 1).replace(/^ /, '');
+    if (key === 'event') eventName = val.trim();
+    else if (key === 'data') dataLines.push(val);
+  }
+  // Keep heartbeats/comments flowing.
+  if (dataLines.length === 0) return true;
+  if (eventName === 'companion.heartbeat' || eventName === 'heartbeat') return true;
+  try {
+    const parsed = JSON.parse(dataLines.join('\n')) as Record<string, unknown>;
+    const payload =
+      parsed.payload && typeof parsed.payload === 'object' && !Array.isArray(parsed.payload)
+        ? (parsed.payload as Record<string, unknown>)
+        : parsed;
+    const candidateIds: string[] = [];
+    for (const key of ['companion_id', 'companionId', 'actor_companion_id', 'target_companion_id', 'proposer_id']) {
+      const val = payload[key] ?? parsed[key];
+      if (typeof val === 'string' && val.trim()) candidateIds.push(val.trim());
+    }
+    if (candidateIds.length === 0) {
+      // Allow non-companion-specific settings events; fail closed on unknown event payloads.
+      return eventName === 'companion.settings';
+    }
+    return candidateIds.every((id) => allowed.has(id));
+  } catch {
+    return false;
+  }
+}
+
+function isCompanionCollectionPath(normLower: string): boolean {
+  return (
+    normLower === '/api/v1/companions' ||
+    normLower === '/api/v1/companions/activity' ||
+    normLower === '/api/v1/companion-conversations' ||
+    normLower === '/api/v1/companion-connections' ||
+    normLower === '/api/v1/companion-recruitments'
+  );
+}
+
+export function isPeerCollectionFilterPath(path: string): boolean {
+  const normLower = normalizePath(path).toLowerCase();
+  return (
+    normLower === '/api/v1/projects' ||
+    normLower === '/api/v1/sessions' ||
+    normLower === '/api/v1/storage/scopes' ||
+    isCompanionCollectionPath(normLower)
+  );
+}
+
+/**
+ * Check whether an incoming path belongs to the peer site path space.
+ */
 export function isPeerSitePath(path: string): boolean {
   if (!path.startsWith('/') || path.startsWith('//') || /[?#\\\x00-\x20]|%2f|%5c/i.test(path)) return false;
   try { return !decodeURIComponent(path).split('/').some(segment => segment === '.' || segment === '..'); }
@@ -415,6 +597,18 @@ export function evaluatePeerPolicy(input: PolicyEvaluationInput): PolicyDecision
       ? input.query
       : new URLSearchParams(typeof input.query === 'string' ? input.query.replace(/^\?/, '') : '');
 
+  const companionReason = checkCompanionCapability(
+    input.method,
+    path,
+    search,
+    input.bodyJson,
+    policy,
+    input.companionIds,
+  );
+  if (companionReason) {
+    return deny(companionReason);
+  }
+
   if (input.kind === 'ws') {
     if (path === '/ws/terminal') {
       if (policy.role !== 'owner' && !(search.get('terminal_session_id')?.trim() && search.get('run_id')?.trim() && input.sessionMeta))
@@ -549,6 +743,57 @@ export function filterPeerCollectionResponse(
   const allowedWorkspaces = selectedMode ? parseAllowedWorkspaceIds(policy) : null;
   const allowNonWorkspace = toBoolFlag(policy.allow_non_workspace_sessions, false);
   const syncAllSessions = toBoolFlag(policy.sync_all_sessions, false);
+
+  const companionMode = normalizePeerCompanionMode(policy.companion_mode);
+  const allowedCompanions = companionMode === 'selected' ? parseAllowedCompanionIds(policy) : null;
+
+  if (isCompanionCollectionPath(norm) && Array.isArray(data)) {
+    if (companionMode === 'none') return [];
+    if (companionMode === 'selected' && allowedCompanions) {
+      if (norm === '/api/v1/companions') {
+        return data.filter((item) => {
+          if (!item || typeof item !== 'object') return false;
+          const id = String((item as Record<string, unknown>).id ?? '').trim();
+          return id.length > 0 && allowedCompanions.has(id);
+        });
+      }
+      if (norm === '/api/v1/companions/activity' || norm === '/api/v1/companion-connections') {
+        return data.filter((item) => {
+          if (!item || typeof item !== 'object') return false;
+          const cid = String((item as Record<string, unknown>).companion_id ?? '').trim();
+          return cid.length > 0 && allowedCompanions.has(cid);
+        });
+      }
+      if (norm === '/api/v1/companion-recruitments') {
+        return data.filter((item) => {
+          if (!item || typeof item !== 'object') return false;
+          const rec = item as Record<string, unknown>;
+          const proposerId = String(rec.proposer_id ?? '').trim();
+          const createdId = String(rec.created_companion_id ?? '').trim();
+          if (proposerId && !allowedCompanions.has(proposerId)) return false;
+          if (createdId && !allowedCompanions.has(createdId)) return false;
+          return proposerId.length > 0 || createdId.length > 0;
+        });
+      }
+      if (norm === '/api/v1/companion-conversations') {
+        return data.filter((item) => {
+          if (!item || typeof item !== 'object') return false;
+          const members = (item as Record<string, unknown>).members;
+          if (!Array.isArray(members)) return false;
+          const companionMembers = members.filter(
+            (m): m is Record<string, unknown> =>
+              Boolean(m) && typeof m === 'object' && (m as Record<string, unknown>).member_kind === 'companion',
+          );
+          if (companionMembers.length === 0) return false;
+          return companionMembers.every((m) => {
+            const cid = String(m.companion_id ?? '').trim();
+            return cid.length > 0 && allowedCompanions.has(cid);
+          });
+        });
+      }
+    }
+    return data;
+  }
 
   if (norm === '/api/v1/projects' && selectedMode && Array.isArray(data)) {
     return data.filter((item) => {

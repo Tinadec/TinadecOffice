@@ -494,4 +494,76 @@ describe('PeerDevicesSection unified Interconnect & Collaboration Network', () =
       }),
     )
   })
+
+  it('renders mobile tinadec://pair QR card and switches official/custom/off relay fallback', async () => {
+    window.localStorage.removeItem('tinadec.peer.mobileRelayPref.v1')
+    const writeTextMock = vi.fn<(text: string) => Promise<void>>(async () => {})
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: writeTextMock },
+      configurable: true,
+    })
+
+    const validFp = 'ab'.repeat(32)
+    getPeerInboundSettingsMock.mockResolvedValue({
+      enabled: true,
+      local_device_id: 'desk-local-1',
+      display_name: 'Studio Desktop',
+      listen_port: 48735,
+      configured_port: 48735,
+      local_fingerprint: validFp,
+      reachable_addresses: ['192.168.1.50:48735'],
+      firewall_hint: null,
+    })
+    getPeerPairingCodeMock.mockResolvedValue({
+      active: true,
+      pairing_code: '654321',
+      expires_at: new Date(Date.now() + 240_000).toISOString(),
+      remaining_attempts: 5,
+    })
+
+    const wrapper = mount(PeerDevicesSection, {
+      global: {
+        plugins: [makeI18n()],
+        stubs: {
+          PeerDeviceBadge: true,
+          PeerPairingModal: true,
+          PeerMountWorkspaceModal: true,
+          InfoTip: true,
+        },
+      },
+    })
+    wrappers.push(wrapper)
+    await flushPromises()
+
+    // QR card and SVG rendered with Official Relay by default
+    expect(wrapper.find('[data-testid="peer-mobile-pair-card"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="peer-mobile-qr"] svg path').attributes('d')).toBeTruthy()
+
+    await wrapper.get('[data-testid="peer-copy-mobile-uri-btn"]').trigger('click')
+    await flushPromises()
+    expect(writeTextMock).toHaveBeenLastCalledWith(
+      expect.stringContaining('tinadec://pair?'),
+    )
+    const officialCopied = String(writeTextMock.mock.calls.at(-1)?.[0] ?? '')
+    expect(new URL(officialCopied).searchParams.get('relay')).toBe('relay+https://relay.tinadec.dev')
+    expect(new URL(officialCopied).searchParams.get('fp')).toBe(validFp)
+
+    // Switch to Custom Relay
+    await wrapper.get('[data-testid="peer-mobile-relay-custom"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="peer-mobile-relay-custom-input"]').setValue('relay+https://relay.custom.dev')
+    await flushPromises()
+    await wrapper.get('[data-testid="peer-copy-mobile-uri-btn"]').trigger('click')
+    await flushPromises()
+    const customCopied = String(writeTextMock.mock.calls.at(-1)?.[0] ?? '')
+    expect(new URL(customCopied).searchParams.get('relay')).toBe('relay+https://relay.custom.dev')
+
+    // Switch to LAN/P2P only (relay off)
+    await wrapper.get('[data-testid="peer-mobile-relay-off"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="peer-copy-mobile-uri-btn"]').trigger('click')
+    await flushPromises()
+    const lanOnlyCopied = String(writeTextMock.mock.calls.at(-1)?.[0] ?? '')
+    expect(new URL(lanOnlyCopied).searchParams.get('relay')).toBeNull()
+  })
 })
