@@ -59,20 +59,36 @@ internal static class WindowsSandboxSetup
 
         try
         {
-            using var proc = Process.Start(psi);
-            if (proc is not null)
+            // ShellExecuteEx ("runas") blocks synchronously inside Process.Start while the UAC
+            // prompt waits for input (often ~120s), so bound Start itself with timeoutCts.
+            var startTask = Task.Run(() => Process.Start(psi), CancellationToken.None);
+            Process? proc;
+            try
             {
-                try { await proc.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false); }
-                catch (OperationCanceledException)
+                proc = await startTask.WaitAsync(timeoutCts.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                if (!ct.IsCancellationRequested)
+                    throw new InvalidOperationException($"UAC elevation timed out after {(int)UacElevationTimeout.TotalSeconds}s. Run sandbox setup interactively before using shell commands.");
+                throw;
+            }
+            using (proc)
+            {
+                if (proc is not null)
                 {
-                    try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException) { }
-                    if (!ct.IsCancellationRequested)
-                        throw new InvalidOperationException($"UAC elevation timed out after {(int)UacElevationTimeout.TotalSeconds}s. Run sandbox setup interactively before using shell commands.");
-                    throw;
+                    try { await proc.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false); }
+                    catch (OperationCanceledException)
+                    {
+                        try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException) { }
+                        if (!ct.IsCancellationRequested)
+                            throw new InvalidOperationException($"UAC elevation timed out after {(int)UacElevationTimeout.TotalSeconds}s. Run sandbox setup interactively before using shell commands.");
+                        throw;
+                    }
+                    if (proc.ExitCode != 0)
+                        throw new InvalidOperationException($"Sandbox setup process exited with code {proc.ExitCode}.");
                 }
             }
-            if (proc is not null && proc.ExitCode != 0)
-                throw new InvalidOperationException($"Sandbox setup process exited with code {proc.ExitCode}.");
         }
         catch (Exception ex) when (ex is not InvalidOperationException and not OperationCanceledException)
         {

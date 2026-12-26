@@ -12,7 +12,7 @@ public sealed class GitWorktreeToolsTests
         using var repo = new TempGitRepo("git-worktree");
         repo.SeedInitialCommit();
         repo.RunGit("branch", "topic");
-        var result = await GitWorktreeMutationTools.CreateAsync(new GitWorktreeMutationArgs
+        var result = await GitWorktreeMutationTools.CreateAsync(new GitWorktreeCreateArgs
         {
             RepositoryPath = repo,
             Branch = "topic",
@@ -30,7 +30,7 @@ public sealed class GitWorktreeToolsTests
         using var repo = new TempGitRepo("git-worktree");
         repo.SeedInitialCommit();
         repo.CommitFile("a.txt", "v1\n", "second");
-        var result = await GitWorktreeMutationTools.CreateAsync(new GitWorktreeMutationArgs
+        var result = await GitWorktreeMutationTools.CreateAsync(new GitWorktreeCreateArgs
         {
             RepositoryPath = repo,
             Branch = "fresh",
@@ -47,7 +47,7 @@ public sealed class GitWorktreeToolsTests
     {
         using var repo = new TempGitRepo("git-worktree");
         repo.SeedInitialCommit();
-        var result = await GitWorktreeMutationTools.CreateAsync(new GitWorktreeMutationArgs
+        var result = await GitWorktreeMutationTools.CreateAsync(new GitWorktreeCreateArgs
         {
             RepositoryPath = repo,
             Branch = "feature/x",
@@ -64,7 +64,7 @@ public sealed class GitWorktreeToolsTests
         using var repo = new TempGitRepo("git-worktree");
         repo.SeedInitialCommit();
         var escaping = System.IO.Path.Combine(repo.Path, "..", "escape-target");
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => GitWorktreeMutationTools.CreateAsync(new GitWorktreeMutationArgs
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => GitWorktreeMutationTools.CreateAsync(new GitWorktreeCreateArgs
         {
             RepositoryPath = repo,
             Branch = "topic",
@@ -79,7 +79,7 @@ public sealed class GitWorktreeToolsTests
         using var repo = new TempGitRepo("git-worktree");
         repo.SeedInitialCommit();
         repo.RunGit("branch", "topic");
-        var create = await GitWorktreeMutationTools.CreateAsync(new GitWorktreeMutationArgs
+        var create = await GitWorktreeMutationTools.CreateAsync(new GitWorktreeCreateArgs
         {
             RepositoryPath = repo,
             Branch = "topic",
@@ -87,10 +87,10 @@ public sealed class GitWorktreeToolsTests
         }, CancellationToken.None);
         Assert.True(create.Success, create.Error);
 
-        var remove = await GitWorktreeMutationTools.RemoveAsync(new GitWorktreeMutationArgs
+        var remove = await GitWorktreeMutationTools.RemoveAsync(new GitWorktreeRemoveArgs
         {
             RepositoryPath = repo,
-            Path = create.Path,
+            Path = create.Path!,
             ConfirmWorktreeRemove = "ok"
         }, CancellationToken.None);
         Assert.True(remove.Success, remove.Error);
@@ -98,7 +98,7 @@ public sealed class GitWorktreeToolsTests
 
         // Removing the main worktree is rejected because it lies outside .tinadec/worktrees/;
         // ponytail: ResolveManagedPath enforces the boundary before any explicit "current worktree" check.
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => GitWorktreeMutationTools.RemoveAsync(new GitWorktreeMutationArgs
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => GitWorktreeMutationTools.RemoveAsync(new GitWorktreeRemoveArgs
         {
             RepositoryPath = repo,
             Path = repo.Path,
@@ -112,8 +112,8 @@ public sealed class GitWorktreeToolsTests
     [Fact]
     public async Task Mutations_RequireConfirmFields()
     {
-        await Assert.ThrowsAsync<InvalidOperationException>(() => GitWorktreeMutationTools.CreateAsync(new GitWorktreeMutationArgs { Branch = "x" }, CancellationToken.None).AsTask());
-        await Assert.ThrowsAsync<InvalidOperationException>(() => GitWorktreeMutationTools.RemoveAsync(new GitWorktreeMutationArgs { Path = "x" }, CancellationToken.None).AsTask());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => GitWorktreeMutationTools.CreateAsync(new GitWorktreeCreateArgs { RepositoryPath = "", Branch = "x", ConfirmWorktreeCreate = "" }, CancellationToken.None).AsTask());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => GitWorktreeMutationTools.RemoveAsync(new GitWorktreeRemoveArgs { RepositoryPath = "", Path = "x", ConfirmWorktreeRemove = "" }, CancellationToken.None).AsTask());
     }
 
     [Fact]

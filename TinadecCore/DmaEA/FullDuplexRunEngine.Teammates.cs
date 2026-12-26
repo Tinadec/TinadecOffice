@@ -1657,9 +1657,11 @@ internal sealed partial class FullDuplexRunEngine
 
         teammate.Status = teammate.Paused
             ? "paused"
-            : string.Equals(teammate.Mode, "teammate", StringComparison.OrdinalIgnoreCase)
-                ? "waiting"
-                : "terminated";
+            : execution.Status is "failed" or "blocked"
+                ? execution.Status
+                : string.Equals(teammate.Mode, "teammate", StringComparison.OrdinalIgnoreCase)
+                    ? "waiting"
+                    : "terminated";
         teammate.CurrentTaskId = null;
         teammate.UpdatedAt = DateTimeOffset.UtcNow;
 

@@ -5,17 +5,23 @@ using TinadecTools.Tools.FileRW;
 
 namespace TinadecTools.Tools.Git;
 
-public sealed class GitWorktreeMutationArgs
+public sealed class GitWorktreeCreateArgs
 {
-    [JsonPropertyName("repository_path")] public string? RepositoryPath { get; set; }
+    [JsonPropertyName("repository_path")] public required string RepositoryPath { get; set; }
     [JsonPropertyName("path")] public string? Path { get; set; }
-    [JsonPropertyName("branch")] public string? Branch { get; set; }
+    [JsonPropertyName("branch")] public required string Branch { get; set; }
     [JsonPropertyName("start_ref")] public string? StartRef { get; set; }
+    [Description("Required: a short non-empty note restating what this call will do. It does not replace user approval - the call is still approval-gated.")]
+    [JsonPropertyName("confirm_worktree_create")] public required string ConfirmWorktreeCreate { get; set; }
+}
+
+public sealed class GitWorktreeRemoveArgs
+{
+    [JsonPropertyName("repository_path")] public required string RepositoryPath { get; set; }
+    [JsonPropertyName("path")] public required string Path { get; set; }
     [JsonPropertyName("force")] public bool Force { get; set; }
     [Description("Required: a short non-empty note restating what this call will do. It does not replace user approval - the call is still approval-gated.")]
-    [JsonPropertyName("confirm_worktree_create")] public string? ConfirmWorktreeCreate { get; set; }
-    [Description("Required: a short non-empty note restating what this call will do. It does not replace user approval - the call is still approval-gated.")]
-    [JsonPropertyName("confirm_worktree_remove")] public string? ConfirmWorktreeRemove { get; set; }
+    [JsonPropertyName("confirm_worktree_remove")] public required string ConfirmWorktreeRemove { get; set; }
 }
 
 public sealed class GitWorktreeMutationResult
@@ -32,7 +38,8 @@ public sealed class GitWorktreeMutationResult
 }
 
 [JsonSourceGenerationOptions(WriteIndented = false)]
-[JsonSerializable(typeof(GitWorktreeMutationArgs))]
+[JsonSerializable(typeof(GitWorktreeCreateArgs))]
+[JsonSerializable(typeof(GitWorktreeRemoveArgs))]
 [JsonSerializable(typeof(GitWorktreeMutationResult))]
 [JsonSerializable(typeof(GitWorktree))]
 internal partial class GitWorktreeMutationToolsJsonContext : JsonSerializerContext { }
@@ -40,7 +47,7 @@ internal partial class GitWorktreeMutationToolsJsonContext : JsonSerializerConte
 internal static class GitWorktreeMutationTools
 {
     [ToolFunction("git_worktree_create", RequiresApproval = true, ConfirmationFields = ["confirm_worktree_create"], Description = "Create a new git worktree at path on a new branch (branch is required), starting from start_ref (default HEAD). Refused if path already exists. confirm_worktree_create must be a short non-empty note naming path and branch. The user still approves the call. repository_path must be an absolute path inside the workspace and point at a git worktree.")]
-    public static async ValueTask<GitWorktreeMutationResult> CreateAsync(GitWorktreeMutationArgs args, CancellationToken ct)
+    public static async ValueTask<GitWorktreeMutationResult> CreateAsync(GitWorktreeCreateArgs args, CancellationToken ct)
     {
         ToolConfirmations.Require(args.ConfirmWorktreeCreate, nameof(args.ConfirmWorktreeCreate));
         var repo = GitCli.ResolveRepo(args.RepositoryPath ?? string.Empty, out var error, writable: true);
@@ -68,7 +75,7 @@ internal static class GitWorktreeMutationTools
     }
 
     [ToolFunction("git_worktree_remove", RequiresApproval = true, ConfirmationFields = ["confirm_worktree_remove"], Description = "Remove the git worktree at path (not the current one); force=true removes it even with local changes. confirm_worktree_remove must be a short non-empty note naming the path. The user still approves the call. repository_path must be an absolute path inside the workspace and point at a git worktree.")]
-    public static async ValueTask<GitWorktreeMutationResult> RemoveAsync(GitWorktreeMutationArgs args, CancellationToken ct)
+    public static async ValueTask<GitWorktreeMutationResult> RemoveAsync(GitWorktreeRemoveArgs args, CancellationToken ct)
     {
         ToolConfirmations.Require(args.ConfirmWorktreeRemove, nameof(args.ConfirmWorktreeRemove));
         var repo = GitCli.ResolveRepo(args.RepositoryPath ?? string.Empty, out var error, writable: true);

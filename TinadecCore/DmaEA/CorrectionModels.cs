@@ -84,6 +84,9 @@ internal sealed class CorrectionTraceState
         var pending = OpenQuestions.Where(question => question.Blocking && question.AnsweredAt is null).ToArray();
         if (pending.Length > 0)
             lines.Add("open_questions: " + string.Join(" | ", pending.Select(item => $"{item.Id}:{item.Question}")));
+        var answered = OpenQuestions.Where(question => question.AnsweredAt is not null && !string.IsNullOrWhiteSpace(question.Answer)).ToArray();
+        if (answered.Length > 0)
+            lines.Add("answered_questions: " + string.Join(" | ", answered.Select(item => $"{item.Id}:{item.Question} => USER_ANSWER: {item.Answer}")));
         return string.Join("\n", lines);
     }
 }

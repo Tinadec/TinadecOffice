@@ -1095,7 +1095,7 @@ internal sealed partial class FullDuplexRunEngine
                 var label = string.IsNullOrWhiteSpace(s.OwnerHandle)
                     ? s.Title ?? s.Id
                     : $"[{s.OwnerHandle}] {s.Title ?? s.Id}";
-                return new TaskPlanStep(BoundText(label, 300), NormalizeTaskStepStatus(s.Status));
+                return new TaskPlanStep(BoundText(label, 300), NormalizeTaskStepStatus(s.Status), s.Id);
             }).ToList();
         }
 
@@ -1104,7 +1104,8 @@ internal sealed partial class FullDuplexRunEngine
         {
             var nextStatus = NormalizeTaskStepStatus(patch.Status);
             var matchIdx = result.FindIndex(e =>
-                (!string.IsNullOrWhiteSpace(patch.Title) && e.Step.Contains(patch.Title, StringComparison.OrdinalIgnoreCase))
+                (!string.IsNullOrWhiteSpace(e.Id) && string.Equals(e.Id, patch.Id, StringComparison.OrdinalIgnoreCase))
+                || (!string.IsNullOrWhiteSpace(patch.Title) && e.Step.Contains(patch.Title, StringComparison.OrdinalIgnoreCase))
                 || e.Step.Contains(patch.Id, StringComparison.OrdinalIgnoreCase));
             if (matchIdx >= 0)
             {
@@ -1115,7 +1116,7 @@ internal sealed partial class FullDuplexRunEngine
                 var label = string.IsNullOrWhiteSpace(patch.OwnerHandle)
                     ? patch.Title
                     : $"[{patch.OwnerHandle}] {patch.Title}";
-                result.Add(new TaskPlanStep(BoundText(label, 300), nextStatus));
+                result.Add(new TaskPlanStep(BoundText(label, 300), nextStatus, patch.Id));
             }
         }
         return result;

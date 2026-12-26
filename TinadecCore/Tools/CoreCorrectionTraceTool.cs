@@ -26,8 +26,8 @@ internal static class CoreCorrectionTraceTool
         "\"required\":[\"id\",\"statement\"]}}," +
         "\"open_questions\":{\"type\":\"array\",\"maxItems\":32,\"items\":{\"type\":\"object\",\"properties\":{" +
         "\"id\":{\"type\":\"string\"},\"question\":{\"type\":\"string\"},\"blocking\":{\"type\":\"boolean\"},\"options\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}}," +
-        "\"required\":[\"id\",\"question\"]}}," +
-        "\"required\":[\"phase\",\"reason\"]}}";
+        "\"required\":[\"id\",\"question\"]}}}," +
+        "\"required\":[\"phase\",\"reason\"]}";
 
     public static ToolManifestEntryDto ManifestEntry() => new()
     {

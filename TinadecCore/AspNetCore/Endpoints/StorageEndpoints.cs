@@ -149,8 +149,11 @@ public static class StorageEndpoints
                             var defaults = await LoadSessionModeDefaultsAsync(records,
                                 lease.Services.GetRequiredService<IDbContextFactory<AgentConfigurationDbContext>>(),
                                 lease.Services.GetRequiredService<GlobalAgentConfiguration>(), token).ConfigureAwait(false);
+                            var latestByMode = await LoadLatestPublishedModeVersionsAsync(records,
+                                lease.Services.GetRequiredService<IDbContextFactory<AgentConfigurationDbContext>>(),
+                                lease.Services.GetRequiredService<GlobalAgentConfiguration>(), token).ConfigureAwait(false);
                             var list = new List<object>(records.Count);
-                            foreach (var record in records) list.Add(ToSessionEnriched(record, scope.StorageId, defaults));
+                            foreach (var record in records) list.Add(ToSessionEnriched(record, scope.StorageId, defaults, latestByMode));
                             perScope[index] = list;
                         }
                         catch (Exception ex) when (selectedProjectId is null && scope.ScopeKind != "user" && !token.IsCancellationRequested && StorageScopeRowError.CanRepresent(ex))
@@ -165,9 +168,10 @@ public static class StorageEndpoints
             }
             var sessions = await store.ListSessionsAsync(selected is null ? null : Guid.Parse(selected), status, ct).ConfigureAwait(false);
             var sessionDefaults = await LoadSessionModeDefaultsAsync(sessions, cfgFactory, globalConfig, ct).ConfigureAwait(false);
+            var sessionLatestByMode = await LoadLatestPublishedModeVersionsAsync(sessions, cfgFactory, globalConfig, ct).ConfigureAwait(false);
             var enriched = new List<object>(sessions.Count);
             var scopeStorageId = http.RequestServices.GetService<IScopeStorageLocations>()?.StorageId;
-            foreach (var s in sessions) enriched.Add(ToSessionEnriched(s, scopeStorageId, sessionDefaults));
+            foreach (var s in sessions) enriched.Add(ToSessionEnriched(s, scopeStorageId, sessionDefaults, sessionLatestByMode));
             return Results.Ok(enriched);
         });
 
@@ -620,18 +624,84 @@ public static class StorageEndpoints
         return result;
     }
 
+    private static async Task<Dictionary<Guid, Guid>> LoadLatestPublishedModeVersionsAsync(
+        IReadOnlyCollection<SessionRecord> sessions, IDbContextFactory<AgentConfigurationDbContext> cfgFactory,
+        GlobalAgentConfiguration globalConfig, CancellationToken ct)
+    {
+        var result = new Dictionary<Guid, Guid>();
+        var sessionModeVersionIds = sessions
+            .Select(x => x.ModeVersionId)
+            .Where(x => x.HasValue && x.Value != Guid.Empty)
+            .Select(x => x!.Value)
+            .Distinct()
+            .ToArray();
+        if (sessionModeVersionIds.Length == 0) return result;
+        try
+        {
+            await LoadIntoAsync(cfgFactory, sessionModeVersionIds, result, ct).ConfigureAwait(false);
+            if (!ReferenceEquals(cfgFactory, globalConfig.Factory)
+                && sessionModeVersionIds.Any(id => !result.ContainsKey(id)))
+            {
+                await LoadIntoAsync(globalConfig.Factory, sessionModeVersionIds, result, ct).ConfigureAwait(false);
+            }
+        }
+        catch { }
+        return result;
+
+        static async Task LoadIntoAsync(
+            IDbContextFactory<AgentConfigurationDbContext> factory,
+            Guid[] modeVersionIds,
+            Dictionary<Guid, Guid> target,
+            CancellationToken cancellationToken)
+        {
+            await using var cfg = await factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+            var resolvedModes = await cfg.ModeVersions.AsNoTracking()
+                .Where(v => modeVersionIds.Contains(v.Id))
+                .Select(v => new { v.Id, v.AgentModeId })
+                .ToListAsync(cancellationToken).ConfigureAwait(false);
+            if (resolvedModes.Count == 0) return;
+
+            var modeIds = resolvedModes.Select(x => x.AgentModeId).Distinct().ToArray();
+            var latestByMode = (await cfg.ModeVersions.AsNoTracking()
+                    .Where(v => modeIds.Contains(v.AgentModeId) && v.Status == "published")
+                    .OrderByDescending(v => v.Version)
+                    .Select(v => new { v.AgentModeId, v.Id })
+                    .ToListAsync(cancellationToken).ConfigureAwait(false))
+                .GroupBy(x => x.AgentModeId)
+                .ToDictionary(g => g.Key, g => g.First().Id);
+
+            foreach (var row in resolvedModes)
+            {
+                if (!target.ContainsKey(row.Id) && latestByMode.TryGetValue(row.AgentModeId, out var latestId))
+                    target[row.Id] = latestId;
+            }
+        }
+    }
+
     private static async Task<object> ToSessionEnrichedAsync(SessionRecord session, IDbContextFactory<AgentConfigurationDbContext> cfgFactory,
         GlobalAgentConfiguration globalConfig, CancellationToken ct, string? storageId = null)
-        => ToSessionEnriched(session, storageId, await LoadSessionModeDefaultsAsync([session], cfgFactory, globalConfig, ct).ConfigureAwait(false));
+        => ToSessionEnriched(
+            session,
+            storageId,
+            await LoadSessionModeDefaultsAsync([session], cfgFactory, globalConfig, ct).ConfigureAwait(false),
+            await LoadLatestPublishedModeVersionsAsync([session], cfgFactory, globalConfig, ct).ConfigureAwait(false));
 
     private static object ToSessionEnriched(
         SessionRecord session,
         string? storageId,
-        Dictionary<(Guid TenantId, Guid WorkspaceId), Guid?> defaults)
+        Dictionary<(Guid TenantId, Guid WorkspaceId), Guid?> defaults,
+        Dictionary<Guid, Guid>? latestByModeVersion = null)
     {
         bool hasUpdate = false;
         Guid? latestModeVersionId = null;
-        if (defaults.TryGetValue((session.TenantId, session.WorkspaceId), out var defaultModeVersionId)
+        if (latestByModeVersion is not null
+            && session.ModeVersionId is { } sessionModeVerId
+            && latestByModeVersion.TryGetValue(sessionModeVerId, out var ownLatest))
+        {
+            latestModeVersionId = ownLatest;
+            hasUpdate = session.ModeVersionId != ownLatest;
+        }
+        else if (defaults.TryGetValue((session.TenantId, session.WorkspaceId), out var defaultModeVersionId)
             && defaultModeVersionId is { } resolvedDefault)
         {
             latestModeVersionId = resolvedDefault;

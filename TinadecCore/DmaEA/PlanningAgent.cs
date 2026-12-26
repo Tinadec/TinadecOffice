@@ -15,7 +15,7 @@ public sealed class PlanningAgent
 {
     private const string PlanningInstructions =
         "你是执行层任务规划智能体（Execution-layer Task Planner）。将用户目标分解为可执行、基于证据的有向无环任务列表（DAG）。"
-        + "输出这个 JSON 任务数组本身，就是你把任务派发给执行层的唯一机制：本规划回合不调用任何工具（包括 team_*、历史 tina_chat_* / org_* 或 dispatch 工具）；"
+        + "输出这个 JSON 任务数组本身，就是你把任务派发给执行层的唯一机制：本规划回合不调用任何工具（包括 team_* 或 dispatch 工具）；"
         + "即使任务文本提到派发或协作，也只需要输出 JSON 任务数组，不要调用工具，不要用散文拒绝或解释。"
         + "【先取证后规划 / Explore-First】若上方已有 SessionPlan 或已读取的工作区证据，必须基于已核实的绝对路径和未完成步骤规划，禁止凭空猜测文件路径或盲目拆解；对尚未勘察的非平凡代码改动，应先安排只读探索/取证任务，再让修改任务通过 dependencies 依赖该探索任务。"
         // 选人按职责，由规划者显式写 assignee：2026-09-27 的派发采样里，让引擎按 required_tools
@@ -183,26 +183,28 @@ public sealed class PlanningAgent
         foreach (var node in graph.Nodes)
             nodeByKey.TryAdd(node.NodeKey, node);
 
-        var stageEdges = new List<(string UpstreamSlug, string DownstreamSlug, string? ContractJson)>();
+        var stageEdges = new List<(string UpstreamSlug, string DownstreamSlug, string? ContractJson, bool IsExecutionToExecution)>();
         foreach (var edge in graph.Edges)
         {
             if (!nodeByKey.TryGetValue(edge.SourceNodeKey, out var src)
                 || !nodeByKey.TryGetValue(edge.TargetNodeKey, out var tgt))
                 continue;
-            if (!string.Equals(src.Layer, "execution", StringComparison.OrdinalIgnoreCase)
-                || !string.Equals(tgt.Layer, "execution", StringComparison.OrdinalIgnoreCase))
-                continue;
+            var bothExecution = string.Equals(src.Layer, "execution", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(tgt.Layer, "execution", StringComparison.OrdinalIgnoreCase);
             if (string.Equals(src.AgentSlug, tgt.AgentSlug, StringComparison.OrdinalIgnoreCase))
                 continue;
-            stageEdges.Add((src.AgentSlug, tgt.AgentSlug, edge.DataContract?.GetRawText()));
+            stageEdges.Add((src.AgentSlug, tgt.AgentSlug, edge.DataContract?.GetRawText(), bothExecution));
         }
         if (stageEdges.Count == 0) return string.Empty;
 
         var lines = stageEdges.Select(e =>
-            e.ContractJson is { Length: > 0 } contract
-                ? $"- {e.UpstreamSlug} -> {e.DownstreamSlug}（分配给 {e.DownstreamSlug} 的任务必须在 dependencies 中填入分配给 {e.UpstreamSlug} 的前置任务 task_key；交接契约: {contract}）"
-                : $"- {e.UpstreamSlug} -> {e.DownstreamSlug}（分配给 {e.DownstreamSlug} 的任务必须在 dependencies 中填入分配给 {e.UpstreamSlug} 的前置任务 task_key）");
-        return "阶段拓扑依赖（execution -> execution 有向边，规划任务图时必须遵守先后顺序）：\n"
+        {
+            var contractPart = e.ContractJson is { Length: > 0 } contract ? $"；交接契约: {contract}" : string.Empty;
+            return e.IsExecutionToExecution
+                ? $"- {e.UpstreamSlug} -> {e.DownstreamSlug}（分配给 {e.DownstreamSlug} 的任务必须在 dependencies 中填入分配给 {e.UpstreamSlug} 的前置任务 task_key{contractPart}）"
+                : $"- {e.UpstreamSlug} -> {e.DownstreamSlug}（模式声明边{contractPart}）";
+        });
+        return "阶段拓扑依赖与声明边（规划任务图时必须遵守协作边与数据契约）：\n"
             + string.Join("\n", lines);
     }
 

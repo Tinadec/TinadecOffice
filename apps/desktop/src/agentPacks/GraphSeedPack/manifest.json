@@ -6,7 +6,7 @@
     "owner": "tinadec",
     "product_id": "tinadec-core",
     "name": "GraphSeedPack",
-    "version": "4.0.0",
+    "version": "4.0.2",
     "description": "DmaEA Agent Pack (v4.0.0): 9 canonical built-in modes (Solo, Plan, Team, Review, Spec, Correction, Graph, Workflow, ArtEx), 10 agents, canonical slugs (team, graph, workflow), unified English display names across all resources and locales, deduplicated prompt layers, and aligned default_options/orchestration boundaries."
   },
   "compatibility": {
@@ -3208,13 +3208,18 @@
                 "returns": "evidence-backed answer + gaps"
               },
               "allowed_dispatch_targets": [
-                "artex_planner"
+                "artex_planner",
+                "artex_worker",
+                "artex_verifier"
               ],
               "success_criteria": [
                 "结论都有 evidence_refs",
                 "未覆盖资产与未验证假设被显式列出"
               ],
-              "agent_types": []
+              "agent_types": [
+                "artex_worker",
+                "artex_verifier"
+              ]
             },
             "position": null,
             "i18n": {

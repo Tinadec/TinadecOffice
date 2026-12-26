@@ -164,7 +164,7 @@ public sealed class RunDossierService : IRunDossier
 
         return new RunDossierRunFacts(
             state.RunId,
-            state.Status.ToString().ToLowerInvariant(),
+            state.Status == RunStatus.AwaitingUser ? "awaiting_user" : state.Status.ToString().ToLowerInvariant(),
             state.RunKind,
             state.PermissionMode,
             state.StartedAt,

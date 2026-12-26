@@ -375,7 +375,8 @@ internal sealed record SupervisionReviewBrief(
 /// <summary>One step of an agent's plan_update plan; status is pending, in_progress or completed.</summary>
 public sealed record TaskPlanStep(
     [property: JsonPropertyName("step")] string Step,
-    [property: JsonPropertyName("status")] string Status);
+    [property: JsonPropertyName("status")] string Status,
+    [property: JsonPropertyName("id"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Id = null);
 
 internal sealed record StaleTaskEvidence(
     long InputContextRevision,

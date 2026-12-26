@@ -820,19 +820,38 @@ internal sealed partial class FullDuplexRunEngine
         if (configuration.SpaceOptions is not null)
             authorized = authorized.Where(entry => !SpaceCompositionPolicy.IsWorktreeManagement(entry.Id)).ToArray();
 
-        // Automatically surface the decentralized atomic task board (`team_tasks`, #50) whenever an agent carries team board/plan capabilities.
-        var carriesTeamSurface = authorized.Any(e => CoreVirtualToolPolicy.IsTeamPlan(e.Id) || CoreVirtualToolPolicy.IsTeamMessage(e.Id) || CoreVirtualToolPolicy.IsTeamSpawn(e.Id))
-            || !string.IsNullOrWhiteSpace(task.TeammateHandle);
+        // Read-only surfaces (plan, review, search, reviewer, artex_director) must not receive mutating board/peer delegation tools.
+        var canMutateOrIntegrate = authorized.Any(e => e.Id is "write_file" or "replace_lines" or "insert_line" or "delete_line" or "shell" or "team_integrate");
+        var isSoloTask = string.Equals(task.TaskKey, "solo", StringComparison.OrdinalIgnoreCase) && string.IsNullOrWhiteSpace(task.TeammateHandle);
+
+        // Automatically surface the decentralized atomic task board (`team_tasks`, #50) whenever a mutating team agent carries team board/plan capabilities.
+        var carriesTeamSurface = canMutateOrIntegrate
+            && !isSoloTask
+            && (authorized.Any(e => CoreVirtualToolPolicy.IsTeamPlan(e.Id) || CoreVirtualToolPolicy.IsTeamMessage(e.Id) || CoreVirtualToolPolicy.IsTeamSpawn(e.Id))
+                || !string.IsNullOrWhiteSpace(task.TeammateHandle));
+
+        var explicitlyGrantedPeer = worker.AllowedTools.Any(PeerDelegationTools.IsPeerDelegationTool)
+            || task.RequiredTools.Any(PeerDelegationTools.IsPeerDelegationTool);
+        var hasPairedPeerNodes = false;
+        if (!explicitlyGrantedPeer
+            && _peerDelegation is not null
+            && !task.IsSpacePreparation
+            && canMutateOrIntegrate)
+        {
+            try
+            {
+                var nodeList = await _peerDelegation.ListNodesAsync(cancellationToken).ConfigureAwait(false);
+                hasPairedPeerNodes = nodeList.Nodes.Count > 0;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                hasPairedPeerNodes = false;
+            }
+        }
 
         var carriesPeerDelegationSurface = _peerDelegation is not null
             && !task.IsSpacePreparation
-            && (task.IsCoordinatorTask
-                || carriesTeamSurface
-                || authorized.Any(e => CoreVirtualToolPolicy.IsTaskDispatch(e.Id))
-                || (string.Equals(task.TaskKey, "solo", StringComparison.OrdinalIgnoreCase)
-                    && (authorized.Count > 0 || worker.AllowedTools.Contains("*", StringComparer.Ordinal)))
-                || worker.AllowedTools.Any(PeerDelegationTools.IsPeerDelegationTool)
-                || task.RequiredTools.Any(PeerDelegationTools.IsPeerDelegationTool));
+            && (explicitlyGrantedPeer || (canMutateOrIntegrate && hasPairedPeerNodes && (task.IsCoordinatorTask || carriesTeamSurface || authorized.Any(e => CoreVirtualToolPolicy.IsTaskDispatch(e.Id)))));
 
         if (task.RequiredTools.Count == 0)
         {

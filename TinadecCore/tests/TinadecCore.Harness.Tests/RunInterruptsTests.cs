@@ -84,6 +84,37 @@ public sealed class RunInterruptsTests
         Assert.Contains(messages[note + 1].Contents, content => content is FunctionCallContent { CallId: "c2" });
     }
 
+    [Fact]
+    public void InterruptionNote_DoesNotFrameLiveTeamBoardMessageAsUserInterrupt()
+    {
+        var note = ExecutionAgent.InterruptionNote(new WorkerInterruption(
+            1,
+            "[LIVE TEAM BOARD MESSAGE #4 from @sec-audit (handoff)]: risk summary",
+            null,
+            0,
+            DateTimeOffset.UtcNow));
+
+        Assert.Contains("[团队看板消息]", note, StringComparison.Ordinal);
+        Assert.DoesNotContain("[用户打断]", note, StringComparison.Ordinal);
+        Assert.Contains("非用户指令", note, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void CoreCorrectionTraceTool_SchemaIsValidAndPlacesRequiredAtRoot()
+    {
+        var schema = TinadecCore.Tools.CoreCorrectionTraceTool.ManifestEntry().InputSchema;
+        Assert.Equal("object", schema.GetProperty("type").GetString());
+        Assert.True(schema.TryGetProperty("required", out var rootReq));
+        var reqNames = rootReq.EnumerateArray().Select(e => e.GetString()).ToArray();
+        Assert.Equal(["phase", "reason"], reqNames);
+        var props = schema.GetProperty("properties");
+        Assert.False(props.TryGetProperty("required", out _));
+        foreach (var prop in props.EnumerateObject())
+        {
+            Assert.Equal(System.Text.Json.JsonValueKind.Object, prop.Value.ValueKind);
+        }
+    }
+
     private sealed class Factory(IChatClient client) : IAgentChatClientFactory
     {
         public Task<ChatResolution> ResolveChatAsync(string routePurpose, CancellationToken cancellationToken = default) =>

@@ -183,7 +183,7 @@ public sealed class ToolDispatcher : ILeaseFencedToolDispatcher
                 && !isCoreTaskWorktreeProvisioning
                 && request.ToolId is "git_worktree_create" or "git_worktree_remove")
                 return Blocked("Independent worktree isolation is disabled for this frozen spatial run.");
-            if (CoreVirtualToolPolicy.IsSpecPropose(request.ToolId) && scope.SpaceOptions is not { SpecEnabled: true })
+            if (CoreVirtualToolPolicy.IsSpecPropose(request.ToolId) && scope.SpaceOptions is { SpecEnabled: false })
                 return Blocked("Specification review was not enabled for this run.");
             if (CoreVirtualToolPolicy.IsSpecPropose(request.ToolId) && CoreSpecProposalTool.Validate(request.Params) is { } specError)
                 return Blocked(specError);

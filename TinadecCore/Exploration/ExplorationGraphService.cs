@@ -260,7 +260,7 @@ public sealed class ExplorationGraphService(IDbContextFactory<ExplorationDbConte
         var coveredKeys = new HashSet<string>(covered, StringComparer.Ordinal);
         var uncovered = assets.Where(row => !coveredKeys.Contains(row.Key)).ToList();
         var total = assets.Count;
-        var ratio = total == 0 ? 1d : Math.Round((total - uncovered.Count) / (double)total, 4);
+        var ratio = total == 0 ? 0d : Math.Round((total - uncovered.Count) / (double)total, 4);
         return new ExplorationCoverage(total, total - uncovered.Count, ratio,
             uncovered.Take(UncoveredListLimit).Select(ToAsset).ToArray());
     }

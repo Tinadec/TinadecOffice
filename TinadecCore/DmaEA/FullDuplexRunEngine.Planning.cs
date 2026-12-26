@@ -276,7 +276,7 @@ internal sealed partial class FullDuplexRunEngine
             TaskKey = isWorkflowPreparation ? "space-preparation" : "solo",
             Title = checkpoint.UserGoal,
             Description = null,
-            SuccessCriteria = isWorkflowPreparation ? [] : ["The goal is satisfied and the answer reports what what actually happened."],
+            SuccessCriteria = isWorkflowPreparation ? [] : ["The goal is satisfied and the answer reports what actually happened."],
             Dependencies = [],
             RequiredCapabilities = master.Capabilities.ToList(),
             RequiredTools = [],

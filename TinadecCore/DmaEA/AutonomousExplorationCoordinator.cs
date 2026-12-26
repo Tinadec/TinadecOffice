@@ -228,7 +228,7 @@ public sealed class AutonomousExplorationCoordinator
             _logger?.TryLogDebug(ex, "Could not read coverage of run {RunId}.", run.RunId);
             return AutonomousPlanningTick.Idle;
         }
-        if (coverage.Ratio >= settings.CoverageMinRatio)
+        if (coverage.Total == 0 || coverage.Ratio >= settings.CoverageMinRatio)
         {
             MarkClosed(state);
             return AutonomousPlanningTick.Closed;

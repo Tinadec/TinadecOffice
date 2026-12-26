@@ -16,7 +16,7 @@ internal sealed partial class FullDuplexRunEngine
 {
     private const int MeetingFindingLimit = 12;
     private const int MeetingFindingChars = 600;
-    private const int MeetingEvidenceLineLimit = 400;
+    private const int MeetingEvidenceLineLimit = 2400;
     private const int MaxRunEvidenceTurns = 12;
 
     private async Task<FullDuplexCheckpointV1> ReviewAsync(
@@ -487,9 +487,13 @@ internal sealed partial class FullDuplexRunEngine
                 coordinatorTask.ResultStatus = null;
                 coordinatorTask.ResultSummary = null;
                 coordinatorTask.CompletedAt = null;
-                coordinatorTask.Description = string.IsNullOrWhiteSpace(coordinatorTask.Description)
+                var baseDescription = coordinatorTask.Description ?? string.Empty;
+                var prevFeedbackIdx = baseDescription.IndexOf("\n\nSupervision requested revision:", StringComparison.Ordinal);
+                if (prevFeedbackIdx >= 0) baseDescription = baseDescription[..prevFeedbackIdx];
+                else if (baseDescription.StartsWith("Supervision requested revision:", StringComparison.Ordinal)) baseDescription = string.Empty;
+                coordinatorTask.Description = string.IsNullOrWhiteSpace(baseDescription)
                     ? feedback
-                    : coordinatorTask.Description + "\n\n" + feedback;
+                    : baseDescription + "\n\n" + feedback;
                 wokenAny = true;
             }
 
