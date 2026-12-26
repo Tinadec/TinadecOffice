@@ -107,11 +107,29 @@ internal sealed partial class FullDuplexRunEngine
         }
         else
         {
-            verdict = EnforceTaskOutcomeFacts(
-                checkpoint.Tasks,
-                verdict,
-                checkpoint.SupervisionRound,
-                configuration.Supervision.MaxRevisionRounds);
+            if (supervisionSkipped
+                && checkpoint.Tasks.Count == 1
+                && string.Equals(checkpoint.Tasks[0].WorkerAssignmentReason, "solo_master", StringComparison.Ordinal)
+                && string.Equals(checkpoint.Tasks[0].Status, "blocked", StringComparison.Ordinal))
+            {
+                verdict = verdict with
+                {
+                    Decision = SupervisionDecision.Escalate,
+                    Reasons = verdict.Reasons
+                        .Append($"task_outcome:{checkpoint.Tasks[0].TaskKey}:blocked — requires user review.")
+                        .Distinct(StringComparer.Ordinal)
+                        .ToList(),
+                    ReviseTaskIndexes = []
+                };
+            }
+            else
+            {
+                verdict = EnforceTaskOutcomeFacts(
+                    checkpoint.Tasks,
+                    verdict,
+                    checkpoint.SupervisionRound,
+                    configuration.Supervision.MaxRevisionRounds);
+            }
             verdict = EnforceCriterionFacts(
                 checkpoint.Tasks,
                 verdict,
@@ -2848,7 +2866,10 @@ internal sealed partial class FullDuplexRunEngine
     {
         if (sessionPlan is not null)
         {
-            var allSteps = sessionPlan.Phases.SelectMany(p => p.Steps).ToArray();
+            var plannedPhases = sessionPlan.Phases.Any(p => !string.Equals(p.Id, "phase-execution", StringComparison.OrdinalIgnoreCase))
+                ? sessionPlan.Phases.Where(p => !string.Equals(p.Id, "phase-execution", StringComparison.OrdinalIgnoreCase))
+                : sessionPlan.Phases;
+            var allSteps = plannedPhases.SelectMany(p => p.Steps).ToArray();
             if (allSteps.Length > 0)
             {
                 var done = allSteps.Count(s => s.Status is SessionPlanStatuses.StepCompleted or SessionPlanStatuses.StepSkipped);

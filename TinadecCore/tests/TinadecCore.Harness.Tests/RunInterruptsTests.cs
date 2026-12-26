@@ -115,6 +115,45 @@ public sealed class RunInterruptsTests
         }
     }
 
+    [Fact]
+    public void RecallEvidence_AndTeamPlanSchemas_ExposeExpectedRequiredAndOptionalFields()
+    {
+        var recall = TinadecCore.Abstractions.Ports.OrganizationToolCatalog.Find("recall_evidence")!;
+        using var recallDoc = System.Text.Json.JsonDocument.Parse(recall.SchemaJson);
+        var recallReq = recallDoc.RootElement.GetProperty("required").EnumerateArray().Select(e => e.GetString()).ToArray();
+        Assert.Equal(["query"], recallReq);
+
+        var envRel = TinadecCore.Abstractions.Ports.OrganizationToolCatalog.Find("environment_release")!;
+        using var envDoc = System.Text.Json.JsonDocument.Parse(envRel.SchemaJson);
+        var envReq = envDoc.RootElement.GetProperty("required").EnumerateArray().Select(e => e.GetString()).ToArray();
+        Assert.Equal(["key"], envReq);
+
+        var teamPlan = TinadecCore.Abstractions.Ports.TeamToolCatalog.Find("team_plan")!;
+        using var planDoc = System.Text.Json.JsonDocument.Parse(teamPlan.SchemaJson);
+        var stepProps = planDoc.RootElement.GetProperty("properties").GetProperty("steps").GetProperty("items").GetProperty("properties");
+        Assert.True(stepProps.TryGetProperty("depends_on", out _));
+        Assert.True(stepProps.TryGetProperty("verify", out _));
+    }
+
+    [Fact]
+    public void CorrectionTrace_BlockingQuestion_ResetsReadyState()
+    {
+        var trace = new CorrectionTraceState
+        {
+            Status = "ready",
+            Phase = "CONVERGE",
+            Completion = new CorrectionCompletionState { Status = "ready", VerifiedAt = DateTimeOffset.UtcNow }
+        };
+        using var doc = System.Text.Json.JsonDocument.Parse("""
+            {"phase":"OBSERVE","reason":"Need clarification","open_questions":[{"id":"q1","question":"Zero out tax too?","blocking":true}]}
+            """);
+        var err = CorrectionTracePolicy.ApplyProposal(trace, doc.RootElement);
+        Assert.Null(err);
+        Assert.Equal("investigating", trace.Status);
+        Assert.Equal("blocked", trace.Completion.Status);
+        Assert.Null(trace.Completion.VerifiedAt);
+    }
+
     private sealed class Factory(IChatClient client) : IAgentChatClientFactory
     {
         public Task<ChatResolution> ResolveChatAsync(string routePurpose, CancellationToken cancellationToken = default) =>

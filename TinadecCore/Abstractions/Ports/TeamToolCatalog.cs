@@ -26,6 +26,8 @@ public static class TeamToolCatalog
         + "\"title\":{\"type\":\"string\",\"description\":\"Concise action statement for this step.\"},"
         + "\"owner_handle\":{\"type\":\"string\",\"description\":\"Handle of the responsible teammate or 'coordinator'.\"},"
         + "\"status\":{\"type\":\"string\",\"enum\":[\"pending\",\"in_progress\",\"completed\",\"blocked\",\"skipped\"],\"description\":\"Current execution state of the step.\"},"
+        + "\"depends_on\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"Optional IDs of prerequisite steps that must finish first.\"},"
+        + "\"verify\":{\"type\":\"string\",\"description\":\"Optional verification command or acceptance check for this step.\"},"
         + "\"evidence\":{\"type\":\"string\",\"description\":\"Checkable completion or blocker evidence (file paths, commit SHA, test output).\"}"
         + "},\"required\":[\"id\"],\"additionalProperties\":false}}";
 

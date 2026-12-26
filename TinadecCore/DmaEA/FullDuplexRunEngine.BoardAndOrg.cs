@@ -1059,12 +1059,18 @@ internal sealed partial class FullDuplexRunEngine
 
             var dependsOn = ReadStringArray(item, "depends_on");
             var evidence = StringProperty(item, "evidence");
+            var verify = StringProperty(item, "verify");
+            var effectiveEvidence = !string.IsNullOrWhiteSpace(evidence)
+                ? evidence
+                : !string.IsNullOrWhiteSpace(verify)
+                    ? $"Verify: {verify}"
+                    : null;
             steps.Add(new ParsedTeamPlanStep(
                 BoundText(id, 80),
                 title is null ? null : BoundText(title, 300),
                 normalizedOwner,
                 status ?? (operation == "replace" ? "pending" : null),
-                evidence is null ? null : BoundText(evidence, 600),
+                effectiveEvidence is null ? null : BoundText(effectiveEvidence, 600),
                 dependsOn));
         }
 

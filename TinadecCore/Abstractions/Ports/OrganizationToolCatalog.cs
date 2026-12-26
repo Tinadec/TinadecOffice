@@ -109,7 +109,8 @@ public static class OrganizationToolCatalog
             + "members concluded, and the context summaries — kept verbatim, never compressed. Use it to go back from a summary to what was actually "
             + "said, or to find whether something was already tried. Semantic when an embedding model is configured, keyword otherwise; the result "
             + "says which, and each hit names its run, task and author so you can cite it.",
-            Obj(("query", Str("What to look for: keywords, a path, a handle like search#1, or a sentence.")),
+            ObjRequired(["query"],
+                ("query", Str("What to look for: keywords, a path, a handle like search#1, or a sentence.")),
                 ("kinds", ArrEnum("Only these kinds of evidence.", EvidenceKinds.TaskResult, EvidenceKinds.Report, EvidenceKinds.MemberTurn, EvidenceKinds.Summary, EvidenceKinds.ExplorationDigest)),
                 ("run_id", Str("Optional: only evidence from this run (an id from graph_view).")),
                 ("limit", Int("How many hits (default 8, at most 20)."))),
@@ -132,7 +133,8 @@ public static class OrganizationToolCatalog
 
         new(CoreVirtualToolPolicy.EnvironmentReleaseToolId,
             "Give back an environment this run holds, as soon as you no longer need it, so another run can use it.",
-            Obj(("key", Str("The environment to release."))),
+            ObjRequired(["key"],
+                ("key", Str("The environment to release."))),
             Writes: true),
     ];
 
@@ -141,6 +143,9 @@ public static class OrganizationToolCatalog
 
     private static string Obj(params (string Name, string Schema)[] fields) =>
         "{\"type\":\"object\",\"properties\":{" + string.Join(",", fields.Select(x => $"\"{x.Name}\":{x.Schema}")) + "},\"additionalProperties\":false}";
+
+    private static string ObjRequired(string[] required, params (string Name, string Schema)[] fields) =>
+        "{\"type\":\"object\",\"properties\":{" + string.Join(",", fields.Select(x => $"\"{x.Name}\":{x.Schema}")) + "},\"required\":[" + string.Join(",", required.Select(r => $"\"{r}\"")) + "],\"additionalProperties\":false}";
 
     private static string Str(string description) => "{\"type\":\"string\",\"description\":\"" + Escape(description) + "\"}";
 

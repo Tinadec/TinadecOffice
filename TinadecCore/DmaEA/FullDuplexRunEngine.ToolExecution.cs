@@ -822,7 +822,8 @@ internal sealed partial class FullDuplexRunEngine
 
         // Read-only surfaces (plan, review, search, reviewer, artex_director) must not receive mutating board/peer delegation tools.
         var canMutateOrIntegrate = authorized.Any(e => e.Id is "write_file" or "replace_lines" or "insert_line" or "delete_line" or "shell" or "team_integrate");
-        var isSoloTask = string.Equals(task.TaskKey, "solo", StringComparison.OrdinalIgnoreCase) && string.IsNullOrWhiteSpace(task.TeammateHandle);
+        var isSoloTask = string.Equals(task.WorkerAssignmentReason, "solo_master", StringComparison.Ordinal)
+            || (string.Equals(task.TaskKey, "solo", StringComparison.OrdinalIgnoreCase) && string.IsNullOrWhiteSpace(task.TeammateHandle));
 
         // Automatically surface the decentralized atomic task board (`team_tasks`, #50) whenever a mutating team agent carries team board/plan capabilities.
         var carriesTeamSurface = canMutateOrIntegrate

@@ -433,6 +433,14 @@ internal static class CorrectionTracePolicy
             trace.OpenQuestions = trace.OpenQuestions.Take(MaxQuestions).ToList();
         }
 
+        if (trace.OpenQuestions.Any(question => question.Blocking && question.AnsweredAt is null))
+        {
+            trace.Status = "investigating";
+            trace.Completion.Status = "blocked";
+            trace.Completion.UnresolvedReason = "A blocking correction question is still unanswered.";
+            trace.Completion.VerifiedAt = null;
+        }
+
         trace.Revision++;
         trace.UpdatedAt = DateTimeOffset.UtcNow;
         return null;

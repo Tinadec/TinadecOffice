@@ -270,10 +270,13 @@ internal sealed partial class FullDuplexRunEngine
         bool isWorkflowPreparation = false)
     {
         var master = RequiredConversationAgent(configuration);
+        var taskKey = isWorkflowPreparation
+            ? "space-preparation"
+            : string.IsNullOrWhiteSpace(configuration.ModeSlug) ? "solo" : configuration.ModeSlug;
         var task = new DurableTaskNode
         {
             TaskId = Guid.NewGuid(),
-            TaskKey = isWorkflowPreparation ? "space-preparation" : "solo",
+            TaskKey = taskKey,
             Title = checkpoint.UserGoal,
             Description = null,
             SuccessCriteria = isWorkflowPreparation ? [] : ["The goal is satisfied and the answer reports what actually happened."],

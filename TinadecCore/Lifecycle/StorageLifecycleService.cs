@@ -324,6 +324,7 @@ public sealed class StorageLifecycleService : IStorageMigrationParticipant, IRun
                 && x.Status != "cancelled")
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(x => x.Status, "completed")
+                .SetProperty(x => x.Summary, x => x.Summary == "Legacy approval decision committed; resuming run." || x.Summary == "Permission decision committed; run resumed." ? "" : x.Summary)
                 .SetProperty(x => x.CompletedAt, x => x.CompletedAt ?? now)
                 .SetProperty(x => x.UpdatedAt, now), cancellationToken)
             .ConfigureAwait(false);
