@@ -53,6 +53,8 @@ type Server struct {
 	activity     []api.CompanionActivity
 	projects     []api.ProjectSummary
 	sessions     []api.AgentSession
+	sessMessages map[string][]api.SessionMessage
+	approvals    []api.SessionApproval
 	usage        []api.UsageWindow
 	invocations  []api.ModelInvocation
 	avatarImages map[string][]byte
@@ -86,6 +88,7 @@ func NewServer(pairingCode string) (*Server, error) {
 		schedules:   make(map[string][]api.CompanionSchedule),
 		plans:        make(map[string][]api.CompanionPlan),
 		todos:        make(map[string][]api.CompanionTodo),
+		sessMessages: make(map[string][]api.SessionMessage),
 		avatarImages: map[string][]byte{
 			"tina-avatar": renderMinimalAvatarPNG(color.RGBA{30, 41, 59, 255}, color.RGBA{226, 232, 240, 255}, color.RGBA{56, 189, 248, 255}, 0),
 			"mika-avatar": renderMinimalAvatarPNG(color.RGBA{24, 39, 34, 255}, color.RGBA{209, 250, 229, 255}, color.RGBA{52, 211, 153, 255}, 1),
@@ -300,6 +303,29 @@ func NewServer(pairingCode string) (*Server, error) {
 		{ID: "sess-1", Title: "实现 peerPolicyGuard companion ACL", ProjectID: strPtr("proj-office"), ProjectName: "TinadecOffice", Status: "waiting_approval", PendingApproval: strPtr("确认执行 bun test 回归校验"), Model: "claude-sonnet", LastMessage: "已补齐 companion_mode 与 SSE 过滤", UpdatedAt: &t5m},
 		{ID: "sess-2", Title: "搭好 apps/mobile 5 Tab 骨架", ProjectID: strPtr("proj-office"), ProjectName: "TinadecOffice", Status: "running", Model: "gemini-pro", LastMessage: "正在组装 Feed / Bots / Agents / Usage / Automations", UpdatedAt: &t5m},
 		{ID: "sess-3", Title: "整理 Desktop v0.6.4 发布说明", ProjectID: strPtr("proj-release"), ProjectName: "发布与文档", Status: "completed", Model: "gpt-5-mini", LastMessage: "已完成中英文版本日志", UpdatedAt: &t1h},
+	}
+	s.sessMessages["sess-1"] = []api.SessionMessage{
+		{ID: "sm-1", SessionID: "sess-1", Role: "user", Content: "请检查 TinadecGateway 的 companion_mode 权限拦截，确保移动端可以正常读取伙伴头像和 SSE。", CreatedAt: t12m},
+		{ID: "sm-2", SessionID: "sess-1", Role: "assistant", Model: "claude-sonnet", Content: "已完成审查并补齐 `peerPolicyGuard.ts`：\n\n- `companion_mode: none` 严格拦截全部伙伴路由与头像同步\n- `selected` 放行白名单伙伴及 `/api/v1/companion-avatars/images/*`\n- 新增 3 条回归断言，需要你批准执行 `bun test` 完成验证。", CreatedAt: t5m},
+	}
+	s.sessMessages["sess-2"] = []api.SessionMessage{
+		{ID: "sm-3", SessionID: "sess-2", Role: "user", Content: "把手机端的会话页面改成支持直接发消息对话，不用绕道伙伴。", CreatedAt: t12m},
+		{ID: "sm-4", SessionID: "sess-2", Role: "assistant", Model: "gemini-pro", Content: "正在对接 `/api/v1/sessions/:id/messages` 与 `/api/v1/approvals/:id/decision`，接入完成后你点进任意会话就能直接收发消息与审批。", CreatedAt: t5m},
+	}
+	s.sessMessages["sess-3"] = []api.SessionMessage{
+		{ID: "sm-5", SessionID: "sess-3", Role: "user", Content: "整理一下 v0.6.4 的中英文发布日志。", CreatedAt: t1h},
+		{ID: "sm-6", SessionID: "sess-3", Role: "assistant", Model: "gpt-5-mini", Content: "已完成中英文版本日志，包含桌面端二维码配对、中继切换和手机端跟随发版说明。", CreatedAt: t1h},
+	}
+	s.approvals = []api.SessionApproval{
+		{
+			ID:        "apr-1",
+			SessionID: "sess-1",
+			ToolName:  "run_command",
+			Summary:   "确认执行 bun test 回归校验",
+			Command:   "bun test ./tests/peers/peerPolicy.test.ts",
+			Status:    "pending",
+			CreatedAt: t5m,
+		},
 	}
 	s.usage = []api.UsageWindow{
 		{Provider: "Claude", Label: "5 小时窗口", UsedTokens: 142000, LimitTokens: 300000, PercentUsed: 47, ResetSummary: "2 小时后重置", ActiveSession: 2},
@@ -1105,6 +1131,143 @@ func (s *Server) Handler() http.Handler {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		writeJSON(w, http.StatusOK, append([]api.AgentSession(nil), s.sessions...))
+	})
+	mux.HandleFunc("POST /api/v1/sessions", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			ProjectID string `json:"project_id"`
+			Title     string `json:"title"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		s.mu.Lock()
+		s.idCounter++
+		now := time.Now()
+		id := fmt.Sprintf("sess-%d", s.idCounter)
+		title := strings.TrimSpace(in.Title)
+		if title == "" {
+			title = "新会话"
+		}
+		projName := "TinadecOffice"
+		var projID *string
+		for _, p := range s.projects {
+			if p.ID == in.ProjectID {
+				projName = p.Name
+				pid := p.ID
+				projID = &pid
+				break
+			}
+		}
+		if projID == nil && len(s.projects) > 0 {
+			pid := s.projects[0].ID
+			projID = &pid
+			projName = s.projects[0].Name
+		}
+		sess := api.AgentSession{
+			ID:          id,
+			Title:       title,
+			ProjectID:   projID,
+			ProjectName: projName,
+			Status:      "idle",
+			Model:       "claude-sonnet",
+			UpdatedAt:   &now,
+		}
+		s.sessions = append([]api.AgentSession{sess}, s.sessions...)
+		s.mu.Unlock()
+		writeJSON(w, http.StatusCreated, sess)
+	})
+	mux.HandleFunc("GET /api/v1/sessions/{id}/messages", func(w http.ResponseWriter, r *http.Request) {
+		sid := r.PathValue("id")
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		out := append([]api.SessionMessage(nil), s.sessMessages[sid]...)
+		if out == nil {
+			out = []api.SessionMessage{}
+		}
+		writeJSON(w, http.StatusOK, out)
+	})
+	mux.HandleFunc("POST /api/v1/sessions/{id}/messages", func(w http.ResponseWriter, r *http.Request) {
+		sid := r.PathValue("id")
+		var in struct {
+			Content string `json:"content"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		body := strings.TrimSpace(in.Content)
+		if body == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "content required"})
+			return
+		}
+		s.mu.Lock()
+		s.idCounter++
+		now := time.Now()
+		userMsg := api.SessionMessage{
+			ID:        fmt.Sprintf("sm-live-%d", s.idCounter),
+			SessionID: sid,
+			Role:      "user",
+			Content:   body,
+			CreatedAt: now,
+		}
+		s.idCounter++
+		replyMsg := api.SessionMessage{
+			ID:        fmt.Sprintf("sm-live-%d", s.idCounter),
+			SessionID: sid,
+			Role:      "assistant",
+			Model:     "claude-sonnet",
+			Content:   fmt.Sprintf("已收到指令：「%s」\n\n正在工作区中直接执行并同步最新结果。", body),
+			CreatedAt: now.Add(250 * time.Millisecond),
+		}
+		s.sessMessages[sid] = append(s.sessMessages[sid], userMsg, replyMsg)
+		for i := range s.sessions {
+			if s.sessions[i].ID == sid {
+				s.sessions[i].LastMessage = replyMsg.Content
+				s.sessions[i].Status = "running"
+				t := now
+				s.sessions[i].UpdatedAt = &t
+			}
+		}
+		s.mu.Unlock()
+		writeJSON(w, http.StatusOK, userMsg)
+	})
+	mux.HandleFunc("GET /api/v1/approvals", func(w http.ResponseWriter, r *http.Request) {
+		sid := r.URL.Query().Get("session_id")
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		out := make([]api.SessionApproval, 0)
+		for _, a := range s.approvals {
+			if a.Status != "pending" {
+				continue
+			}
+			if sid == "" || a.SessionID == sid {
+				out = append(out, a)
+			}
+		}
+		writeJSON(w, http.StatusOK, out)
+	})
+	mux.HandleFunc("POST /api/v1/approvals/{id}/decision", func(w http.ResponseWriter, r *http.Request) {
+		aid := r.PathValue("id")
+		var in struct {
+			Decision string `json:"decision"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		for i := range s.approvals {
+			if s.approvals[i].ID == aid {
+				s.approvals[i].Status = in.Decision
+				sid := s.approvals[i].SessionID
+				for j := range s.sessions {
+					if s.sessions[j].ID == sid {
+						s.sessions[j].PendingApproval = nil
+						if in.Decision == "approved" {
+							s.sessions[j].Status = "running"
+						} else {
+							s.sessions[j].Status = "idle"
+						}
+					}
+				}
+				writeJSON(w, http.StatusOK, map[string]any{"approval": s.approvals[i]})
+				return
+			}
+		}
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "approval not found"})
 	})
 	mux.HandleFunc("GET /api/v1/usage/windows", func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()

@@ -243,6 +243,27 @@ type AgentSession struct {
 	UpdatedAt       *time.Time `json:"updated_at"`
 }
 
+// SessionMessage mirrors MessageDto returned by GET/POST /api/v1/sessions/:id/messages.
+type SessionMessage struct {
+	ID        string    `json:"id"`
+	SessionID string    `json:"session_id,omitempty"`
+	Role      string    `json:"role"` // user | assistant | system | tool
+	Content   string    `json:"content"`
+	Model     string    `json:"model,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// SessionApproval mirrors ApprovalDto returned by GET /api/v1/approvals?session_id=:id.
+type SessionApproval struct {
+	ID        string    `json:"id"`
+	SessionID string    `json:"session_id"`
+	ToolName  string    `json:"tool_name,omitempty"`
+	Summary   string    `json:"summary"`
+	Command   string    `json:"command,omitempty"`
+	Status    string    `json:"status"` // pending | approved | rejected
+	CreatedAt time.Time `json:"created_at"`
+}
+
 // UsageWindow mirrors a provider quota / token usage summary returned by host.
 type UsageWindow struct {
 	Provider      string  `json:"provider"`

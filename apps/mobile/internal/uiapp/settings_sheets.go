@@ -73,7 +73,7 @@ func renderAllSheets(a *store.AppState) {
 						Placeholder("tinadec://pair?host=192.168.1.10&port=48735&code=...&fp=...&relay=...").
 						Style(
 							s.Width(s.Fill), s.Padding(12), s.Background(pal.Raised),
-							s.BorderWidth(1), s.BorderColor(pal.Border), s.Radius(12), s.TextColor(pal.Text),
+							s.BorderWidth(1), s.BorderColor(pal.Border), s.Focused(s.BorderColor(pal.BorderHighlight)), s.Radius(12), s.TextColor(pal.Text),
 						)
 					if errMsg := a.PairError.Get(); errMsg != "" {
 						ui.Text(errMsg).Style(s.FontSize(12), s.TextColor(pal.Danger))
@@ -97,10 +97,10 @@ func renderAllSheets(a *store.AppState) {
 			ui.Column().Style(s.Padding(16), s.Gap(12)).Children(func() {
 				ui.Text(i18n.T("新建自主伙伴", "New autonomous companion")).Style(s.FontSize(18), s.FontWeight(s.Bold), s.TextColor(pal.Text))
 				ui.TextInput(a.NewBotName).Placeholder(i18n.T("伙伴名称", "Name")).Style(
-					s.Width(s.Fill), s.Padding(10, 12), s.Background(pal.Raised), s.BorderWidth(1), s.BorderColor(pal.Border), s.Radius(10), s.TextColor(pal.Text),
+					s.Width(s.Fill), s.Padding(10, 12), s.Background(pal.Raised), s.BorderWidth(1), s.BorderColor(pal.Border), s.Focused(s.BorderColor(pal.BorderHighlight)), s.Radius(10), s.TextColor(pal.Text),
 				)
 				ui.TextInput(a.NewBotTag).Placeholder(i18n.T("一句话职责描述", "Short tagline")).Style(
-					s.Width(s.Fill), s.Padding(10, 12), s.Background(pal.Raised), s.BorderWidth(1), s.BorderColor(pal.Border), s.Radius(10), s.TextColor(pal.Text),
+					s.Width(s.Fill), s.Padding(10, 12), s.Background(pal.Raised), s.BorderWidth(1), s.BorderColor(pal.Border), s.Focused(s.BorderColor(pal.BorderHighlight)), s.Radius(10), s.TextColor(pal.Text),
 				)
 				actionButton(pal, i18n.T("创建伙伴", "Create companion"), iconPlus, true, false, func() {
 					name := a.NewBotName.Peek()
@@ -126,7 +126,7 @@ func renderAllSheets(a *store.AppState) {
 				ui.Column().Style(s.Padding(16), s.Gap(12)).Children(func() {
 					ui.Text(i18n.T("新建伙伴群聊", "New companion group")).Style(s.FontSize(18), s.FontWeight(s.Bold), s.TextColor(pal.Text))
 					ui.TextInput(a.NewGroupName).Placeholder(i18n.T("群聊名称", "Group title")).Style(
-						s.Width(s.Fill), s.Padding(10, 12), s.Background(pal.Raised), s.BorderWidth(1), s.BorderColor(pal.Border), s.Radius(10), s.TextColor(pal.Text),
+						s.Width(s.Fill), s.Padding(10, 12), s.Background(pal.Raised), s.BorderWidth(1), s.BorderColor(pal.Border), s.Focused(s.BorderColor(pal.BorderHighlight)), s.Radius(10), s.TextColor(pal.Text),
 					)
 					snap := a.Snapshot.Get()
 					ui.Row().Style(s.Direction(s.Horizontal), s.Gap(8), s.Wrap(true)).Children(func() {
@@ -267,34 +267,52 @@ func renderAllSheets(a *store.AppState) {
 		})
 	})
 
-	// 7. Workspace Agent session shadow detail sheet.
-	mobile.Sheet(a.SessionSheetOpen, mobile.SheetOptions{
-		Detents:    []float32{0.55, 0.85},
+	// 7. New workspace Agent session sheet.
+	mobile.Sheet(a.NewSessionSheetOpen, mobile.SheetOptions{
+		Detents:    []float32{0.60, 0.85},
 		Background: currentPalette(a).CardSolid,
-		Label:      i18n.T("会话详情", "Session details"),
+		Label:      i18n.T("新建会话", "New session"),
 	}, func() {
 		ui.Dynamic(func() {
 			pal := currentPalette(a)
-			sel := a.SelectedAgent.Get()
-			if sel == nil {
-				return
-			}
+			snap := a.Snapshot.Get()
+			pickedProj := a.NewSessionProject.Get()
 			ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1)).Children(func() {
-				ui.Column().Style(s.Padding(16), s.Gap(10)).Children(func() {
-					ui.Text(sel.Session.Title).Style(s.FontSize(18), s.FontWeight(s.Bold), s.TextColor(pal.Text))
-					ui.Text(fmt.Sprintf("%s · %s · %s", sel.HostName, sel.Session.ProjectName, statusLabel(sel.Session.Status))).Style(s.FontSize(12), s.TextColor(pal.Muted))
-					if sel.Session.LastMessage != "" {
-						ui.Box().Style(s.Padding(12), s.Background(pal.Raised), s.Radius(12)).Children(func() {
-							ui.Text(sel.Session.LastMessage).Style(s.FontSize(13), s.TextColor(pal.Text))
+				ui.Column().Style(s.Padding(16), s.Gap(12)).Children(func() {
+					ui.Text(i18n.T("新建工作区会话", "New workspace session")).Style(s.FontSize(18), s.FontWeight(s.Semibold), s.TextColor(pal.Text))
+					ui.TextInput(a.NewSessionTitle).Placeholder(i18n.T("会话标题（可选）", "Session title (optional)")).Style(
+						s.Width(s.Fill), s.Padding(10, 12), s.Background(pal.Raised), s.BorderWidth(1), s.BorderColor(pal.Border), s.Focused(s.BorderColor(pal.BorderHighlight)), s.Radius(12), s.FontSize(15), s.TextColor(pal.Text),
+					)
+					// Let user pick from synced desktop projects.
+					var projects []struct{ ID, Name string }
+					for _, h := range snap.Hosts {
+						if st := snap.HostStates[h.ID]; st != nil {
+							for _, p := range st.Projects {
+								projects = append(projects, struct{ ID, Name string }{p.ID, p.Name})
+							}
+						}
+					}
+					if len(projects) > 0 {
+						ui.Text(i18n.T("选择项目文件夹", "Project folder")).Style(s.FontSize(13), s.TextColor(pal.Muted))
+						ui.Row().Style(s.Direction(s.Horizontal), s.Gap(8), s.Wrap(true)).Children(func() {
+							for idx, p := range projects {
+								p := p
+								selected := pickedProj == p.ID || (pickedProj == "" && idx == 0)
+								tagChip(pal, p.Name, selected, func() {
+									a.NewSessionProject.Set(p.ID)
+								})
+							}
 						})
 					}
-					if sel.Session.PendingApproval != nil && *sel.Session.PendingApproval != "" {
-						ui.Column().Style(s.Padding(12), s.Gap(6), s.Radius(12), s.Background(s.RGBA(pal.Warning.R, pal.Warning.G, pal.Warning.B, 0.14)), s.BorderWidth(1), s.BorderColor(pal.Warning)).Children(func() {
-							ui.Text(i18n.T("待审批操作", "Pending approval")).Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(pal.Warning))
-							ui.Text(*sel.Session.PendingApproval).Style(s.FontSize(13), s.TextColor(pal.Text))
-							ui.Text(i18n.T("只读影子视图已就绪；受控接管决策将在 P2 接入 /api/v1/approvals/:id/decision。", "Shadow preview ready; remote decision submission plugs into /api/v1/approvals/:id/decision in P2.")).Style(s.FontSize(11), s.TextColor(pal.Muted))
-						})
-					}
+					ui.TextInput(a.NewSessionPrompt).Placeholder(i18n.T("首条指令（可选，创建后直接发送）", "Opening prompt (optional)")).Style(
+						s.Width(s.Fill), s.Padding(10, 12), s.Background(pal.Raised), s.BorderWidth(1), s.BorderColor(pal.Border), s.Focused(s.BorderColor(pal.BorderHighlight)), s.Radius(12), s.FontSize(15), s.TextColor(pal.Text),
+					)
+					actionButton(pal, i18n.T("创建并进入会话", "Create & open session"), iconPlus, true, false, func() {
+						pid := a.NewSessionProject.Peek()
+						title := a.NewSessionTitle.Peek()
+						prompt := a.NewSessionPrompt.Peek()
+						go func() { _ = a.CreateWorkspaceSession(pid, title, prompt) }()
+					})
 				})
 			})
 		})

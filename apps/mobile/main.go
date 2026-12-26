@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/egoist/mygo"
+	_ "github.com/egoist/mygo/plugins/automation"
 	"github.com/tinadec/office-mobile/internal/store"
 	"github.com/tinadec/office-mobile/internal/uiapp"
 )

@@ -110,6 +110,20 @@ type OpenChat struct {
 	Paused         bool
 }
 
+// OpenSessionChat identifies the currently opened interactive workspace Agent session.
+type OpenSessionChat struct {
+	HostID       string
+	HostName     string
+	SessionID    string
+	Title        string
+	ProjectID    string
+	ProjectName  string
+	ProjectIcon  string
+	ProjectColor string
+	Model        string
+	Status       string
+}
+
 // Snapshot is an immutable UI projection refreshed whenever host state changes.
 type Snapshot struct {
 	Hosts            []HostRecord
@@ -223,8 +237,17 @@ type AppState struct {
 	TopicTitle    *ui.Signal[string]
 	TopicBody     *ui.Signal[string]
 
-	// Active agent session detail.
-	SelectedAgent *ui.Signal[*AgentRow]
+	// Active workspace Agent session interactive chat signals.
+	SelectedAgent       *ui.Signal[*AgentRow]
+	SessionChat         *ui.Signal[*OpenSessionChat]
+	SessionMessages     *ui.Signal[[]api.SessionMessage]
+	SessionApprovals    *ui.Signal[[]api.SessionApproval]
+	SessionDraft        *ui.Signal[string]
+	SessionSending      *ui.Signal[bool]
+	NewSessionSheetOpen *ui.Signal[bool]
+	NewSessionTitle     *ui.Signal[string]
+	NewSessionProject   *ui.Signal[string]
+	NewSessionPrompt    *ui.Signal[string]
 
 	// Forms.
 	PairInput    *ui.Signal[string]
@@ -326,7 +349,16 @@ func NewAppState(sec SecretStore) *AppState {
 		ChatSchedules:     ui.NewSignalFunc[[]api.CompanionSchedule](nil, func(_, _ []api.CompanionSchedule) bool { return false }),
 		TopicTitle:        ui.NewSignal(""),
 		TopicBody:         ui.NewSignal(""),
-		SelectedAgent:     ui.NewSignal[*AgentRow](nil),
+		SelectedAgent:       ui.NewSignal[*AgentRow](nil),
+		SessionChat:         ui.NewSignal[*OpenSessionChat](nil),
+		SessionMessages:     ui.NewSignalFunc[[]api.SessionMessage](nil, func(_, _ []api.SessionMessage) bool { return false }),
+		SessionApprovals:    ui.NewSignalFunc[[]api.SessionApproval](nil, func(_, _ []api.SessionApproval) bool { return false }),
+		SessionDraft:        ui.NewSignal(""),
+		SessionSending:      ui.NewSignal(false),
+		NewSessionSheetOpen: ui.NewSignal(false),
+		NewSessionTitle:     ui.NewSignal(""),
+		NewSessionProject:   ui.NewSignal(""),
+		NewSessionPrompt:    ui.NewSignal(""),
 		PairInput:         ui.NewSignal(""),
 		PairError:         ui.NewSignal(""),
 		PairBusy:          ui.NewSignal(false),
@@ -1011,7 +1043,7 @@ func (a *AppState) OpenBotRow(row BotRow) error {
 		Kind:           row.Kind,
 	}
 	a.post(func() { a.Chat.Set(chat) })
-	a.ReloadOpenChat()
+	a.reloadChat(chat)
 	return nil
 }
 
@@ -1039,7 +1071,7 @@ func (a *AppState) OpenTopic(topic api.CompanionConversation) {
 		a.TopicsSheetOpen.Set(false)
 		a.Chat.Set(next)
 	})
-	a.ReloadOpenChat()
+	a.reloadChat(next)
 }
 
 // CloseChat clears the active chat view.
@@ -1051,9 +1083,187 @@ func (a *AppState) CloseChat() {
 	})
 }
 
+// OpenAgentRow opens a full-screen interactive workspace Agent session chat.
+func (a *AppState) OpenAgentRow(row AgentRow) error {
+	if a.apiFor(row.HostID) == nil {
+		return peer.NewProtocolError(peer.ErrDeviceOffline, "host not connected")
+	}
+	pid := ""
+	if row.Session.ProjectID != nil {
+		pid = *row.Session.ProjectID
+	}
+	chat := &OpenSessionChat{
+		HostID:       row.HostID,
+		HostName:     row.HostName,
+		SessionID:    row.Session.ID,
+		Title:        row.Session.Title,
+		ProjectID:    pid,
+		ProjectName:  row.Session.ProjectName,
+		ProjectIcon:  row.ProjectIcon,
+		ProjectColor: row.ProjectColor,
+		Model:        row.Session.Model,
+		Status:       row.Session.Status,
+	}
+	a.post(func() {
+		a.SessionChat.Set(chat)
+		a.SessionMessages.Set(nil)
+		a.SessionApprovals.Set(nil)
+	})
+	a.reloadSession(chat)
+	return nil
+}
+
+// CloseSessionChat closes the active workspace Agent session chat overlay.
+func (a *AppState) CloseSessionChat() {
+	a.post(func() {
+		a.SessionChat.Set(nil)
+		a.SessionMessages.Set(nil)
+		a.SessionApprovals.Set(nil)
+	})
+}
+
+// ReloadOpenSession fetches transcript messages and pending tool approvals for the open session.
+func (a *AppState) ReloadOpenSession() {
+	a.reloadSession(a.SessionChat.Peek())
+}
+
+func (a *AppState) reloadSession(cur *OpenSessionChat) {
+	if cur == nil {
+		return
+	}
+	client := a.apiFor(cur.HostID)
+	if client == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	msgs, _ := client.ListSessionMessages(ctx, cur.SessionID)
+	rawApprovals, _ := client.ListSessionApprovals(ctx, cur.SessionID)
+	pendingApprovals := make([]api.SessionApproval, 0, len(rawApprovals))
+	for _, apr := range rawApprovals {
+		if apr.Status == "" || apr.Status == "pending" {
+			pendingApprovals = append(pendingApprovals, apr)
+		}
+	}
+	a.post(func() {
+		a.SessionMessages.Set(msgs)
+		a.SessionApprovals.Set(pendingApprovals)
+	})
+}
+
+// SendSessionMessage posts a user message directly to the open workspace Agent session.
+func (a *AppState) SendSessionMessage(text string) error {
+	cur := a.SessionChat.Peek()
+	body := strings.TrimSpace(text)
+	if cur == nil || body == "" {
+		return nil
+	}
+	client := a.apiFor(cur.HostID)
+	if client == nil {
+		return peer.NewProtocolError(peer.ErrDeviceOffline, "host not connected")
+	}
+	a.post(func() {
+		a.SessionSending.Set(true)
+		a.SessionDraft.Set("")
+	})
+	defer func() { a.post(func() { a.SessionSending.Set(false) }) }()
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	reqID := fmt.Sprintf("mob-sess-%d", a.seqGen.Add(1))
+	if _, err := client.PostSessionMessage(ctx, cur.SessionID, body, reqID); err != nil {
+		a.showToast(err.Error())
+		return err
+	}
+	a.ReloadOpenSession()
+	a.RefreshHost(cur.HostID)
+	return nil
+}
+
+// DecideSessionApproval approves or rejects a pending tool approval directly inside the session chat.
+func (a *AppState) DecideSessionApproval(approvalID, decision string) error {
+	cur := a.SessionChat.Peek()
+	if cur == nil {
+		return nil
+	}
+	client := a.apiFor(cur.HostID)
+	if client == nil {
+		return peer.NewProtocolError(peer.ErrDeviceOffline, "host not connected")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	if err := client.DecideApproval(ctx, approvalID, decision); err != nil {
+		a.showToast(err.Error())
+		return err
+	}
+	a.ReloadOpenSession()
+	a.RefreshHost(cur.HostID)
+	if decision == "approved" {
+		a.showToast(i18n.T("已批准执行", "Approved"))
+	} else {
+		a.showToast(i18n.T("已拒绝操作", "Rejected"))
+	}
+	return nil
+}
+
+// CreateWorkspaceSession creates a new Agent session in a project and opens it immediately.
+func (a *AppState) CreateWorkspaceSession(projectID, title, openingPrompt string) error {
+	hostID := a.firstConnectedHostID()
+	if hostID == "" {
+		return peer.NewProtocolError(peer.ErrDeviceOffline, "no connected host")
+	}
+	client := a.apiFor(hostID)
+	if client == nil {
+		return peer.NewProtocolError(peer.ErrDeviceOffline, "host not connected")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	sess, err := client.CreateSession(ctx, projectID, strings.TrimSpace(title))
+	if err != nil {
+		a.showToast(err.Error())
+		return err
+	}
+	if prompt := strings.TrimSpace(openingPrompt); prompt != "" {
+		_, _ = client.PostSessionMessage(ctx, sess.ID, prompt, fmt.Sprintf("mob-sess-%d", a.seqGen.Add(1)))
+	}
+	a.RefreshHost(hostID)
+	a.post(func() {
+		a.NewSessionSheetOpen.Set(false)
+		a.NewSessionTitle.Set("")
+		a.NewSessionPrompt.Set("")
+	})
+	hostName := hostID
+	pIcon, pColor := "folder", "default"
+	a.mu.Lock()
+	if st := a.states[hostID]; st != nil {
+		hostName = st.Record.Name
+		for _, p := range st.Projects {
+			if (sess.ProjectID != nil && p.ID == *sess.ProjectID) || p.Name == sess.ProjectName {
+				if p.Icon != "" {
+					pIcon = p.Icon
+				}
+				if p.Color != "" {
+					pColor = p.Color
+				}
+				break
+			}
+		}
+	}
+	a.mu.Unlock()
+	return a.OpenAgentRow(AgentRow{
+		HostID:       hostID,
+		HostName:     hostName,
+		ProjectIcon:  pIcon,
+		ProjectColor: pColor,
+		Session:      sess,
+	})
+}
+
 // ReloadOpenChat refreshes messages, topics, mandates, recruitments, and companion profile info.
 func (a *AppState) ReloadOpenChat() {
-	cur := a.Chat.Peek()
+	a.reloadChat(a.Chat.Peek())
+}
+
+func (a *AppState) reloadChat(cur *OpenChat) {
 	if cur == nil {
 		return
 	}

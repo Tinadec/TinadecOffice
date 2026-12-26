@@ -55,10 +55,10 @@ func renderPersistentFloatingTabBar(a *store.AppState) {
 		}
 	})
 
-	// Hide/retract bar smoothly downward when chat/Settings overlay is pushed or mobile soft keyboard is visible.
+	// Hide/retract bar smoothly downward when chat/session/Settings overlay is pushed or mobile soft keyboard is visible.
 	safe := ui.Current().SafeArea()
 	barHidden := func() bool {
-		return a.Chat.Get() != nil || a.SettingsPage.Get() != "" || safe.Get().Bottom > 120
+		return a.Chat.Get() != nil || a.SessionChat.Get() != nil || a.SettingsPage.Get() != "" || safe.Get().Bottom > 120
 	}
 	barY := ui.Spring(func() float32 {
 		if barHidden() {
@@ -107,7 +107,15 @@ func renderPersistentFloatingTabBar(a *store.AppState) {
 			pal := currentPalette(a)
 			mat := currentMaterial(a)
 			if mat == MaterialLiquidGlass {
-				return s.Of(s.BorderWidth(1), s.BorderColor(pal.Border))
+				if !pal.Dark {
+					return s.Of(
+						s.Background(s.RGBA(255, 255, 255, 0.86)),
+						s.BorderWidth(1),
+						s.BorderColor(s.RGBA(10, 10, 10, 0.08)),
+						s.Shadow(s.BoxShadow{Y: 6, Blur: 22, Color: s.RGBA(0, 0, 0, 0.10)}),
+					)
+				}
+				return s.Of(s.BorderWidth(1), s.BorderColor(s.RGBA(255, 255, 255, 0.10)))
 			}
 			if mat == MaterialAcrylic {
 				return s.Of(s.Background(pal.AcrylicTint), s.BorderWidth(1), s.BorderColor(pal.Border))
@@ -123,6 +131,9 @@ func renderPersistentFloatingTabBar(a *store.AppState) {
 		mat := currentMaterial(a)
 		switch mat {
 		case MaterialLiquidGlass:
+			if !pal.Dark {
+				return glass.Blur{Radius: 22}
+			}
 			return glass.Glass{
 				Style:       glass.Regular,
 				Tint:        pal.GlassTint,
@@ -153,32 +164,29 @@ func renderPersistentFloatingTabBar(a *store.AppState) {
 			s.Radius((barH-barPadY*2)/2),
 			s.Dynamic(func() s.Attr {
 				pal := currentPalette(a)
-				mat := currentMaterial(a)
 				totalW := barWidth.Get() - barPadX*2
 				if totalW <= 0 {
 					totalW = 390
 				}
 				n := float32(len(floatingTabs))
 				cellW := (totalW - gap*(n-1)) / n
-				base := s.Of(s.Width(cellW))
-				if mat == MaterialLiquidGlass {
-					return s.Of(base, s.BorderWidth(1), s.BorderColor(pal.PrimaryBorder))
+				if pal.Dark {
+					return s.Of(
+						s.Width(cellW),
+						s.Background(s.RGBA(255, 255, 255, 0.11)),
+						s.BorderWidth(1),
+						s.BorderColor(s.RGBA(255, 255, 255, 0.08)),
+					)
 				}
-				return s.Of(base, s.Background(pal.PrimarySoft), s.BorderWidth(1), s.BorderColor(pal.PrimaryBorder))
+				return s.Of(
+					s.Width(cellW),
+					s.Background(s.RGBA(10, 10, 10, 0.07)),
+					s.BorderWidth(1),
+					s.BorderColor(s.RGBA(10, 10, 10, 0.05)),
+				)
 			}),
 			ui.LivePose(ui.AnimatedPose{X: pillX, Scale: pillScale}),
-		).PassThrough(true).MaterialFunc(func() ui.Material {
-			pal := currentPalette(a)
-			if currentMaterial(a) == MaterialLiquidGlass {
-				return glass.Glass{
-					Style:       glass.Regular,
-					Tint:        pal.ActivePillTint,
-					Interactive: true,
-					Clarity:     0.22,
-				}
-			}
-			return nil
-		})
+		).PassThrough(true)
 
 		// The 5 persistent tab destinations sitting cleanly over the sliding lens.
 		for _, it := range floatingTabs {
@@ -243,7 +251,7 @@ func renderPersistentFloatingTabBar(a *store.AppState) {
 							s.Height(16),
 							s.Padding(0, 4),
 							s.Radius(8),
-							s.Background(pal.Warning),
+							s.Background(pal.CountBadge),
 							s.Align(s.Center),
 							s.Justify(s.Center),
 							s.Enter(s.Scale(0.5), s.Opacity(0)),
@@ -253,7 +261,7 @@ func renderPersistentFloatingTabBar(a *store.AppState) {
 							ui.Text(fmt.Sprintf("%d", badge)).Style(
 								s.FontSize(10),
 								s.FontWeight(s.Bold),
-								s.TextColor(s.RGB(18, 18, 20)),
+								s.TextColor(s.RGB(255, 255, 255)),
 							)
 						})
 					})

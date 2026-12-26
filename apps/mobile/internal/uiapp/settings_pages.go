@@ -7,7 +7,6 @@ import (
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/mobile"
 	"github.com/tinadec/office-mobile/internal/auth"
 	"github.com/tinadec/office-mobile/internal/i18n"
 	"github.com/tinadec/office-mobile/internal/peer"
@@ -18,38 +17,39 @@ import (
 // Orca's grouped settings navigation while powered by Tinadec's Lincube Account, Denv P2P
 // connectivity ladder, Official/Custom Relay fallback, OKLCH Monet, and Liquid Glass.
 func renderSettingsOverlay(a *store.AppState, pal MonetPalette, mat MaterialMode, page string) {
-	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-		// Floating Liquid Glass top navigation bar.
-		header := ui.Row().Style(
-			s.Direction(s.Horizontal),
-			s.Align(s.Center),
-			s.Margin(10, 12, 0, 12),
-			s.Padding(8, 10),
-			s.Gap(10),
-			s.Radius(24),
-			cardEnterTransition(0),
-		)
-		applyChromeMaterial(header, pal, mat, pal.GlassTint, false)
-		header.Children(func() {
-			iconPillButton(pal, mat, iconBack, i18n.T("返回", "Back"), false, func() {
-				mygo.Haptics.Light()
-				if page == "root" {
-					a.CloseSettings()
-				} else {
-					a.OpenSettings("root")
-				}
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(pal.Canvas)).Children(func() {
+		// Clean Orca 52px top nav bar with whisper bottom divider.
+		ui.Column().Style(s.Width(s.Fill), s.Background(pal.Canvas)).Children(func() {
+			ui.Row().Style(
+				s.Direction(s.Horizontal),
+				s.Align(s.Center),
+				s.Height(52),
+				s.Padding(0, 12, 0, 6),
+				s.Gap(6),
+			).Children(func() {
+				iconPillButton(pal, mat, iconBack, i18n.T("返回", "Back"), false, func() {
+					if a.HapticsEnabled.Peek() {
+						mygo.Haptics.Light()
+					}
+					if page == "root" {
+						a.CloseSettings()
+					} else {
+						a.OpenSettings("root")
+					}
+				})
+				ui.Text(settingsPageTitle(page)).Style(
+					s.FontSize(17),
+					s.FontWeight(s.Semibold),
+					s.TextColor(pal.Text),
+					s.Grow(1),
+					s.MaxLines(1),
+				)
 			})
-			ui.Text(settingsPageTitle(page)).Style(
-				s.FontSize(17),
-				s.FontWeight(s.Bold),
-				s.TextColor(pal.Text),
-				s.Grow(1),
-				s.MaxLines(1),
-			)
+			ui.Box().Style(s.Height(1), s.Width(s.Fill), s.Background(pal.Border))
 		})
 
 		ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1)).Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Padding(8, 0, 40, 0)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Padding(12, 0, 44, 0)).Children(func() {
 				switch page {
 				case "account":
 					renderSettingsAccountPage(a, pal, mat)
@@ -98,13 +98,13 @@ func settingsPageTitle(page string) string {
 	}
 }
 
-func renderSettingsMenuRow(pal MonetPalette, svg *ui.SVG, title, subtitle, value string, onClick func()) {
+func renderSettingsMenuRow(pal MonetPalette, svg *ui.SVG, title, value string, onClick func()) {
 	ui.Row().
 		Style(
 			s.Direction(s.Horizontal),
 			s.Align(s.Center),
-			s.Padding(13, 14),
-			s.Gap(12),
+			s.Padding(14, 16),
+			s.Gap(14),
 			s.Width(s.Fill),
 			s.Cursor(s.CursorPointer),
 			rowPressTransition(pal),
@@ -117,23 +117,18 @@ func renderSettingsMenuRow(pal MonetPalette, svg *ui.SVG, title, subtitle, value
 			onClick()
 		}).
 		Children(func() {
-			ui.Box().Style(
-				s.Width(34), s.Height(34), s.Radius(11),
-				s.Background(pal.PrimarySoft),
-				s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
-			).Children(func() {
-				ui.Icon(svg).Style(s.Width(17), s.Height(17), s.TextColor(pal.Primary))
-			})
-			ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
-				ui.Text(title).Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(pal.Text), s.MaxLines(1))
-				if subtitle != "" {
-					ui.Text(subtitle).Style(s.FontSize(12), s.TextColor(pal.Muted), s.MaxLines(1))
-				}
-			})
+			ui.Icon(svg).Style(s.Width(18), s.Height(18), s.TextColor(pal.Muted), s.NoShrink(true))
+			ui.Text(title).Style(
+				s.FontSize(16),
+				s.FontWeight(s.Weight(400)),
+				s.TextColor(pal.Text),
+				s.Grow(1),
+				s.MaxLines(1),
+			)
 			if value != "" {
-				ui.Text(value).Style(s.FontSize(12), s.TextColor(pal.Muted), s.MaxLines(1))
+				ui.Text(value).Style(s.FontSize(14), s.TextColor(pal.Subtle), s.MaxLines(1))
 			}
-			ui.Icon(iconChevronRight).Style(s.Width(16), s.Height(16), s.TextColor(pal.Subtle))
+			ui.Icon(iconChevronRight).Style(s.Width(15), s.Height(15), s.TextColor(pal.Subtle), s.NoShrink(true))
 		})
 }
 
@@ -142,12 +137,12 @@ func renderSettingsRootMenu(a *store.AppState, pal MonetPalette, mat MaterialMod
 	nodes := a.AccountNodes.Get()
 	snap := a.Snapshot.Get()
 
-	// Account Hero Card at top of Settings.
+	// Account Hero Row (Orca Settings top group).
 	cardGroup(pal, mat, 0, func() {
 		ui.Row().
 			Style(
 				s.Direction(s.Horizontal), s.Align(s.Center),
-				s.Padding(14), s.Gap(12), s.Cursor(s.CursorPointer),
+				s.Padding(14, 16), s.Gap(12), s.Cursor(s.CursorPointer),
 				rowPressTransition(pal),
 			).
 			Role(ui.RoleButton).
@@ -156,78 +151,76 @@ func renderSettingsRootMenu(a *store.AppState, pal MonetPalette, mat MaterialMod
 			OnClick(func() { a.OpenSettings("account") }).
 			Children(func() {
 				if acc != nil {
-					avatarBadge(pal, acc.Nickname, "running", 46, false)
+					avatarBadge(pal, acc.Nickname, "", 42, false)
 					ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
-						ui.Text(acc.Nickname).Style(s.FontSize(16), s.FontWeight(s.Bold), s.TextColor(pal.Text))
+						ui.Text(acc.Nickname).Style(s.FontSize(16), s.FontWeight(s.Semibold), s.TextColor(pal.Text))
 						sub := acc.Email
 						if sub == "" {
 							sub = acc.Subject
 						}
-						ui.Text(fmt.Sprintf("%s · %d %s", sub, len(nodes), i18n.T("台账号设备", "account nodes"))).Style(s.FontSize(12), s.TextColor(pal.Muted))
+						ui.Text(fmt.Sprintf("%s · %d %s", sub, len(nodes), i18n.T("台设备", "nodes"))).Style(s.FontSize(13), s.TextColor(pal.Muted))
 					})
 				} else {
-					ui.Box().Style(s.Width(46), s.Height(46), s.Radius(15), s.Background(pal.PrimarySoft), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-						ui.Icon(iconUser).Style(s.Width(22), s.Height(22), s.TextColor(pal.Primary))
+					ui.Box().Style(s.Width(42), s.Height(42), s.Radius(21), s.Background(pal.Raised), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+						ui.Icon(iconUser).Style(s.Width(20), s.Height(20), s.TextColor(pal.Muted))
 					})
 					ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
-						ui.Text(i18n.T("登录 Lincube 账号", "Sign in to Lincube")).Style(s.FontSize(16), s.FontWeight(s.Bold), s.TextColor(pal.Text))
-						ui.Text(i18n.T("自动发现你的电脑并启用公网 P2P / 中继互联", "Auto-discover your computers for P2P & relay access")).Style(s.FontSize(12), s.TextColor(pal.Muted))
+						ui.Text(i18n.T("登录 Lincube 账号", "Sign in to Lincube")).Style(s.FontSize(16), s.FontWeight(s.Semibold), s.TextColor(pal.Text))
+						ui.Text(i18n.T("发现账号下电脑并启用公网互联", "Discover computers & relay access")).Style(s.FontSize(13), s.TextColor(pal.Muted))
 					})
 				}
-				ui.Icon(iconChevronRight).Style(s.Width(16), s.Height(16), s.TextColor(pal.Subtle))
+				ui.Icon(iconChevronRight).Style(s.Width(15), s.Height(15), s.TextColor(pal.Subtle))
 			})
 	})
 
-	// Group 1: Network & Connectivity.
-	sectionHeading(pal, i18n.T("互联与同步", "Connectivity"), 0, "", nil)
+	// Group 1: Network & Security.
+	quietSectionHeading(pal, i18n.T("互联与设备", "Connectivity"), 0)
 	relaySummary := i18n.T("仅 P2P", "P2P only")
 	if a.RelayEnabled.Get() {
 		if a.RelayMode.Get() == "custom" {
-			relaySummary = i18n.T("P2P + 自定义中继", "P2P + Custom Relay")
+			relaySummary = i18n.T("自定义中继", "Custom Relay")
 		} else {
-			relaySummary = i18n.T("P2P + 官方中继", "P2P + Official Relay")
+			relaySummary = i18n.T("官方中继", "Official Relay")
 		}
 	}
 	cardGroup(pal, mat, 1, func() {
-		renderSettingsMenuRow(pal, iconCloud, i18n.T("公网 P2P 与中继", "Network & Relay"), i18n.T("Denv 三层连通梯与中继回落", "Denv 3-tier ladder & relay fallback"), relaySummary, func() {
+		renderSettingsMenuRow(pal, iconCloud, i18n.T("公网 P2P 与中继", "Network & Relay"), relaySummary, func() {
 			a.OpenSettings("network")
 		})
-		rowDivider(pal)
-		renderSettingsMenuRow(pal, iconShield, i18n.T("设备与安全", "Devices & Security"), i18n.T("生物识别锁、设备指纹与主机权限", "Biometrics, fingerprint & host roles"), fmt.Sprintf("%d/%d", snap.ConnectedHosts, len(snap.Hosts)), func() {
+		insetDivider(pal, 48)
+		renderSettingsMenuRow(pal, iconShield, i18n.T("设备与安全", "Devices & Security"), fmt.Sprintf("%d/%d", snap.ConnectedHosts, len(snap.Hosts)), func() {
 			a.OpenSettings("security")
 		})
 	})
 
-	// Group 2: Appearance, Notifications, Chat (Orca-aligned rhythm).
-	sectionHeading(pal, i18n.T("外观与交互", "Experience"), 0, "", nil)
-	matLabel := i18n.T("液态玻璃", "Liquid Glass")
-	if mat == MaterialAcrylic {
-		matLabel = i18n.T("亚克力", "Acrylic")
-	} else if mat == MaterialSolid {
-		matLabel = i18n.T("纯色", "Solid")
+	// Group 2: Appearance, Notifications, Chat (Orca grouped menu rhythm).
+	quietSectionHeading(pal, i18n.T("外观与交互", "Preferences"), 0)
+	themeLabel := i18n.T("浅色", "Light")
+	if pal.Dark {
+		themeLabel = i18n.T("深色", "Dark")
 	}
 	cardGroup(pal, mat, 2, func() {
-		renderSettingsMenuRow(pal, iconPalette, i18n.T("外观与莫奈取色", "Appearance"), i18n.T("莫奈色板、液态玻璃、用量口径与语言", "Monet seed, glass, usage display & language"), matLabel, func() {
+		renderSettingsMenuRow(pal, iconPalette, i18n.T("外观与壁纸", "Appearance"), themeLabel, func() {
 			a.OpenSettings("appearance")
 		})
-		rowDivider(pal)
-		renderSettingsMenuRow(pal, iconBell, i18n.T("通知设置", "Notifications"), i18n.T("伙伴审批、主动消息与会话提醒", "Companion & agent alert switches"), "", func() {
+		insetDivider(pal, 48)
+		renderSettingsMenuRow(pal, iconBell, i18n.T("通知", "Notifications"), "", func() {
 			a.OpenSettings("notifications")
 		})
-		rowDivider(pal)
-		renderSettingsMenuRow(pal, iconMessage, i18n.T("聊天偏好", "Chat"), i18n.T("气泡字号与触感反馈", "Text size & haptic feedback"), fmt.Sprintf("%dpt", a.ChatFontSize.Get()), func() {
+		insetDivider(pal, 48)
+		renderSettingsMenuRow(pal, iconMessage, i18n.T("聊天", "Chat"), fmt.Sprintf("%dpt", a.ChatFontSize.Get()), func() {
 			a.OpenSettings("chat")
 		})
 	})
 
 	// Group 3: Diagnostics & About.
-	sectionHeading(pal, i18n.T("诊断与关于", "Diagnostics & About"), 0, "", nil)
+	quietSectionHeading(pal, i18n.T("诊断与关于", "Diagnostics"), 0)
 	cardGroup(pal, mat, 3, func() {
-		renderSettingsMenuRow(pal, iconWrench, i18n.T("故障排查与连接日志", "Troubleshooting"), i18n.T("握手记录、错误诊断与凭据清理", "Handshake logs, error codes & cleanup"), fmt.Sprintf("%d", len(a.ConnLogs.Get())), func() {
+		renderSettingsMenuRow(pal, iconWrench, i18n.T("故障排查与日志", "Troubleshooting"), fmt.Sprintf("%d", len(a.ConnLogs.Get())), func() {
 			a.OpenSettings("diagnostics")
 		})
-		rowDivider(pal)
-		renderSettingsMenuRow(pal, iconInfo, i18n.T("关于 TinadecOffice", "About"), i18n.T("版本与协议兼容信息", "App & protocol versions"), "v0.1.0", func() {
+		insetDivider(pal, 48)
+		renderSettingsMenuRow(pal, iconInfo, i18n.T("关于 TinadecOffice", "About"), "v0.6.4", func() {
 			a.OpenSettings("about")
 		})
 	})
@@ -284,7 +277,7 @@ func renderSettingsAccountPage(a *store.AppState, pal MonetPalette, mat Material
 		})
 	})
 
-	sectionHeading(pal, i18n.T("账号下发现的电脑 (Denv)", "Account computers (Denv)"), len(nodes), "", nil)
+	quietSectionHeading(pal, i18n.T("账号下发现的电脑 (Denv)", "Account computers (Denv)"), len(nodes))
 	if len(nodes) == 0 {
 		emptyState(pal, mat, iconCloud, i18n.T("暂未发现绑定电脑", "No account computers yet"), i18n.T("在桌面端登录同一 Lincube 账号并启用 Denv 桥接后会自动出现在这里。", "Sign in with the same Lincube account on desktop with Denv bridge enabled."), "", nil)
 		return
@@ -322,29 +315,29 @@ func renderSettingsAccountPage(a *store.AppState, pal MonetPalette, mat Material
 }
 
 func renderSettingsNetworkPage(a *store.AppState, pal MonetPalette, mat MaterialMode) {
-	sectionHeading(pal, i18n.T("Denv 三层连通策略", "Denv 3-Tier Connectivity"), 0, "", nil)
+	quietSectionHeading(pal, i18n.T("Denv 三层连通策略", "Denv 3-Tier Connectivity"), 0)
 	cardGroup(pal, mat, 0, func() {
-		ui.Column().Style(s.Padding(14), s.Gap(12)).Children(func() {
+		ui.Column().Style(s.Padding(14, 16), s.Gap(12)).Children(func() {
 			ui.Row().Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(10)).Children(func() {
 				ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
-					ui.Text(i18n.T("优先 P2P 直连", "Prefer direct P2P")).Style(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(pal.Text))
+					ui.Text(i18n.T("优先 P2P 直连", "Prefer direct P2P")).Style(s.FontSize(15), s.FontWeight(s.Weight(500)), s.TextColor(pal.Text))
 					ui.Text(i18n.T("L1 局域网 / STUN ICE 打洞 → L2 Tailscale / 隧道，能直连绝不绕行", "L1 LAN / ICE hole-punching → L2 Tailscale / Tunnel before falling back")).Style(s.FontSize(12), s.TextColor(pal.Muted))
 				})
-				mobile.Switch(a.PreferP2P, i18n.T("优先 P2P 直连", "Prefer direct P2P"))
+				orcaSwitch(pal, a.PreferP2P, i18n.T("优先 P2P 直连", "Prefer direct P2P"))
 			})
 			ui.Box().Style(s.Height(1), s.Background(pal.Border))
 			ui.Row().Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(10)).Children(func() {
 				ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
-					ui.Text(i18n.T("启用 L3 端到端加密中继", "Enable L3 E2EE Relay fallback")).Style(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(pal.Text))
+					ui.Text(i18n.T("启用 L3 端到端加密中继", "Enable L3 E2EE Relay fallback")).Style(s.FontSize(15), s.FontWeight(s.Weight(500)), s.TextColor(pal.Text))
 					ui.Text(i18n.T("对称 NAT 或严格防火墙无法 P2P 时自动回落盲转；中继仅转发 TLS 1.3 密文", "Zero-trust blind forwarding when strict NAT blocks P2P; relay only sees TLS 1.3 ciphertext")).Style(s.FontSize(12), s.TextColor(pal.Muted))
 				})
-				mobile.Switch(a.RelayEnabled, i18n.T("启用中继回落", "Enable relay fallback"))
+				orcaSwitch(pal, a.RelayEnabled, i18n.T("启用中继回落", "Enable relay fallback"))
 			})
 		})
 	})
 
 	if a.RelayEnabled.Get() {
-		sectionHeading(pal, i18n.T("中继提供方", "Relay provider"), 0, "", nil)
+		quietSectionHeading(pal, i18n.T("中继提供方", "Relay provider"), 0)
 		mode := a.RelayMode.Get()
 		cardGroup(pal, mat, 1, func() {
 			ui.Column().Style(s.Padding(14), s.Gap(12)).Children(func() {
@@ -382,20 +375,24 @@ func renderSettingsAppearancePage(a *store.AppState, pal MonetPalette, mat Mater
 	wallPath := a.WallpaperPath.Get()
 	wallDim := a.WallpaperDim.Get()
 
-	sectionHeading(pal, i18n.T("色彩风格 (Office / 莫奈)", "Color Style (Office / Monet)"), 0, fmt.Sprintf("#%02X%02X%02X", pal.Seed.R, pal.Seed.G, pal.Seed.B), nil)
+	quietSectionHeadingWithAction(pal, i18n.T("色彩风格 (Office / 莫奈)", "Color Style (Office / Monet)"), 0, fmt.Sprintf("#%02X%02X%02X", pal.Seed.R, pal.Seed.G, pal.Seed.B), nil)
 	cardGroup(pal, mat, 0, func() {
 		ui.Row().Style(s.Direction(s.Horizontal), s.Padding(12), s.Gap(8), s.Wrap(true)).Children(func() {
 			for _, preset := range MonetPresets {
 				preset := preset
 				selected := curSeed == preset.ID
 				swatch := ResolvePresetSeed(preset.ID, a.SystemAccent.Get())
+				swatchBg := s.RGB(swatch.R, swatch.G, swatch.B)
+				if preset.ID == "neutral" && pal.Dark {
+					swatchBg = s.Hex("#E4E4E7")
+				}
 				bd := pal.Border
 				if selected {
 					bd = pal.Primary
 				}
 				ui.Row().Style(
 					s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6),
-					s.Padding(6, 10), s.Radius(8),
+					s.Padding(6, 10), s.Radius(10),
 					s.Background(func() s.Color {
 						if selected {
 							return pal.PrimarySoft
@@ -411,14 +408,14 @@ func renderSettingsAppearancePage(a *store.AppState, pal MonetPalette, mat Mater
 					}
 					a.MonetSeed.Set(preset.ID)
 				}).Children(func() {
-					ui.Box().Style(s.Width(11), s.Height(11), s.Radius(6), s.Background(s.RGB(swatch.R, swatch.G, swatch.B)), s.BorderWidth(1), s.BorderColor(pal.Border))
+					ui.Box().Style(s.Width(11), s.Height(11), s.Radius(6), s.Background(swatchBg), s.BorderWidth(1), s.BorderColor(pal.Border))
 					ui.Text(preset.Label).Style(s.FontSize(12), s.FontWeight(s.Weight(500)), s.TextColor(pal.Text))
 				})
 			}
 		})
 	})
 
-	sectionHeading(pal, i18n.T("背景壁纸 (默认纯色)", "Background Wallpaper"), 0, "", nil)
+	quietSectionHeading(pal, i18n.T("背景壁纸 (默认纯色)", "Background Wallpaper"), 0)
 	cardGroup(pal, mat, 1, func() {
 		ui.Column().Style(s.Padding(14), s.Gap(10)).Children(func() {
 			statusText := i18n.T("当前：简洁纯色背景（与 TinadecOffice 桌面端一致）", "Current: Clean solid canvas (matches TinadecOffice desktop)")
@@ -463,22 +460,22 @@ func renderSettingsAppearancePage(a *store.AppState, pal MonetPalette, mat Mater
 		})
 	})
 
-	sectionHeading(pal, i18n.T("悬浮栏材质与深浅色", "Chrome Material & Theme"), 0, "", nil)
+	quietSectionHeading(pal, i18n.T("悬浮栏材质与深浅色", "Chrome Material & Theme"), 0)
 	cardGroup(pal, mat, 2, func() {
-		ui.Column().Style(s.Padding(14), s.Gap(12)).Children(func() {
+		ui.Column().Style(s.Padding(14, 16), s.Gap(12)).Children(func() {
 			ui.Row().Style(s.Direction(s.Horizontal), s.Gap(8), s.Wrap(true)).Children(func() {
 				tagChip(pal, i18n.T("液态玻璃", "Liquid Glass"), mat == MaterialLiquidGlass, func() { a.MaterialMode.Set(string(MaterialLiquidGlass)) })
 				tagChip(pal, i18n.T("亚克力磨砂", "Acrylic"), mat == MaterialAcrylic, func() { a.MaterialMode.Set(string(MaterialAcrylic)) })
 				tagChip(pal, i18n.T("纯色", "Solid"), mat == MaterialSolid, func() { a.MaterialMode.Set(string(MaterialSolid)) })
 			})
 			ui.Row().Style(s.Direction(s.Horizontal), s.Align(s.Center)).Children(func() {
-				ui.Text(i18n.T("深色外观", "Dark mode")).Style(s.FontSize(14), s.TextColor(pal.Text), s.Grow(1))
-				mobile.Switch(a.DarkTheme, i18n.T("深色外观", "Dark mode"))
+				ui.Text(i18n.T("深色外观", "Dark mode")).Style(s.FontSize(15), s.TextColor(pal.Text), s.Grow(1))
+				orcaSwitch(pal, a.DarkTheme, i18n.T("深色外观", "Dark mode"))
 			})
 		})
 	})
 
-	sectionHeading(pal, i18n.T("用量显示与语言", "Usage & Language"), 0, "", nil)
+	quietSectionHeading(pal, i18n.T("用量显示与语言", "Usage & Language"), 0)
 	cardGroup(pal, mat, 3, func() {
 		ui.Column().Style(s.Padding(14), s.Gap(12)).Children(func() {
 			ui.Row().Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8)).Children(func() {
@@ -502,22 +499,22 @@ func renderSettingsAppearancePage(a *store.AppState, pal MonetPalette, mat Mater
 }
 
 func renderSettingsNotificationsPage(a *store.AppState, pal MonetPalette, mat MaterialMode) {
-	sectionHeading(pal, i18n.T("提醒分类", "Alert categories"), 0, "", nil)
+	quietSectionHeading(pal, i18n.T("提醒分类", "Alert categories"), 0)
 	cardGroup(pal, mat, 0, func() {
-		ui.Column().Style(s.Padding(14), s.Gap(12)).Children(func() {
+		ui.Column().Style(s.Padding(14, 16), s.Gap(12)).Children(func() {
 			ui.Row().Style(s.Direction(s.Horizontal), s.Align(s.Center)).Children(func() {
-				ui.Text(i18n.T("伙伴授权与招募审批", "Companion mandates & recruitments")).Style(s.FontSize(14), s.TextColor(pal.Text), s.Grow(1))
-				mobile.Switch(a.NotifyCompanionApproval, i18n.T("伙伴审批通知", "Companion approvals"))
+				ui.Text(i18n.T("伙伴授权与招募审批", "Companion mandates & recruitments")).Style(s.FontSize(15), s.TextColor(pal.Text), s.Grow(1))
+				orcaSwitch(pal, a.NotifyCompanionApproval, i18n.T("伙伴审批通知", "Companion approvals"))
 			})
 			ui.Box().Style(s.Height(1), s.Background(pal.Border))
 			ui.Row().Style(s.Direction(s.Horizontal), s.Align(s.Center)).Children(func() {
-				ui.Text(i18n.T("伙伴主动消息与日程汇总", "Proactive companion messages")).Style(s.FontSize(14), s.TextColor(pal.Text), s.Grow(1))
-				mobile.Switch(a.NotifyCompanionMessage, i18n.T("伙伴消息通知", "Companion messages"))
+				ui.Text(i18n.T("伙伴主动消息与日程汇总", "Proactive companion messages")).Style(s.FontSize(15), s.TextColor(pal.Text), s.Grow(1))
+				orcaSwitch(pal, a.NotifyCompanionMessage, i18n.T("伙伴消息通知", "Companion messages"))
 			})
 			ui.Box().Style(s.Height(1), s.Background(pal.Border))
 			ui.Row().Style(s.Direction(s.Horizontal), s.Align(s.Center)).Children(func() {
-				ui.Text(i18n.T("工作区 Agent 待审批提醒", "Workspace agent approvals")).Style(s.FontSize(14), s.TextColor(pal.Text), s.Grow(1))
-				mobile.Switch(a.NotifyAgentApproval, i18n.T("Agent 审批通知", "Agent approvals"))
+				ui.Text(i18n.T("工作区 Agent 待审批提醒", "Workspace agent approvals")).Style(s.FontSize(15), s.TextColor(pal.Text), s.Grow(1))
+				orcaSwitch(pal, a.NotifyAgentApproval, i18n.T("Agent 审批通知", "Agent approvals"))
 			})
 		})
 	})
@@ -525,11 +522,11 @@ func renderSettingsNotificationsPage(a *store.AppState, pal MonetPalette, mat Ma
 
 func renderSettingsChatPage(a *store.AppState, pal MonetPalette, mat MaterialMode) {
 	size := a.ChatFontSize.Get()
-	sectionHeading(pal, i18n.T("文字与手感", "Text & Haptics"), 0, "", nil)
+	quietSectionHeading(pal, i18n.T("文字与手感", "Text & Haptics"), 0)
 	cardGroup(pal, mat, 0, func() {
-		ui.Column().Style(s.Padding(14), s.Gap(12)).Children(func() {
+		ui.Column().Style(s.Padding(14, 16), s.Gap(12)).Children(func() {
 			ui.Row().Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8)).Children(func() {
-				ui.Text(i18n.T("消息字号", "Message size")).Style(s.FontSize(14), s.TextColor(pal.Text), s.Grow(1))
+				ui.Text(i18n.T("消息字号", "Message size")).Style(s.FontSize(15), s.TextColor(pal.Text), s.Grow(1))
 				tagChip(pal, i18n.T("小", "S"), size == 13, func() { a.ChatFontSize.Set(13) })
 				tagChip(pal, i18n.T("标准", "M"), size == 14, func() { a.ChatFontSize.Set(14) })
 				tagChip(pal, i18n.T("大", "L"), size == 16, func() { a.ChatFontSize.Set(16) })
@@ -538,20 +535,62 @@ func renderSettingsChatPage(a *store.AppState, pal MonetPalette, mat MaterialMod
 				ui.Text(i18n.T("预览：Tina 正在通过 P2P 直连同步你的上下文与待审批任务。", "Preview: Tina is syncing your context and pending approvals over P2P.")).Style(s.FontSize(float32(size)), s.TextColor(pal.Text))
 			})
 			ui.Row().Style(s.Direction(s.Horizontal), s.Align(s.Center)).Children(func() {
-				ui.Text(i18n.T("触感反馈 (Haptics)", "Haptic feedback")).Style(s.FontSize(14), s.TextColor(pal.Text), s.Grow(1))
-				mobile.Switch(a.HapticsEnabled, i18n.T("触感反馈", "Haptics"))
+				ui.Text(i18n.T("触感反馈 (Haptics)", "Haptic feedback")).Style(s.FontSize(15), s.TextColor(pal.Text), s.Grow(1))
+				orcaSwitch(pal, a.HapticsEnabled, i18n.T("触感反馈", "Haptics"))
 			})
 		})
 	})
 }
 
 func renderSettingsSecurityPage(a *store.AppState, pal MonetPalette, mat MaterialMode) {
-	sectionHeading(pal, i18n.T("本机安全", "Device security"), 0, "", nil)
-	cardGroup(pal, mat, 0, func() {
-		ui.Column().Style(s.Padding(14), s.Gap(12)).Children(func() {
+	snap := a.Snapshot.Get()
+	quietSectionHeadingWithAction(pal, i18n.T("已配对电脑", "Paired computers"), len(snap.Hosts), i18n.T("新增", "Pair"), func() {
+		a.CloseSettings()
+		a.PairSheetOpen.Set(true)
+	})
+	if len(snap.Hosts) == 0 {
+		emptyState(pal, mat, iconMonitor, i18n.T("暂无已配对电脑", "No paired computers"), i18n.T("在桌面端打开设置 → 移动端配对，扫描二维码即可建立 mTLS 加密隧道。", "Scan the desktop pairing QR code to establish an mTLS tunnel."), "", nil)
+	} else {
+		cardGroup(pal, mat, 0, func() {
+			for i, h := range snap.Hosts {
+				if i > 0 {
+					insetDivider(pal, 16)
+				}
+				h := h
+				st := snap.HostStates[h.ID]
+				dotCol := pal.Subtle
+				sub := h.Address()
+				if st != nil && st.Status == "connected" {
+					dotCol = pal.Success
+					if st.ActiveRoute != "" {
+						sub = fmt.Sprintf("%s (%dms) · %s", peer.RouteLabel(st.ActiveRoute, i18n.Current() == i18n.ZhCN), st.RTTMs, h.Address())
+					}
+				}
+				ui.Row().Style(
+					s.Direction(s.Horizontal),
+					s.Align(s.Center),
+					s.Padding(14, 16),
+					s.Gap(12),
+				).Children(func() {
+					ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(dotCol), s.NoShrink(true))
+					ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
+						ui.Text(h.Name).Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(pal.Text), s.MaxLines(1))
+						ui.Text(sub).Style(s.FontSize(12), s.TextColor(pal.Muted), s.MaxLines(1))
+					})
+					iconPillButton(pal, mat, iconTrash, i18n.T("移除主机", "Remove host"), false, func() {
+						a.RemoveHost(h.ID)
+					})
+				})
+			}
+		})
+	}
+
+	quietSectionHeading(pal, i18n.T("本机安全", "Device security"), 0)
+	cardGroup(pal, mat, 1, func() {
+		ui.Column().Style(s.Padding(14, 16), s.Gap(12)).Children(func() {
 			ui.Row().Style(s.Direction(s.Horizontal), s.Align(s.Center)).Children(func() {
-				ui.Text(i18n.T("生物识别应用锁 (Face ID / 指纹)", "Biometric lock")).Style(s.FontSize(14), s.TextColor(pal.Text), s.Grow(1))
-				mobile.Switch(a.BiometricOn, i18n.T("生物识别锁", "Biometric lock"))
+				ui.Text(i18n.T("生物识别应用锁 (Face ID / 指纹)", "Biometric lock")).Style(s.FontSize(15), s.TextColor(pal.Text), s.Grow(1))
+				orcaSwitch(pal, a.BiometricOn, i18n.T("生物识别锁", "Biometric lock"))
 			})
 			fp := "unavailable"
 			if a.Identity != nil {
@@ -567,9 +606,9 @@ func renderSettingsSecurityPage(a *store.AppState, pal MonetPalette, mat Materia
 }
 
 func renderSettingsDiagnosticsPage(a *store.AppState, pal MonetPalette, mat MaterialMode) {
-	sectionHeading(pal, i18n.T("快速维护", "Quick actions"), 0, "", nil)
+	quietSectionHeading(pal, i18n.T("快速维护", "Quick actions"), 0)
 	cardGroup(pal, mat, 0, func() {
-		ui.Row().Style(s.Direction(s.Horizontal), s.Padding(14), s.Gap(8), s.Wrap(true)).Children(func() {
+		ui.Row().Style(s.Direction(s.Horizontal), s.Padding(14, 16), s.Gap(8), s.Wrap(true)).Children(func() {
 			actionButton(pal, i18n.T("刷新全部主机", "Refresh hosts"), iconRefresh, true, false, func() {
 				go a.RefreshAll()
 			})
@@ -580,7 +619,7 @@ func renderSettingsDiagnosticsPage(a *store.AppState, pal MonetPalette, mat Mate
 	})
 
 	logs := a.ConnLogs.Get()
-	sectionHeading(pal, i18n.T("连接与握手日志", "Connection log"), len(logs), "", nil)
+	quietSectionHeading(pal, i18n.T("连接与握手日志", "Connection log"), len(logs))
 	if len(logs) == 0 {
 		emptyState(pal, mat, iconWrench, i18n.T("暂无诊断日志", "No log entries yet"), i18n.T("配对或连接主机后，mTLS / P2P / 中继诊断事件会记录在这里。", "mTLS, P2P, and relay events will appear here."), "", nil)
 		return
@@ -618,7 +657,7 @@ func renderSettingsAboutPage(a *store.AppState, pal MonetPalette, mat MaterialMo
 	cardGroup(pal, mat, 0, func() {
 		ui.Column().Style(s.Padding(18), s.Gap(8)).Children(func() {
 			ui.Text("TinadecOffice Mobile").Style(s.FontSize(20), s.FontWeight(s.Bold), s.TextColor(pal.Text))
-			ui.Text(fmt.Sprintf("%s v0.1.0 · %s v%d.%d (%s)",
+			ui.Text(fmt.Sprintf("%s v0.6.4 · %s v%d.%d (%s)",
 				i18n.T("版本", "Version"),
 				i18n.T("互联协议", "Protocol"),
 				peer.ProtocolMajor, peer.ProtocolMinor, peer.ALPNHTTP,

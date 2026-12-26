@@ -94,6 +94,30 @@ func TestMockPeerMTLSAndCompanionFlow(t *testing.T) {
 		t.Fatalf("DecideMandate: %+v %v", decided, err)
 	}
 
+	// Interactive workspace Agent session chat + approvals + create session over mTLS.
+	sessMsgs, err := apiClient.ListSessionMessages(ctx, "sess-1")
+	if err != nil || len(sessMsgs) < 2 {
+		t.Fatalf("ListSessionMessages: len=%d err=%v", len(sessMsgs), err)
+	}
+	if _, err := apiClient.PostSessionMessage(ctx, "sess-1", "运行全部测试", "req-sess-1"); err != nil {
+		t.Fatalf("PostSessionMessage: %v", err)
+	}
+	sessMsgs2, err := apiClient.ListSessionMessages(ctx, "sess-1")
+	if err != nil || len(sessMsgs2) < len(sessMsgs)+2 {
+		t.Fatalf("expected user + assistant reply in sess-1, got %d -> %d", len(sessMsgs), len(sessMsgs2))
+	}
+	aprs, err := apiClient.ListSessionApprovals(ctx, "sess-1")
+	if err != nil || len(aprs) == 0 {
+		t.Fatalf("ListSessionApprovals: len=%d err=%v", len(aprs), err)
+	}
+	if err := apiClient.DecideApproval(ctx, aprs[0].ID, "approved"); err != nil {
+		t.Fatalf("DecideApproval: %v", err)
+	}
+	createdSess, err := apiClient.CreateSession(ctx, "proj-tinadec", "新工作区任务")
+	if err != nil || createdSess.ID == "" {
+		t.Fatalf("CreateSession: %+v err=%v", createdSess, err)
+	}
+
 	// Resumable SSE after_seq=0 receives backlog events.
 	sseCtx, sseCancel := context.WithCancel(ctx)
 	gotEvt := make(chan api.SSEEvent, 1)

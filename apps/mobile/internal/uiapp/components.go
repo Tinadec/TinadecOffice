@@ -19,22 +19,23 @@ func initials(name string) string {
 	return strings.ToUpper(string(r))
 }
 
+// sectionHeading matches Orca Mobile's prominent 17pt section header for home/content pages.
 func sectionHeading(pal MonetPalette, title string, count int, aside string, onAside func()) {
 	ui.Row().Style(
 		s.Direction(s.Horizontal),
 		s.Align(s.Center),
 		s.Width(s.Fill),
-		s.Padding(16, 16, 6, 16),
-		s.Gap(8),
+		s.Padding(20, 16, 8, 16),
+		s.Gap(6),
 	).Children(func() {
-		ui.Text(strings.ToUpper(title)).Style(
-			s.FontSize(11),
+		ui.Text(title).Style(
+			s.FontSize(17),
 			s.FontWeight(s.Semibold),
-			s.TextColor(pal.Muted),
+			s.TextColor(pal.Text),
 		)
 		if count > 0 {
 			ui.Text(fmt.Sprintf("%d", count)).Style(
-				s.FontSize(11),
+				s.FontSize(14),
 				s.FontWeight(s.Weight(500)),
 				s.TextColor(pal.Subtle),
 			)
@@ -42,24 +43,63 @@ func sectionHeading(pal MonetPalette, title string, count int, aside string, onA
 		ui.Spacer()
 		if aside != "" && onAside != nil {
 			ui.Text(aside).Style(
-				s.FontSize(12),
+				s.FontSize(14),
 				s.FontWeight(s.Weight(500)),
 				s.TextColor(pal.Muted),
 				s.Cursor(s.CursorPointer),
 				s.Hover(s.TextColor(pal.Text)),
-				s.Pressed(s.Scale(0.96)),
-				ui.Animate(&ui.Transition{Animation: springPress, Pose: true, Colors: true}),
+				s.Pressed(s.Opacity(0.65)),
+				ui.Animate(&ui.Transition{Animation: springPress, Opacity: true, Colors: true}),
 			).Role(ui.RoleButton).Focusable().OnClick(onAside)
 		}
 	})
 }
 
+// quietSectionHeading matches Orca Mobile's 13pt muted group header for Settings pages.
+func quietSectionHeading(pal MonetPalette, title string, count int) {
+	quietSectionHeadingWithAction(pal, title, count, "", nil)
+}
+
+func quietSectionHeadingWithAction(pal MonetPalette, title string, count int, aside string, onAside func()) {
+	ui.Row().Style(
+		s.Direction(s.Horizontal),
+		s.Align(s.Center),
+		s.Width(s.Fill),
+		s.Padding(18, 20, 6, 20),
+		s.Gap(6),
+	).Children(func() {
+		ui.Text(title).Style(
+			s.FontSize(13),
+			s.FontWeight(s.Weight(500)),
+			s.TextColor(pal.Muted),
+		)
+		if count > 0 {
+			ui.Text(fmt.Sprintf("%d", count)).Style(
+				s.FontSize(12),
+				s.TextColor(pal.Subtle),
+			)
+		}
+		ui.Spacer()
+		if aside != "" && onAside != nil {
+			ui.Text(aside).Style(
+				s.FontSize(13),
+				s.FontWeight(s.Weight(500)),
+				s.TextColor(pal.AccentBlue),
+				s.Cursor(s.CursorPointer),
+				s.Pressed(s.Opacity(0.65)),
+				ui.Animate(&ui.Transition{Animation: springPress, Opacity: true}),
+			).Role(ui.RoleButton).Label(aside).Focusable().OnClick(onAside)
+		} else if aside != "" {
+			ui.Text(aside).Style(s.FontSize(12), s.TextColor(pal.Subtle))
+		}
+	})
+}
+
+// cardGroup matches Orca's ListGroup: 16px rounded surface with pure elevation contrast and whisper border.
 func cardGroup(pal MonetPalette, mat MaterialMode, index int, children func()) {
 	el := ui.Column().Style(
-		s.Margin(0, 14),
-		s.BorderWidth(1),
-		s.BorderColor(pal.Border),
-		s.Radius(12),
+		s.Margin(0, 16),
+		s.Radius(16),
 		s.Overflow(s.Clip),
 		cardEnterTransition(index),
 	)
@@ -68,31 +108,42 @@ func cardGroup(pal MonetPalette, mat MaterialMode, index int, children func()) {
 	} else {
 		el.Style(s.Background(pal.Card))
 	}
+	if !pal.Dark {
+		el.Style(s.BorderWidth(1), s.BorderColor(pal.Border))
+	}
 	el.Children(children)
 }
 
 func rowDivider(pal MonetPalette) {
 	ui.Box().Style(
 		s.Height(1),
-		s.Margin(0, 14, 0, 64),
+		s.Margin(0, 0, 0, 72),
 		s.Background(pal.Border),
 	)
 }
 
-// avatarBadge renders a clean monochrome initial badge (used for accounts or companions without an avatar image).
+func insetDivider(pal MonetPalette, left float32) {
+	ui.Box().Style(
+		s.Height(1),
+		s.Margin(0, 0, 0, left),
+		s.Background(pal.Border),
+	)
+}
+
+// avatarBadge renders a clean circular monochrome initial badge.
 func avatarBadge(pal MonetPalette, name, activity string, size float32, offline bool) {
 	avatarBadgeWithImage(pal, nil, name, activity, size, offline)
 }
 
-// avatarBadgeWithImage renders the companion's synced desktop avatar image (`ui.Image`) when available,
-// falling back cleanly to a calm TinadecOffice monochrome monogram only when no image exists.
+// avatarBadgeWithImage renders the companion's synced desktop avatar image as a clean circle
+// (matching Orca's MobileBotAvatar), falling back to a calm monochrome monogram when absent.
 func avatarBadgeWithImage(pal MonetPalette, img ui.ImageSource, name, activity string, size float32, offline bool) {
 	dotSize := float32(11)
 	op := float32(1)
 	if offline {
 		op = 0.45
 	}
-	radius := size * 0.28
+	radius := size / 2
 	ui.Box().Style(
 		s.Width(size),
 		s.Height(size),
@@ -124,8 +175,8 @@ func avatarBadgeWithImage(pal MonetPalette, img ui.ImageSource, name, activity s
 		if activity != "" {
 			ui.Box().Style(
 				s.Position(s.Absolute),
-				s.Right(-2),
-				s.Bottom(-2),
+				s.Right(0),
+				s.Bottom(0),
 			).Children(func() {
 				renderLiveStatusDot(pal, activity, offline, dotSize)
 			})
@@ -142,7 +193,7 @@ func faceStackWithImages(pal MonetPalette, imgs []ui.ImageSource, names []string
 		avatarBadge(pal, "G", "", size, false)
 		return
 	}
-	mini := size * 0.62
+	mini := size * 0.64
 	ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true)).Children(func() {
 		for i, n := range names {
 			if i >= 2 {
@@ -159,9 +210,9 @@ func faceStackWithImages(pal MonetPalette, imgs []ui.ImageSource, names []string
 				s.Top(offset),
 				s.Width(mini),
 				s.Height(mini),
-				s.Radius(mini*0.30),
+				s.Radius(mini/2),
 				s.Background(pal.Raised),
-				s.BorderWidth(1.5),
+				s.BorderWidth(2),
 				s.BorderColor(pal.CardSolid),
 				s.Align(s.Center),
 				s.Justify(s.Center),
@@ -185,7 +236,9 @@ func statusDotColor(pal MonetPalette, activity string, offline bool) s.Color {
 	switch activity {
 	case "thinking", "running":
 		return pal.Success
-	case "waiting_approval", "paused":
+	case "waiting_approval":
+		return pal.NeedsYou
+	case "paused":
 		return pal.Warning
 	case "failed":
 		return pal.Danger
@@ -199,10 +252,10 @@ func countPill(n int, bg, fg s.Color) {
 		return
 	}
 	ui.Box().Style(
-		s.MinWidth(18),
-		s.Height(18),
-		s.Padding(0, 5),
-		s.Radius(9),
+		s.MinWidth(20),
+		s.Height(20),
+		s.Padding(0, 6),
+		s.Radius(10),
 		s.Background(bg),
 		s.Align(s.Center),
 		s.Justify(s.Center),
@@ -211,30 +264,30 @@ func countPill(n int, bg, fg s.Color) {
 		s.Exit(s.Scale(0.75), s.Opacity(0)),
 		ui.Animate(&ui.Transition{Animation: springTabPill, Pose: true, Opacity: true}),
 	).Children(func() {
-		ui.Text(fmt.Sprintf("%d", n)).Style(s.FontSize(10), s.FontWeight(s.Bold), s.TextColor(fg))
+		ui.Text(fmt.Sprintf("%d", n)).Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(fg))
 	})
 }
 
 func tagChip(pal MonetPalette, label string, active bool, onClick func()) {
 	bg := pal.CardSolid
 	fg := pal.Muted
-	bd := pal.Border
 	if active {
-		bg = pal.PrimarySoft
-		fg = pal.Text
-		bd = pal.PrimaryBorder
+		bg = pal.Primary
+		fg = pal.OnPrimary
 	}
-	ui.Box().Style(
-		s.Padding(5, 11),
-		s.Radius(8),
+	el := ui.Box().Style(
+		s.Padding(6, 13),
+		s.Radius(999),
 		s.Background(bg),
-		s.BorderWidth(1),
-		s.BorderColor(bd),
 		s.Cursor(s.CursorPointer),
 		s.NoShrink(true),
 		interactiveSurface(1.02, 0.96),
-	).Role(ui.RoleButton).Label(label).Focusable().OnClick(onClick).Children(func() {
-		ui.Text(label).Style(s.FontSize(12), s.FontWeight(s.Weight(500)), s.TextColor(fg))
+	).Role(ui.RoleButton).Label(label).Focusable().OnClick(onClick)
+	if !active {
+		el.Style(s.BorderWidth(1), s.BorderColor(pal.Border))
+	}
+	el.Children(func() {
+		ui.Text(label).Style(s.FontSize(13), s.FontWeight(s.Weight(500)), s.TextColor(fg))
 	})
 }
 
@@ -247,7 +300,7 @@ func applyChromeMaterial(el ui.Element, pal MonetPalette, mat MaterialMode, tint
 			Interactive: interactive,
 			Clarity:     0.32,
 		})
-		el.Style(s.BorderWidth(1), s.BorderColor(pal.Border))
+		el.Style(s.BorderWidth(1), s.BorderColor(pal.BorderHighlight))
 	case MaterialAcrylic:
 		el.Material(glass.Blur{Radius: 16})
 		el.Style(
@@ -264,71 +317,114 @@ func applyChromeMaterial(el ui.Element, pal MonetPalette, mat MaterialMode, tint
 	}
 }
 
+// iconPillButton matches Orca's borderless NavBarButton: clean circular tap area with crisp icon,
+// no heavy square border cluttering the top header.
 func iconPillButton(pal MonetPalette, mat MaterialMode, svg *ui.SVG, label string, primary bool, onClick func()) {
 	el := ui.Box().Style(
-		s.Width(34),
-		s.Height(34),
-		s.Radius(9),
+		s.Width(38),
+		s.Height(38),
+		s.Radius(19),
 		s.Align(s.Center),
 		s.Justify(s.Center),
 		s.Cursor(s.CursorPointer),
 		s.NoShrink(true),
-		interactiveSurface(1.04, 0.93),
+		s.Hover(s.Background(s.RGBA(pal.Text.R, pal.Text.G, pal.Text.B, 0.08))),
+		s.Pressed(s.Opacity(0.65), s.Scale(0.93)),
+		ui.Animate(&ui.Transition{Animation: springPress, Pose: true, Opacity: true, Colors: true}),
 	).Role(ui.RoleButton).Label(label).Focusable().OnClick(onClick)
 	fg := pal.Text
 	if primary {
 		el.Style(s.Background(pal.Primary))
 		fg = pal.OnPrimary
-	} else {
-		el.Style(s.Background(pal.CardSolid), s.BorderWidth(1), s.BorderColor(pal.Border))
 	}
 	el.Children(func() {
-		ui.Icon(svg).Style(s.Width(16), s.Height(16), s.TextColor(fg))
+		ui.Icon(svg).Style(s.Width(20), s.Height(20), s.TextColor(fg))
 	})
 }
 
 func actionButton(pal MonetPalette, label string, svg *ui.SVG, primary, danger bool, onClick func()) {
 	bg := pal.Raised
 	fg := pal.Text
-	border := pal.Border
 	if primary {
 		bg = pal.Primary
 		fg = pal.OnPrimary
-		border = pal.Primary
 	} else if danger {
-		bg = s.RGBA(pal.Danger.R, pal.Danger.G, pal.Danger.B, 0.10)
+		bg = s.RGBA(pal.Danger.R, pal.Danger.G, pal.Danger.B, 0.14)
 		fg = pal.Danger
-		border = s.RGBA(pal.Danger.R, pal.Danger.G, pal.Danger.B, 0.35)
 	}
 	ui.Row().Style(
 		s.Direction(s.Horizontal),
 		s.Align(s.Center),
 		s.Justify(s.Center),
-		s.Padding(7, 12),
+		s.Padding(8, 14),
 		s.Gap(6),
-		s.Radius(8),
+		s.Radius(10),
 		s.Background(bg),
-		s.BorderWidth(1),
-		s.BorderColor(border),
 		s.Cursor(s.CursorPointer),
 		s.NoShrink(true),
-		interactiveSurface(1.02, 0.96),
+		s.Pressed(s.Opacity(0.72), s.Scale(0.97)),
+		ui.Animate(&ui.Transition{Animation: springPress, Pose: true, Opacity: true}),
 	).Role(ui.RoleButton).Label(label).Focusable().OnClick(onClick).Children(func() {
 		if svg != nil {
 			ui.Icon(svg).Style(s.Width(14), s.Height(14), s.TextColor(fg))
 		}
-		ui.Text(label).Style(s.FontSize(13), s.FontWeight(s.Weight(500)), s.TextColor(fg))
+		ui.Text(label).Style(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(fg))
+	})
+}
+
+// orcaSwitch renders a crisp iOS/Orca-style spring toggle switch matched to the active palette
+// (never falling back to default Material purple).
+func orcaSwitch(pal MonetPalette, sig *ui.Signal[bool], label string) {
+	thumbX := ui.Spring(func() float32 {
+		if sig.Get() {
+			return 21
+		}
+		return 3
+	}, springTabPill.Spring)
+	onTrack := pal.Success
+	if pal.PresetID != "" && pal.PresetID != "neutral" {
+		onTrack = pal.Primary
+	}
+	offTrack := s.Hex("#323236")
+	if !pal.Dark {
+		offTrack = s.Hex("#D4D4D8")
+	}
+	ui.Box().Style(
+		s.Width(46),
+		s.Height(28),
+		s.Radius(14),
+		s.NoShrink(true),
+		s.Cursor(s.CursorPointer),
+		s.Dynamic(func() s.Attr {
+			if sig.Get() {
+				return s.Background(onTrack)
+			}
+			return s.Background(offTrack)
+		}),
+		ui.Animate(&ui.Transition{Animation: animColorMorph, Colors: true}),
+	).Role(ui.RoleSwitch).Label(label).Focusable().OnClick(func() {
+		sig.Set(!sig.Peek())
+	}).Children(func() {
+		ui.Box().Style(
+			s.Position(s.Absolute),
+			s.Top(3),
+			s.Left(0),
+			s.Width(22),
+			s.Height(22),
+			s.Radius(11),
+			s.Background(s.RGB(255, 255, 255)),
+			s.Shadow(s.BoxShadow{Y: 1, Blur: 3, Color: s.RGBA(0, 0, 0, 0.25)}),
+			ui.LivePose(ui.AnimatedPose{X: thumbX}),
+		)
 	})
 }
 
 func emptyState(pal MonetPalette, mat MaterialMode, svg *ui.SVG, title, message, cta string, onCTA func()) {
 	el := ui.Column().Style(
-		s.Margin(16, 14),
-		s.Padding(24, 18),
+		s.Margin(24, 16),
+		s.Padding(28, 20),
 		s.Gap(10),
-		s.BorderWidth(1),
-		s.BorderColor(pal.Border),
-		s.Radius(12),
+		s.Radius(16),
 		s.Align(s.Center),
 		cardEnterTransition(0),
 	)
@@ -340,38 +436,38 @@ func emptyState(pal MonetPalette, mat MaterialMode, svg *ui.SVG, title, message,
 	el.Children(func() {
 		if svg != nil {
 			ui.Box().Style(
-				s.Width(42),
-				s.Height(42),
-				s.Radius(10),
+				s.Width(48),
+				s.Height(48),
+				s.Radius(24),
 				s.Background(pal.Raised),
-				s.BorderWidth(1),
-				s.BorderColor(pal.Border),
 				s.Align(s.Center),
 				s.Justify(s.Center),
 			).Children(func() {
-				ui.Icon(svg).Style(s.Width(20), s.Height(20), s.TextColor(pal.Text))
+				ui.Icon(svg).Style(s.Width(22), s.Height(22), s.TextColor(pal.Muted))
 			})
 		}
-		ui.Text(title).Style(s.FontSize(16), s.FontWeight(s.Semibold), s.TextColor(pal.Text))
-		ui.Text(message).Style(s.FontSize(13), s.TextColor(pal.Muted))
+		ui.Text(title).Style(s.FontSize(18), s.FontWeight(s.Semibold), s.TextColor(pal.Text))
+		ui.Text(message).Style(s.FontSize(14), s.TextColor(pal.Muted))
 		if cta != "" && onCTA != nil {
-			ui.Box().Style(s.Height(4))
+			ui.Box().Style(s.Height(6))
 			actionButton(pal, cta, iconQR, true, false, onCTA)
 		}
 	})
 }
 
+// pageHeader matches Orca's MobileHomeTabHeader: crisp 48px single-row bar with 23pt Semibold title.
 func pageHeader(pal MonetPalette, title string, trailing func()) {
 	ui.Row().Style(
 		s.Direction(s.Horizontal),
 		s.Align(s.Center),
 		s.Width(s.Fill),
-		s.Padding(16, 16, 10, 16),
-		s.Gap(8),
+		s.Height(52),
+		s.Padding(6, 12, 6, 16),
+		s.Gap(4),
 	).Children(func() {
 		ui.Text(title).Style(
-			s.FontSize(24),
-			s.FontWeight(s.Bold),
+			s.FontSize(23),
+			s.FontWeight(s.Semibold),
 			s.TextColor(pal.Text),
 			s.Grow(1),
 		)

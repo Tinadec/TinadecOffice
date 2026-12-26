@@ -7,15 +7,15 @@ import (
 	"github.com/tinadec/office-mobile/internal/store"
 )
 
-// RootView renders the full animated 5-tab floating Liquid Glass mobile experience:
-//   - Persistent breathing Monet ambient glow canvas
+// RootView renders the unified animated 5-tab mobile experience identically across
+// Android, iOS, and Desktop preview:
+//   - Clean TinadecOffice solid canvas (or optional user-selected wallpaper)
 //   - Persistent 5-tab stage with directional spring slide + fade (keeps scroll positions!)
-//   - Subtle background depth scale-down when Companion Chat pushes in from the right
-//   - Persistent floating Liquid Glass pill bar with a velocity-preserving sliding lens
-//   - Animated toast pill and native mobile sheets
+//   - Persistent floating Liquid Glass / Acrylic / Solid capsule bottom bar
+//   - Full-screen right-slide overlays for Companion Chat, interactive Agent Session Chat, and 8-page Settings
+//   - Native Android Back gesture (ui.KeyBack) support across sheets and overlays
 func RootView(a *store.AppState) func() {
 	return func() {
-		// Handle Android system back gesture / button cleanly across sheets, Settings stack, and Chat.
 		ui.Shortcut(0, ui.KeyBack, func() {
 			switch {
 			case a.PairSheetOpen.Peek():
@@ -24,6 +24,8 @@ func RootView(a *store.AppState) func() {
 				a.NewBotSheetOpen.Set(false)
 			case a.NewGroupSheetOpen.Peek():
 				a.NewGroupSheetOpen.Set(false)
+			case a.NewSessionSheetOpen.Peek():
+				a.NewSessionSheetOpen.Set(false)
 			case a.TopicsSheetOpen.Peek():
 				a.TopicsSheetOpen.Set(false)
 			case a.BotInfoSheetOpen.Peek():
@@ -34,8 +36,12 @@ func RootView(a *store.AppState) func() {
 				a.CloseSettings()
 			case a.SettingsPage.Peek() != "":
 				a.OpenSettings("root")
+			case a.SessionChat.Peek() != nil:
+				a.CloseSessionChat()
 			case a.Chat.Peek() != nil:
 				a.CloseChat()
+			case a.ActiveTab.Peek() != store.TabFeed:
+				a.ActiveTab.Set(store.TabFeed)
 			}
 		})
 
@@ -47,20 +53,22 @@ func RootView(a *store.AppState) func() {
 				return s.Background(currentPalette(a).Canvas)
 			}),
 		).Children(func() {
-			// 1. Living breathing Monet wallpaper orbs (GPU paint-time keyframes).
+			// 1. Clean solid canvas or user-chosen wallpaper.
 			renderAmbientCanvas(a)
 
-			// 2. Persistent 5-tab stage recedes smoothly behind pushed Companion Chat or Settings.
-			anyOverlay := func() bool { return a.Chat.Get() != nil || a.SettingsPage.Get() != "" }
+			// 2. Persistent 5-tab stage recedes smoothly behind pushed overlays.
+			anyOverlay := func() bool {
+				return a.Chat.Get() != nil || a.SessionChat.Get() != nil || a.SettingsPage.Get() != ""
+			}
 			stageScale := ui.Spring(func() float32 {
 				if anyOverlay() {
-					return 0.94
+					return 0.95
 				}
 				return 1.0
 			}, springHero.Spring)
 			stageX := ui.Spring(func() float32 {
 				if anyOverlay() {
-					return -28
+					return -24
 				}
 				return 0
 			}, springHero.Spring)
@@ -84,10 +92,10 @@ func RootView(a *store.AppState) func() {
 				renderAnimatedTabLayer(a, store.TabAutomations, renderAutomationsTab)
 			})
 
-			// 3. Persistent floating Liquid Glass / Acrylic bottom tab bar (never rebuilt on switch!).
+			// 3. Persistent floating Liquid Glass / Acrylic / Solid bottom tab bar.
 			renderPersistentFloatingTabBar(a)
 
-			// 4. Full-screen Companion Chat pushes smoothly in from the right & slides back on close.
+			// 4a. Full-screen Companion Chat overlay.
 			chatOpen := func() bool { return a.Chat.Get() != nil }
 			lastChat := ui.NewSignal[*store.OpenChat](nil)
 			ui.Effect(func() {
@@ -113,7 +121,7 @@ func RootView(a *store.AppState) func() {
 				ui.LivePose(ui.AnimatedPose{X: chatX}),
 				ui.LiveOpacity(chatOpacity),
 				s.Dynamic(func() s.Attr {
-					return s.Background(currentPalette(a).Canvas)
+					return s.Background(currentPalette(a).ChatCanvas)
 				}),
 			).PassThrough(func() bool { return !chatOpen() }).Hidden(func() bool {
 				return !chatOpen() && chatOpacity.Get() <= 0.01
@@ -128,7 +136,48 @@ func RootView(a *store.AppState) func() {
 				})
 			})
 
-			// 4b. Full-screen multi-page Settings stack pushes smoothly from the right.
+			// 4b. Full-screen interactive Workspace Agent Session Chat overlay.
+			sessOpen := func() bool { return a.SessionChat.Get() != nil }
+			lastSess := ui.NewSignal[*store.OpenSessionChat](nil)
+			ui.Effect(func() {
+				if sc := a.SessionChat.Get(); sc != nil {
+					lastSess.Set(sc)
+				}
+			})
+			sessX := ui.Spring(func() float32 {
+				if sessOpen() {
+					return 0
+				}
+				return 640
+			}, springHero.Spring)
+			sessOpacity := ui.AnimateTo(func() float32 {
+				if sessOpen() {
+					return 1
+				}
+				return 0
+			}, animFadeFast)
+			ui.Box().Style(
+				s.Position(s.Absolute),
+				s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
+				ui.LivePose(ui.AnimatedPose{X: sessX}),
+				ui.LiveOpacity(sessOpacity),
+				s.Dynamic(func() s.Attr {
+					return s.Background(currentPalette(a).ChatCanvas)
+				}),
+			).PassThrough(func() bool { return !sessOpen() }).Hidden(func() bool {
+				return !sessOpen() && sessOpacity.Get() <= 0.01
+			}).Children(func() {
+				ui.Dynamic(func() {
+					sc := lastSess.Get()
+					if sc == nil {
+						return
+					}
+					_ = a.Locale.Get()
+					renderSessionChatOverlay(a, currentPalette(a), currentMaterial(a), sc)
+				})
+			})
+
+			// 4c. Full-screen multi-page Settings stack.
 			settingsOpen := func() bool { return a.SettingsPage.Get() != "" }
 			lastSettingsPage := ui.NewSignal("root")
 			ui.Effect(func() {
@@ -165,7 +214,7 @@ func RootView(a *store.AppState) func() {
 				})
 			})
 
-			// 5. Floating toast pill with smooth rise-in / drop-out animation.
+			// 5. Floating toast pill.
 			ui.Dynamic(func() {
 				msg := a.Toast.Get()
 				if msg == "" {
@@ -177,18 +226,18 @@ func RootView(a *store.AppState) func() {
 					s.Position(s.Absolute),
 					s.Left(16),
 					s.Right(16),
-					s.Bottom(94),
-					s.Padding(10, 14),
-					s.Radius(16),
+					s.Bottom(88),
+					s.Padding(11, 14),
+					s.Radius(14),
 					s.Align(s.Center),
 					s.Gap(8),
-					s.Enter(s.Y(18), s.Scale(0.95), s.Opacity(0)),
+					s.Enter(s.Y(16), s.Scale(0.96), s.Opacity(0)),
 					s.Exit(s.Y(10), s.Opacity(0)),
 					ui.Animate(&ui.Transition{Animation: springPress, Pose: true, Opacity: true}),
 				)
 				applyChromeMaterial(pill, pal, mat, pal.GlassTint, false)
 				pill.Children(func() {
-					ui.Text(msg).Style(s.FontSize(12), s.TextColor(pal.Text), s.Grow(1), s.MaxLines(2))
+					ui.Text(msg).Style(s.FontSize(13), s.TextColor(pal.Text), s.Grow(1), s.MaxLines(2))
 					ui.Icon(iconClose).Style(s.Width(14), s.Height(14), s.TextColor(pal.Muted), s.Cursor(s.CursorPointer)).OnClick(func() {
 						a.Toast.Set("")
 					})
@@ -209,15 +258,15 @@ func renderAnimatedTabLayer(a *store.AppState, idx int, body func(*store.AppStat
 			return 0
 		}
 		if idx < cur {
-			return -42
+			return -36
 		}
-		return 42
+		return 36
 	}, springPage.Spring)
 	scale := ui.Spring(func() float32 {
 		if isActive() {
 			return 1.0
 		}
-		return 0.965
+		return 0.975
 	}, springPage.Spring)
 	opacity := ui.AnimateTo(func() float32 {
 		if isActive() {
@@ -244,8 +293,7 @@ func renderAnimatedTabLayer(a *store.AppState, idx int, body func(*store.AppStat
 }
 
 // Launch syncs the live OS accent color and opens the unified animated RootView window
-// identically on Android, iOS, and desktop preview (same floating capsule tab bar,
-// multi-page animated Settings, Companion Chat, wallpaper, and synced avatars everywhere).
+// identically on Android, iOS, and desktop preview.
 func Launch(a *store.AppState) {
 	if prefs := mygo.Theme.Preferences(); prefs.Accent.A != 0 {
 		a.SystemAccent.Set(prefs.Accent)
@@ -256,7 +304,7 @@ func Launch(a *store.AppState) {
 		Height:          900,
 		MinWidth:        360,
 		MinHeight:       640,
-		BackgroundColor: "#09090B",
+		BackgroundColor: "#0A0A0A",
 		Content:         ui.View(RootView(a)),
 	})
 	a.Post = func(fn func()) { win.Update(fn) }

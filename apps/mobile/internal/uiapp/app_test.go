@@ -130,6 +130,53 @@ func TestFiveTabsAndCompanionFlow(t *testing.T) {
 	drainUI()
 	tester.Advance(500 * time.Millisecond)
 
+	// Open interactive workspace Agent session chat directly (without going through a companion),
+	// approve pending tool call, send a live message, and create a brand-new session.
+	if len(snap.AgentRows) == 0 {
+		t.Fatal("expected seeded agent session rows")
+	}
+	if err := state.OpenAgentRow(snap.AgentRows[0]); err != nil {
+		t.Fatalf("OpenAgentRow: %v", err)
+	}
+	drainUI()
+	tester.Advance(500 * time.Millisecond)
+	if !hasText(tester, "peerPolicyGuard") || !hasText(tester, "等待批准操作") {
+		t.Fatalf("session chat overlay missing transcript or approval card: %v", tester.Texts())
+	}
+	if err := state.SendSessionMessage("请补充 companion_mode 的边界单测"); err != nil {
+		t.Fatalf("SendSessionMessage: %v", err)
+	}
+	drainUI()
+	tester.Frame()
+	if !hasText(tester, "请补充 companion_mode 的边界单测") {
+		t.Fatalf("session chat missing sent user message: %v", tester.Texts())
+	}
+	if aprs := state.SessionApprovals.Peek(); len(aprs) > 0 {
+		if err := state.DecideSessionApproval(aprs[0].ID, "approved"); err != nil {
+			t.Fatalf("DecideSessionApproval: %v", err)
+		}
+		drainUI()
+		tester.Frame()
+		if len(state.SessionApprovals.Peek()) != 0 {
+			t.Fatalf("expected pending approvals cleared after decision, got %d", len(state.SessionApprovals.Peek()))
+		}
+	}
+	state.CloseSessionChat()
+	drainUI()
+	tester.Advance(500 * time.Millisecond)
+
+	// Verify creating a brand-new workspace session from mobile works end-to-end.
+	if err := state.CreateWorkspaceSession("proj-tinadec", "移动端新建测试会话", "帮我检查 mobile 测试覆盖率"); err != nil {
+		t.Fatalf("CreateWorkspaceSession: %v", err)
+	}
+	drainUI()
+	if state.SessionChat.Peek() == nil || state.SessionChat.Peek().Title != "移动端新建测试会话" {
+		t.Fatalf("CreateWorkspaceSession did not open new session: %+v", state.SessionChat.Peek())
+	}
+	state.CloseSessionChat()
+	drainUI()
+	tester.Advance(500 * time.Millisecond)
+
 	// Verify Usage tab renders real /api/v1/model-invocations breakdown and Used/Remaining toggle.
 	state.ActiveTab.Set(store.TabUsage)
 	tester.Advance(450 * time.Millisecond)
@@ -148,7 +195,7 @@ func TestFiveTabsAndCompanionFlow(t *testing.T) {
 		expect string
 	}{
 		{"root", "Lincube"},
-		{"account", "DENV"},
+		{"account", "Denv"},
 		{"network", "官方中继"},
 		{"appearance", "选择壁纸图片"},
 		{"notifications", "伙伴授权与招募审批"},
@@ -225,14 +272,14 @@ func TestFiveTabsAndCompanionFlow(t *testing.T) {
 }
 
 func TestMonetPaletteEngine(t *testing.T) {
-	// Default Office monochrome palette uses pure zinc surfaces (no muddy color tint).
+	// Default Office monochrome palette uses pure neutral Orca/Office surfaces (no muddy color tint).
 	darkZinc := GenerateOfficePalette("neutral", color.NRGBA{}, true)
-	if darkZinc.Canvas.R != 0x09 || darkZinc.Canvas.G != 0x09 || darkZinc.Canvas.B != 0x0B {
-		t.Fatalf("expected #09090B dark Office canvas, got %+v", darkZinc.Canvas)
+	if darkZinc.Canvas.R != 0x0A || darkZinc.Canvas.G != 0x0A || darkZinc.Canvas.B != 0x0A {
+		t.Fatalf("expected #0A0A0A dark Office canvas, got %+v", darkZinc.Canvas)
 	}
 	lightZinc := GenerateOfficePalette("neutral", color.NRGBA{}, false)
-	if lightZinc.Canvas.R != 0xFF || lightZinc.Canvas.G != 0xFF || lightZinc.Canvas.B != 0xFF {
-		t.Fatalf("expected #FFFFFF light Office canvas, got %+v", lightZinc.Canvas)
+	if lightZinc.Canvas.R != 0xF5 || lightZinc.Canvas.G != 0xF5 || lightZinc.Canvas.B != 0xF5 {
+		t.Fatalf("expected #F5F5F5 light Office grouped canvas, got %+v", lightZinc.Canvas)
 	}
 	// Empty OS accent falls back to non-purple default blue (#2F80ED) in system mode.
 	fallback := ResolvePresetSeed("system", color.NRGBA{})

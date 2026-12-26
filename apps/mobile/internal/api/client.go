@@ -280,6 +280,50 @@ func (c *Client) ListSessions(ctx context.Context) ([]AgentSession, error) {
 	return out, err
 }
 
+func (c *Client) CreateSession(ctx context.Context, projectID, title string) (AgentSession, error) {
+	body := map[string]any{}
+	if projectID != "" {
+		body["project_id"] = projectID
+	}
+	if title != "" {
+		body["title"] = title
+	}
+	var out AgentSession
+	err := c.doJSON(ctx, http.MethodPost, "/api/v1/sessions", nil, body, &out)
+	return out, err
+}
+
+func (c *Client) ListSessionMessages(ctx context.Context, sessionID string) ([]SessionMessage, error) {
+	var out []SessionMessage
+	err := c.doJSON(ctx, http.MethodGet, "/api/v1/sessions/"+url.PathEscape(sessionID)+"/messages", nil, nil, &out)
+	return out, err
+}
+
+func (c *Client) PostSessionMessage(ctx context.Context, sessionID, content, clientRequestID string) (SessionMessage, error) {
+	headers := map[string]string{}
+	if clientRequestID != "" {
+		headers["x-tinadec-client-request-id"] = clientRequestID
+	}
+	var out SessionMessage
+	err := c.doJSON(ctx, http.MethodPost, "/api/v1/sessions/"+url.PathEscape(sessionID)+"/messages", headers, map[string]any{
+		"content":           content,
+		"client_request_id": clientRequestID,
+	}, &out)
+	return out, err
+}
+
+func (c *Client) ListSessionApprovals(ctx context.Context, sessionID string) ([]SessionApproval, error) {
+	var out []SessionApproval
+	err := c.doJSON(ctx, http.MethodGet, "/api/v1/approvals?session_id="+url.QueryEscape(sessionID), nil, nil, &out)
+	return out, err
+}
+
+func (c *Client) DecideApproval(ctx context.Context, approvalID, decision string) error {
+	return c.doJSON(ctx, http.MethodPost, "/api/v1/approvals/"+url.PathEscape(approvalID)+"/decision", nil, map[string]any{
+		"decision": decision,
+	}, nil)
+}
+
 func (c *Client) ListUsage(ctx context.Context) ([]UsageWindow, error) {
 	var out []UsageWindow
 	err := c.doJSON(ctx, http.MethodGet, "/api/v1/usage/windows", nil, nil, &out)

@@ -4,7 +4,6 @@ import (
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/mobile"
 	"github.com/tinadec/office-mobile/internal/i18n"
 	"github.com/tinadec/office-mobile/internal/store"
 )
@@ -41,11 +40,11 @@ func renderAutomationsTab(a *store.AppState, pal MonetPalette, mat MaterialMode)
 					return
 				}
 
-				sectionHeading(pal, i18n.T("伙伴定时任务", "Companion schedules"), len(snap.ScheduleRows), "", nil)
+				sectionHeading(pal, i18n.T("定时任务", "Schedules"), len(snap.ScheduleRows), "", nil)
 				cardGroup(pal, mat, 0, func() {
 					for i, row := range snap.ScheduleRows {
 						if i > 0 {
-							ui.Box().Style(s.Height(1), s.Margin(0, 14), s.Background(pal.Border))
+							insetDivider(pal, 16)
 						}
 						row := row
 						enabledSig := ui.NewSignal(row.Schedule.Enabled)
@@ -53,14 +52,14 @@ func renderAutomationsTab(a *store.AppState, pal MonetPalette, mat MaterialMode)
 						if row.Schedule.CronExpression != nil && *row.Schedule.CronExpression != "" {
 							cronText = *row.Schedule.CronExpression
 						}
-						ui.Column().Style(s.Padding(14), s.Gap(8), rowPressTransition(pal)).Children(func() {
+						ui.Column().Style(s.Padding(14, 16), s.Gap(8), rowPressTransition(pal)).Children(func() {
 							ui.Row().Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(10)).Children(func() {
-								ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
-									ui.Text(row.Schedule.Title).Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(pal.Text))
-									sub := row.CompanionName + " · " + cronText + " · " + row.HostName
-									ui.Text(sub).Style(s.FontSize(12), s.TextColor(pal.Muted))
+								ui.Column().Style(s.Grow(1), s.Gap(3)).Children(func() {
+									ui.Text(row.Schedule.Title).Style(s.FontSize(16), s.FontWeight(s.Semibold), s.TextColor(pal.Text))
+									sub := row.CompanionName + " · " + cronText
+									ui.Text(sub).Style(s.FontSize(13), s.TextColor(pal.Muted))
 								})
-								mobile.Switch(enabledSig, row.Schedule.Title)
+								orcaSwitch(pal, enabledSig, row.Schedule.Title)
 							})
 							ui.Watch(enabledSig.Get, func(on, _ bool) {
 								if on != row.Schedule.Enabled {
@@ -68,15 +67,17 @@ func renderAutomationsTab(a *store.AppState, pal MonetPalette, mat MaterialMode)
 								}
 							})
 							if row.Schedule.Prompt != "" {
-								ui.Text(row.Schedule.Prompt).Style(s.FontSize(12), s.TextColor(pal.Muted), s.MaxLines(2))
+								ui.Text(row.Schedule.Prompt).Style(s.FontSize(14), s.TextColor(pal.Muted), s.MaxLines(2))
 							}
-							ui.Row().Style(s.Direction(s.Horizontal), s.Gap(8), s.Align(s.Center)).Children(func() {
+							ui.Row().Style(s.Direction(s.Horizontal), s.Gap(10), s.Align(s.Center)).Children(func() {
 								actionButton(pal, i18n.T("立即执行", "Run now"), iconPlay, false, false, func() {
-									mygo.Haptics.Medium()
+									if a.HapticsEnabled.Peek() {
+										mygo.Haptics.Medium()
+									}
 									go a.TriggerSchedule(row)
 								})
 								if row.Schedule.LastRunAt != nil {
-									ui.Text(i18n.T("上次：", "Last: ")+row.Schedule.LastRunAt.Format("01-02 15:04")).Style(s.FontSize(11), s.TextColor(pal.Subtle))
+									ui.Text(i18n.T("上次 ", "Last ")+row.Schedule.LastRunAt.Format("01-02 15:04")).Style(s.FontSize(12), s.TextColor(pal.Subtle))
 								}
 							})
 						})

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/tinadec/office-mobile/internal/i18n"
@@ -21,23 +22,29 @@ type projectSessionGroup struct {
 
 func renderAgentsTab(a *store.AppState, pal MonetPalette, mat MaterialMode) {
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-		pageHeader(pal, i18n.T("会话", "Agents"), func() {
-			iconPillButton(pal, mat, iconRefresh, i18n.T("刷新", "Refresh"), false, func() {
-				go a.RefreshAll()
+		pageHeader(pal, i18n.T("会话", "Sessions"), func() {
+			ui.Row().Style(s.Direction(s.Horizontal), s.Gap(2)).Children(func() {
+				iconPillButton(pal, mat, iconRefresh, i18n.T("刷新", "Refresh"), false, func() {
+					go a.RefreshAll()
+				})
+				iconPillButton(pal, mat, iconPlus, i18n.T("新建会话", "New session"), false, func() {
+					a.NewSessionSheetOpen.Set(true)
+				})
 			})
 		})
 
-		ui.Column().Style(s.Padding(0, 14, 8, 14), s.Gap(8)).Children(func() {
+		ui.Column().Style(s.Padding(2, 16, 10, 16), s.Gap(8)).Children(func() {
 			ui.TextInput(a.AgentsQuery).
 				Placeholder(i18n.T("搜索项目或会话…", "Search projects or sessions…")).
 				Search().
 				Style(
 					s.Width(s.Fill),
-					s.Padding(9, 12),
+					s.Padding(10, 14),
 					s.Background(pal.CardSolid),
 					s.BorderWidth(1),
 					s.BorderColor(pal.Border),
-					s.Radius(10),
+					s.Radius(12),
+					s.FontSize(15),
 					s.TextColor(pal.Text),
 				)
 			snap := a.Snapshot.Get()
@@ -61,8 +68,8 @@ func renderAgentsTab(a *store.AppState, pal MonetPalette, mat MaterialMode) {
 				if len(snap.Hosts) == 0 {
 					emptyState(
 						pal, mat, iconProjFolder,
-						i18n.T("没有连接的工作区会话", "No agent sessions"),
-						i18n.T("配对电脑后，可在这里按项目分类查看活跃 Agent 会话与待审批请求。", "Pair a computer to view sessions grouped by project folder."),
+						i18n.T("没有连接的工作区会话", "No workspace sessions"),
+						i18n.T("配对电脑后，可按项目查看并直接进入任意 Agent 会话对话与审批。", "Pair a computer to chat directly inside workspace sessions grouped by project."),
 						i18n.T("配对电脑", "Pair computer"),
 						func() { a.PairSheetOpen.Set(true) },
 					)
@@ -71,7 +78,7 @@ func renderAgentsTab(a *store.AppState, pal MonetPalette, mat MaterialMode) {
 				q := strings.ToLower(strings.TrimSpace(a.AgentsQuery.Get()))
 				hostFilter := a.AgentsHost.Get()
 
-				// Group sessions cleanly by Project Folder (preserving desktop project icon & color).
+				// Group sessions cleanly by Project Folder (showing desktop project icon & color on the group header only).
 				var groups []*projectSessionGroup
 				groupByKey := make(map[string]*projectSessionGroup)
 				for _, r := range snap.AgentRows {
@@ -105,69 +112,73 @@ func renderAgentsTab(a *store.AppState, pal MonetPalette, mat MaterialMode) {
 				}
 
 				if len(groups) == 0 {
-					emptyState(pal, mat, iconProjFolder, i18n.T("没有匹配的会话", "No matching sessions"), i18n.T("清空搜索后再试。", "Clear search to view all sessions."), "", nil)
+					emptyState(pal, mat, iconProjFolder, i18n.T("没有匹配的会话", "No matching sessions"), i18n.T("清空搜索后再试，或点击右上角 + 新建会话。", "Clear search or tap + to start a new session."), "", nil)
 					return
 				}
 
 				showHost := len(snap.Hosts) > 1
 				for gi, g := range groups {
-					renderProjectGroupHeader(pal, g, showHost)
+					renderProjectGroupHeader(pal, g, showHost, gi == 0)
 					cardGroup(pal, mat, gi, func() {
 						for i, r := range g.Rows {
 							if i > 0 {
-								ui.Box().Style(s.Height(1), s.Margin(0, 14), s.Background(pal.Border))
+								insetDivider(pal, 34)
 							}
 							renderAgentRow(a, pal, r, false)
 						}
 					})
 				}
-				ui.Box().Style(s.Height(114))
+				ui.Box().Style(s.Height(108))
 			})
 	})
 }
 
-func renderProjectGroupHeader(pal MonetPalette, g *projectSessionGroup, showHost bool) {
+func renderProjectGroupHeader(pal MonetPalette, g *projectSessionGroup, showHost, first bool) {
+	topPad := float32(20)
+	if first {
+		topPad = 8
+	}
 	iconCol := projectColorTint(pal, g.ProjectColor)
 	ui.Row().Style(
 		s.Direction(s.Horizontal),
 		s.Align(s.Center),
 		s.Width(s.Fill),
-		s.Padding(14, 16, 6, 16),
+		s.Padding(topPad, 18, 8, 18),
 		s.Gap(7),
 	).Children(func() {
 		ui.Icon(projectIconSVG(g.ProjectIcon)).Style(
-			s.Width(15),
-			s.Height(15),
+			s.Width(16),
+			s.Height(16),
 			s.TextColor(iconCol),
 			s.NoShrink(true),
 		)
 		ui.Text(g.ProjectName).Style(
-			s.FontSize(12),
+			s.FontSize(15),
 			s.FontWeight(s.Semibold),
 			s.TextColor(pal.Text),
 			s.MaxLines(1),
 		)
 		ui.Text(fmt.Sprintf("%d", len(g.Rows))).Style(
-			s.FontSize(11),
+			s.FontSize(13),
 			s.TextColor(pal.Subtle),
 		)
 		ui.Spacer()
 		if showHost {
-			ui.Text(g.HostName).Style(s.FontSize(11), s.TextColor(pal.Subtle))
+			ui.Text(g.HostName).Style(s.FontSize(12), s.TextColor(pal.Subtle))
 		}
 	})
 }
 
-// renderAgentRow renders one clean session item with NO per-session icon/avatar box —
-// just a subtle status dot, title, and concise metadata line (matching TinadecOffice desktop).
+// renderAgentRow renders one clean session row with NO per-session icon/avatar box;
+// tapping opens the full-screen interactive Session Chat directly!
 func renderAgentRow(a *store.AppState, pal MonetPalette, r store.AgentRow, showProject bool) {
 	label := statusLabel(r.Session.Status)
 	ui.Row().
 		Style(
 			s.Direction(s.Horizontal),
 			s.Align(s.Center),
-			s.Padding(11, 14),
-			s.Gap(10),
+			s.Padding(13, 16),
+			s.Gap(11),
 			s.Cursor(s.CursorPointer),
 			rowPressTransition(pal),
 		).
@@ -175,37 +186,57 @@ func renderAgentRow(a *store.AppState, pal MonetPalette, r store.AgentRow, showP
 		Label(r.Session.Title).
 		Focusable().
 		OnClick(func() {
+			if a.HapticsEnabled.Peek() {
+				mygo.Haptics.Light()
+			}
 			row := r
-			a.SelectedAgent.Set(&row)
-			a.SessionSheetOpen.Set(true)
+			go func() {
+				if err := a.OpenAgentRow(row); err != nil {
+					a.Post(func() { a.Toast.Set(err.Error()) })
+				}
+			}()
 		}).
 		Children(func() {
 			ui.Box().Style(
-				s.Width(7),
-				s.Height(7),
+				s.Width(8),
+				s.Height(8),
 				s.Radius(4),
 				s.Background(statusDotColor(pal, r.Session.Status, false)),
 				s.NoShrink(true),
 			)
-			ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
-				ui.Text(r.Session.Title).Style(s.FontSize(14), s.FontWeight(s.Weight(500)), s.TextColor(pal.Text), s.MaxLines(1))
+			ui.Column().Style(s.Grow(1), s.Gap(3)).Children(func() {
+				ui.Row().Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6)).Children(func() {
+					ui.Text(r.Session.Title).Style(
+						s.FontSize(16),
+						s.FontWeight(s.Weight(500)),
+						s.TextColor(pal.Text),
+						s.MaxLines(1),
+						s.Grow(1),
+					)
+					if r.Session.UpdatedAt != nil {
+						ui.Text(r.Session.UpdatedAt.Format("15:04")).Style(
+							s.FontSize(12),
+							s.TextColor(pal.Subtle),
+							s.NoShrink(true),
+						)
+					}
+				})
 				sub := label
-				if showProject && r.Session.ProjectName != "" {
-					sub = r.Session.ProjectName + " · " + label
-				}
 				if r.Session.LastMessage != "" {
 					if showProject && r.Session.ProjectName != "" {
 						sub = r.Session.ProjectName + " · " + r.Session.LastMessage
 					} else {
 						sub = r.Session.LastMessage
 					}
+				} else if showProject && r.Session.ProjectName != "" {
+					sub = r.Session.ProjectName + " · " + label
 				}
-				ui.Text(sub).Style(s.FontSize(12), s.TextColor(pal.Muted), s.MaxLines(1))
+				ui.Text(sub).Style(s.FontSize(14), s.TextColor(pal.Muted), s.MaxLines(1))
 			})
 			if r.Session.Status == "waiting_approval" {
-				countPill(1, pal.Warning, s.RGB(18, 18, 20))
+				countPill(1, pal.NeedsYou, s.RGB(255, 255, 255))
 			} else {
-				ui.Icon(iconChevronRight).Style(s.Width(15), s.Height(15), s.TextColor(pal.Subtle))
+				ui.Icon(iconChevronRight).Style(s.Width(16), s.Height(16), s.TextColor(pal.Subtle))
 			}
 		})
 }

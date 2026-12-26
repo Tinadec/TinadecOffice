@@ -40,40 +40,47 @@ var MonetPresets = []MonetPreset{
 // DefaultSeedHex is used when the OS provides no accent color for "system" mode.
 const DefaultSeedHex = "#2F80ED"
 
-// MonetPalette holds clean TinadecOffice surface/line tokens plus restrained accent tokens.
+// MonetPalette holds Orca-grade layered surface elevation, whisper hairlines, and crisp typography tokens.
 type MonetPalette struct {
-	PresetID        string
-	Dark            bool
-	Seed            s.Color
-	Canvas          s.Color
-	Card            s.Color
-	CardSolid       s.Color
-	Raised          s.Color
-	Border          s.Color
-	BorderHighlight s.Color
-	Text            s.Color
-	Muted           s.Color
-	Subtle          s.Color
-	Primary         s.Color
-	PrimarySoft     s.Color
-	PrimaryBorder   s.Color
-	OnPrimary       s.Color
-	Secondary       s.Color
-	Success         s.Color
-	Warning         s.Color
-	Danger          s.Color
-	UserBubble      s.Color
-	BotBubble       s.Color
-	GlassTint       s.Color
-	AcrylicTint     s.Color
-	ActivePillTint  s.Color
-	TabBarSolidBg   s.Color
-	TabInactiveIcon s.Color
+	PresetID         string
+	Dark             bool
+	Seed             s.Color
+	Canvas           s.Color // Page ground (#0A0A0A dark / #F5F5F5 light)
+	ChatCanvas       s.Color // Dedicated chat ground (#111113 dark / #FFFFFF light)
+	Card             s.Color // Translucent card when wallpaper active
+	CardSolid        s.Color // Grouped list card surface (#171717 dark / #FFFFFF light)
+	Raised           s.Color // Inset/control surface (#262626 dark / #EFEFEF light)
+	ComposerBg       s.Color // Floating chat composer (#1F1F1F dark / #FFFFFF light)
+	AnswerCardBg     s.Color // Inline approval/decision card
+	AnswerCardBorder s.Color
+	Border           s.Color // Whisper hairline separator (7-8% alpha)
+	BorderHighlight  s.Color // Glass rim highlight
+	Text             s.Color
+	Muted            s.Color
+	Subtle           s.Color
+	Primary          s.Color
+	PrimarySoft      s.Color
+	PrimaryBorder    s.Color
+	OnPrimary        s.Color
+	AccentBlue       s.Color // Quiet link / action blue (#3276F2)
+	Secondary        s.Color
+	Success          s.Color
+	Warning          s.Color
+	NeedsYou         s.Color // Warm orange attention highlight (#F97316)
+	NeedsYouSoft     s.Color
+	CountBadge       s.Color // HIG red pill (#E12D33)
+	Danger           s.Color
+	UserBubble       s.Color
+	BotBubble        s.Color
+	GlassTint        s.Color
+	AcrylicTint      s.Color
+	ActivePillTint   s.Color
+	TabBarSolidBg    s.Color
+	TabInactiveIcon  s.Color
 }
 
-// GenerateOfficePalette builds the exact TinadecOffice minimalist palette for presetID,
-// keeping backgrounds pure clean zinc (or warm paper) with crisp 1px hairlines instead of
-// washing surfaces in chromatic tints.
+// GenerateOfficePalette builds the TinadecOffice + Orca layered palette for presetID,
+// keeping backgrounds clean neutral zinc (or warm paper) with subtle surface elevation instead of loud borders.
 func GenerateOfficePalette(presetID string, sysAccent color.NRGBA, dark bool) MonetPalette {
 	switch presetID {
 	case "", "neutral":
@@ -91,127 +98,122 @@ func GenerateOfficePalette(presetID string, sysAccent color.NRGBA, dark bool) Mo
 func buildZincMonochromePalette(dark bool) MonetPalette {
 	if dark {
 		return MonetPalette{
-			PresetID:        "neutral",
-			Dark:            true,
-			Seed:            s.Hex("#FAFAFA"),
-			Canvas:          s.Hex("#09090B"),
-			Card:            s.RGBA(17, 17, 19, 0.86),
-			CardSolid:       s.Hex("#111113"),
-			Raised:          s.Hex("#18181B"),
-			Border:          s.Hex("#27272A"),
-			BorderHighlight: s.RGBA(255, 255, 255, 0.12),
-			Text:            s.Hex("#FAFAFA"),
-			Muted:           s.Hex("#A1A1AA"),
-			Subtle:          s.Hex("#71717A"),
-			Primary:         s.Hex("#FAFAFA"),
-			PrimarySoft:     s.RGBA(250, 250, 250, 0.10),
-			PrimaryBorder:   s.RGBA(250, 250, 250, 0.22),
-			OnPrimary:       s.Hex("#09090B"),
-			Secondary:       s.Hex("#A1A1AA"),
-			Success:         s.Hex("#3FB950"),
-			Warning:         s.Hex("#D29922"),
-			Danger:          s.Hex("#F85149"),
-			UserBubble:      s.Hex("#27272A"),
-			BotBubble:       s.Hex("#111113"),
-			GlassTint:       s.RGBA(20, 20, 23, 0.56),
-			AcrylicTint:     s.RGBA(17, 17, 19, 0.82),
-			ActivePillTint:  s.RGBA(250, 250, 250, 0.14),
-			TabBarSolidBg:   s.RGBA(17, 17, 19, 0.96),
-			TabInactiveIcon: s.Hex("#71717A"),
+			PresetID:         "neutral",
+			Dark:             true,
+			Seed:             s.Hex("#FAFAFA"),
+			Canvas:           s.Hex("#0A0A0A"),
+			ChatCanvas:       s.Hex("#111113"),
+			Card:             s.RGBA(23, 23, 23, 0.88),
+			CardSolid:        s.Hex("#171717"),
+			Raised:           s.Hex("#262626"),
+			ComposerBg:       s.Hex("#1F1F1F"),
+			AnswerCardBg:     s.Hex("#242426"),
+			AnswerCardBorder: s.RGBA(255, 255, 255, 0.16),
+			Border:           s.RGBA(255, 255, 255, 0.08),
+			BorderHighlight:  s.RGBA(255, 255, 255, 0.13),
+			Text:             s.Hex("#FAFAFA"),
+			Muted:            s.Hex("#ACACAC"),
+			Subtle:           s.Hex("#828282"),
+			Primary:          s.Hex("#FAFAFA"),
+			PrimarySoft:      s.RGBA(250, 250, 250, 0.10),
+			PrimaryBorder:    s.RGBA(250, 250, 250, 0.18),
+			OnPrimary:        s.Hex("#0A0A0A"),
+			AccentBlue:       s.Hex("#3276F2"),
+			Secondary:        s.Hex("#ACACAC"),
+			Success:          s.Hex("#10B981"),
+			Warning:          s.Hex("#EAB308"),
+			NeedsYou:         s.Hex("#F97316"),
+			NeedsYouSoft:     s.RGBA(249, 115, 22, 0.14),
+			CountBadge:       s.Hex("#E12D33"),
+			Danger:           s.Hex("#FF6568"),
+			UserBubble:       s.Hex("#262626"),
+			BotBubble:        s.Hex("#171717"),
+			GlassTint:        s.RGBA(22, 22, 24, 0.62),
+			AcrylicTint:      s.RGBA(20, 20, 22, 0.86),
+			ActivePillTint:   s.RGBA(250, 250, 250, 0.13),
+			TabBarSolidBg:    s.RGBA(23, 23, 23, 0.97),
+			TabInactiveIcon:  s.Hex("#8A8A8E"),
 		}
 	}
 	return MonetPalette{
-		PresetID:        "neutral",
-		Dark:            false,
-		Seed:            s.Hex("#18181B"),
-		Canvas:          s.Hex("#FFFFFF"),
-		Card:            s.RGBA(250, 250, 250, 0.88),
-		CardSolid:       s.Hex("#FAFAFA"),
-		Raised:          s.Hex("#F4F4F5"),
-		Border:          s.Hex("#E4E4E7"),
-		BorderHighlight: s.RGBA(24, 24, 27, 0.10),
-		Text:            s.Hex("#09090B"),
-		Muted:           s.Hex("#52525B"),
-		Subtle:          s.Hex("#71717A"),
-		Primary:         s.Hex("#18181B"),
-		PrimarySoft:     s.RGBA(24, 24, 27, 0.08),
-		PrimaryBorder:   s.RGBA(24, 24, 27, 0.18),
-		OnPrimary:       s.Hex("#FFFFFF"),
-		Secondary:       s.Hex("#52525B"),
-		Success:         s.Hex("#1A7F37"),
-		Warning:         s.Hex("#9A6700"),
-		Danger:          s.Hex("#CF222E"),
-		UserBubble:      s.Hex("#18181B"),
-		BotBubble:       s.Hex("#FAFAFA"),
-		GlassTint:       s.RGBA(255, 255, 255, 0.62),
-		AcrylicTint:     s.RGBA(250, 250, 250, 0.86),
-		ActivePillTint:  s.RGBA(24, 24, 27, 0.10),
-		TabBarSolidBg:   s.RGBA(255, 255, 255, 0.97),
-		TabInactiveIcon: s.Hex("#71717A"),
+		PresetID:         "neutral",
+		Dark:             false,
+		Seed:             s.Hex("#18181B"),
+		Canvas:           s.Hex("#F5F5F5"),
+		ChatCanvas:       s.Hex("#FFFFFF"),
+		Card:             s.RGBA(255, 255, 255, 0.90),
+		CardSolid:        s.Hex("#FFFFFF"),
+		Raised:           s.Hex("#EFEFEF"),
+		ComposerBg:       s.Hex("#FFFFFF"),
+		AnswerCardBg:     s.Hex("#FFFFFF"),
+		AnswerCardBorder: s.RGBA(10, 10, 10, 0.14),
+		Border:           s.RGBA(10, 10, 10, 0.08),
+		BorderHighlight:  s.RGBA(10, 10, 10, 0.12),
+		Text:             s.Hex("#0A0A0A"),
+		Muted:            s.Hex("#52525B"),
+		Subtle:           s.Hex("#737373"),
+		Primary:          s.Hex("#18181B"),
+		PrimarySoft:      s.RGBA(24, 24, 27, 0.07),
+		PrimaryBorder:    s.RGBA(24, 24, 27, 0.16),
+		OnPrimary:        s.Hex("#FFFFFF"),
+		AccentBlue:       s.Hex("#2563EB"),
+		Secondary:        s.Hex("#52525B"),
+		Success:          s.Hex("#16A34A"),
+		Warning:          s.Hex("#CA8A04"),
+		NeedsYou:         s.Hex("#EA580C"),
+		NeedsYouSoft:     s.RGBA(234, 88, 12, 0.10),
+		CountBadge:       s.Hex("#DC2626"),
+		Danger:           s.Hex("#DC2626"),
+		UserBubble:       s.Hex("#18181B"),
+		BotBubble:        s.Hex("#F5F5F5"),
+		GlassTint:        s.RGBA(255, 255, 255, 0.68),
+		AcrylicTint:      s.RGBA(255, 255, 255, 0.88),
+		ActivePillTint:   s.RGBA(24, 24, 27, 0.08),
+		TabBarSolidBg:    s.RGBA(255, 255, 255, 0.98),
+		TabInactiveIcon:  s.Hex("#737373"),
 	}
 }
 
 func buildWarmInkPalette(dark bool) MonetPalette {
+	base := buildZincMonochromePalette(dark)
+	base.PresetID = "warm"
 	if dark {
-		return MonetPalette{
-			PresetID:        "warm",
-			Dark:            true,
-			Seed:            s.Hex("#D97757"),
-			Canvas:          s.Hex("#141413"),
-			Card:            s.RGBA(28, 27, 25, 0.86),
-			CardSolid:       s.Hex("#1C1B19"),
-			Raised:          s.Hex("#262522"),
-			Border:          s.Hex("#302E2A"),
-			BorderHighlight: s.RGBA(245, 242, 235, 0.12),
-			Text:            s.Hex("#F5F2EB"),
-			Muted:           s.Hex("#B3ADA2"),
-			Subtle:          s.Hex("#827C72"),
-			Primary:         s.Hex("#D97757"),
-			PrimarySoft:     s.RGBA(217, 119, 87, 0.14),
-			PrimaryBorder:   s.RGBA(217, 119, 87, 0.34),
-			OnPrimary:       s.Hex("#141413"),
-			Secondary:       s.Hex("#B3ADA2"),
-			Success:         s.Hex("#3FB950"),
-			Warning:         s.Hex("#D29922"),
-			Danger:          s.Hex("#F85149"),
-			UserBubble:      s.Hex("#D97757"),
-			BotBubble:       s.Hex("#1C1B19"),
-			GlassTint:       s.RGBA(28, 27, 25, 0.58),
-			AcrylicTint:     s.RGBA(28, 27, 25, 0.84),
-			ActivePillTint:  s.RGBA(217, 119, 87, 0.18),
-			TabBarSolidBg:   s.RGBA(28, 27, 25, 0.96),
-			TabInactiveIcon: s.Hex("#827C72"),
-		}
+		base.Seed = s.Hex("#D97757")
+		base.Canvas = s.Hex("#141413")
+		base.ChatCanvas = s.Hex("#171614")
+		base.Card = s.RGBA(30, 29, 27, 0.88)
+		base.CardSolid = s.Hex("#1E1D1B")
+		base.Raised = s.Hex("#2A2926")
+		base.ComposerBg = s.Hex("#242320")
+		base.Text = s.Hex("#F5F2EB")
+		base.Muted = s.Hex("#B3ADA2")
+		base.Subtle = s.Hex("#857F75")
+		base.Primary = s.Hex("#D97757")
+		base.PrimarySoft = s.RGBA(217, 119, 87, 0.14)
+		base.PrimaryBorder = s.RGBA(217, 119, 87, 0.32)
+		base.OnPrimary = s.Hex("#141413")
+		base.UserBubble = s.Hex("#2E2A26")
+		base.ActivePillTint = s.RGBA(217, 119, 87, 0.18)
+		base.TabBarSolidBg = s.RGBA(30, 29, 27, 0.97)
+		return base
 	}
-	return MonetPalette{
-		PresetID:        "warm",
-		Dark:            false,
-		Seed:            s.Hex("#C96442"),
-		Canvas:          s.Hex("#FAF9F6"),
-		Card:            s.RGBA(255, 255, 255, 0.88),
-		CardSolid:       s.Hex("#FFFFFF"),
-		Raised:          s.Hex("#F2F0EA"),
-		Border:          s.Hex("#E5E1D8"),
-		BorderHighlight: s.RGBA(20, 20, 19, 0.10),
-		Text:            s.Hex("#1A1918"),
-		Muted:           s.Hex("#5F5B54"),
-		Subtle:          s.Hex("#878177"),
-		Primary:         s.Hex("#C96442"),
-		PrimarySoft:     s.RGBA(201, 100, 66, 0.10),
-		PrimaryBorder:   s.RGBA(201, 100, 66, 0.28),
-		OnPrimary:       s.Hex("#FFFFFF"),
-		Secondary:       s.Hex("#5F5B54"),
-		Success:         s.Hex("#1A7F37"),
-		Warning:         s.Hex("#9A6700"),
-		Danger:          s.Hex("#CF222E"),
-		UserBubble:      s.Hex("#C96442"),
-		BotBubble:       s.Hex("#FFFFFF"),
-		GlassTint:       s.RGBA(250, 249, 246, 0.64),
-		AcrylicTint:     s.RGBA(250, 249, 246, 0.86),
-		ActivePillTint:  s.RGBA(201, 100, 66, 0.14),
-		TabBarSolidBg:   s.RGBA(255, 255, 255, 0.97),
-		TabInactiveIcon: s.Hex("#878177"),
-	}
+	base.Seed = s.Hex("#C96442")
+	base.Canvas = s.Hex("#F5F3EE")
+	base.ChatCanvas = s.Hex("#FAF9F6")
+	base.Card = s.RGBA(255, 255, 255, 0.90)
+	base.CardSolid = s.Hex("#FFFFFF")
+	base.Raised = s.Hex("#ECE9E1")
+	base.ComposerBg = s.Hex("#FFFFFF")
+	base.Text = s.Hex("#1A1918")
+	base.Muted = s.Hex("#5F5B54")
+	base.Subtle = s.Hex("#878177")
+	base.Primary = s.Hex("#C96442")
+	base.PrimarySoft = s.RGBA(201, 100, 66, 0.10)
+	base.PrimaryBorder = s.RGBA(201, 100, 66, 0.28)
+	base.OnPrimary = s.Hex("#FFFFFF")
+	base.UserBubble = s.Hex("#C96442")
+	base.ActivePillTint = s.RGBA(201, 100, 66, 0.14)
+	return base
 }
 
 // GenerateMonetPalette derives restrained OKLCH accent tokens on top of clean TinadecOffice
@@ -235,9 +237,9 @@ func GenerateMonetPalette(seed color.NRGBA, dark bool) MonetPalette {
 		base.Primary = primary
 		base.PrimarySoft = oklchToColor(0.70, accentC, h0, 0.14)
 		base.PrimaryBorder = oklchToColor(0.70, accentC, h0, 0.34)
-		base.OnPrimary = s.Hex("#09090B")
+		base.OnPrimary = s.Hex("#0A0A0A")
 		base.Secondary = oklchToColor(0.72, clamp(accentC*0.8, 0.07, 0.13), secH, 1.0)
-		base.UserBubble = oklchToColor(0.50, accentC, h0, 1.0)
+		base.UserBubble = oklchToColor(0.46, accentC*0.85, h0, 1.0)
 		base.ActivePillTint = oklchToColor(0.72, accentC, h0, 0.18)
 		return base
 	}

@@ -48,10 +48,10 @@ func renderUsageTab(a *store.AppState, pal MonetPalette, mat MaterialMode) {
 						tokensStr = fmt.Sprintf("%dk", *st.UsageSummary.TotalTokens/1000)
 					}
 				}
-				ui.Row().Style(s.Direction(s.Horizontal), s.Gap(8), s.Padding(4, 14, 4, 14)).Children(func() {
-					statCard(pal, mat, 0, fmt.Sprintf("%d/%d", snap.ConnectedHosts, len(snap.Hosts)), i18n.T("在线主机", "Online hosts"))
-					statCard(pal, mat, 1, callsStr, i18n.T("模型调用", "Model calls"))
-					statCard(pal, mat, 2, tokensStr, i18n.T("累计 Token", "Total tokens"))
+				ui.Row().Style(s.Direction(s.Horizontal), s.Gap(10), s.Padding(4, 16, 4, 16)).Children(func() {
+					statCard(pal, mat, 0, fmt.Sprintf("%d/%d", snap.ConnectedHosts, len(snap.Hosts)), i18n.T("在线主机", "Online"))
+					statCard(pal, mat, 1, callsStr, i18n.T("模型调用", "Calls"))
+					statCard(pal, mat, 2, tokensStr, i18n.T("累计 Token", "Tokens"))
 				})
 
 				if len(snap.Hosts) > 1 {
@@ -166,21 +166,21 @@ func renderUsageTab(a *store.AppState, pal MonetPalette, mat MaterialMode) {
 func statCard(pal MonetPalette, mat MaterialMode, index int, val, label string) {
 	el := ui.Column().Style(
 		s.Grow(1),
-		s.Padding(12),
+		s.Padding(14),
 		s.Gap(4),
-		s.BorderWidth(1),
-		s.BorderColor(pal.Border),
 		s.Radius(16),
 		cardEnterTransition(index),
-		interactiveSurface(1.02, 0.97),
 	)
 	if mat == MaterialSolid {
 		el.Style(s.Background(pal.CardSolid))
 	} else {
 		el.Style(s.Background(pal.Card))
 	}
+	if !pal.Dark {
+		el.Style(s.BorderWidth(1), s.BorderColor(pal.Border))
+	}
 	el.Children(func() {
-		ui.Text(val).Style(s.FontSize(20), s.FontWeight(s.Bold), s.TextColor(pal.Text))
-		ui.Text(label).Style(s.FontSize(11), s.TextColor(pal.Muted), s.MaxLines(1))
+		ui.Text(val).Style(s.FontSize(22), s.FontWeight(s.Semibold), s.TextColor(pal.Text))
+		ui.Text(label).Style(s.FontSize(12), s.TextColor(pal.Muted), s.MaxLines(1))
 	})
 }
