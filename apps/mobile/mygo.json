@@ -2,7 +2,7 @@
   "name": "TinadecOffice",
   "displayName": "Tinadec",
   "identifier": "dev.tinadec.office.mobile",
-  "version": "0.6.5",
+  "version": "0.6.6",
   "icon": "icon.png",
   "urlSchemes": ["tinadec"],
   "ios": {
