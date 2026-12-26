@@ -15,17 +15,18 @@ import { ClipboardList, Crosshair, FileText, Network, Radar, ScanSearch, Sparkle
  * after the known ones, in Core's order.
  *
  * Order: modes people already know from other agents come first (Solo, Plan), then the ones
- * that show the agent graph (Team, Review, Spec), then the declared-graph modes (Graph, Workflow).
+ * that show the agent graph (Team, Review, Spec, Correction), then declared-graph and
+ * autonomous-exploration modes (Graph, Workflow, ArtEx).
  */
 const PRESENTATION = new Map<string, { icon: Component; order: number }>([
   ['solo', { icon: User, order: 0 }],
   ['plan', { icon: ClipboardList, order: 1 }],
-  ['free_director', { icon: Users, order: 2 }],
+  ['team', { icon: Users, order: 2 }],
   ['review', { icon: ScanSearch, order: 3 }],
   ['spec', { icon: FileText, order: 4 }],
   ['correction', { icon: Crosshair, order: 5 }],
-  ['vibe_graph', { icon: Network, order: 6 }],
-  ['fixed_pipeline', { icon: Workflow, order: 7 }],
+  ['graph', { icon: Network, order: 6 }],
+  ['workflow', { icon: Workflow, order: 7 }],
   ['artex', { icon: Radar, order: 8 }],
 ])
 

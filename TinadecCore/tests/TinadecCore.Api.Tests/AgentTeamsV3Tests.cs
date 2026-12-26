@@ -685,7 +685,7 @@ public sealed class AgentTeamsV3Tests : IAsyncLifetime
     {
         var projectRes = await client.PostAsJsonAsync("/api/v1/projects", new { name = title, path = workspace });
         var project = await projectRes.Content.ReadFromJsonAsync<JsonElement>();
-        var modeVersionId = await LatestPublishedModeVersionIdAsync("free_director");
+        var modeVersionId = await LatestPublishedModeVersionIdAsync("team");
         var sessionRes = await client.PostAsJsonAsync("/api/v1/sessions", new
         {
             project_id = project.GetProperty("id").GetGuid(),

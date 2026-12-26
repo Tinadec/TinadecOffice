@@ -154,8 +154,8 @@ async function generateProposals() {
 function defaultPromoteModeId(layer: string): string {
   const activeModes = agentModes.value.filter((mode) => mode.status !== 'archived')
   const preferredSlugs = isOperationLayer(layer)
-    ? ['plan', 'team', 'review', 'spec', 'free_director']
-    : ['solo', 'fixed_pipeline', 'vibe_graph']
+    ? ['plan', 'team', 'review', 'spec']
+    : ['solo', 'workflow', 'graph']
   const match = activeModes.find((mode) => mode.slug && preferredSlugs.includes(mode.slug))
   return match?.id ?? activeModes[0]?.id ?? agentModes.value[0]?.id ?? ''
 }

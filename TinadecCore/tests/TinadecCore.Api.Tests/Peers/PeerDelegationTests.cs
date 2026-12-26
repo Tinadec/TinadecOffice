@@ -705,12 +705,12 @@ public sealed class PeerDelegationTests : IAsyncLifetime
         await using var cfg = await node.Factory.Services
             .GetRequiredService<IDbContextFactory<AgentConfigurationDbContext>>()
             .CreateDbContextAsync();
-        var freeDirectorIds = (await cfg.AgentModes.AsNoTracking()
-            .Where(m => m.Slug == "free_director" && m.Status == "published")
+        var teamModeIds = (await cfg.AgentModes.AsNoTracking()
+            .Where(m => m.Slug == "team" && m.Status == "published")
             .Select(m => m.Id)
             .ToListAsync()).ToHashSet();
         var publishedVersions = await cfg.ModeVersions.AsNoTracking()
-            .Where(v => v.Status == "published" && freeDirectorIds.Contains(v.AgentModeId))
+            .Where(v => v.Status == "published" && teamModeIds.Contains(v.AgentModeId))
             .ToListAsync();
         var publishedVersion = publishedVersions.OrderByDescending(v => v.Version).First();
 

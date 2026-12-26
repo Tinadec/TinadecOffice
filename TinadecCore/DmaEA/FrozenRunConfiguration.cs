@@ -655,8 +655,8 @@ internal sealed class AgentRuntimeConfigurationResolver : IAgentRuntimeConfigura
             var normalized = explicitOrchestrationTier.Trim().ToLowerInvariant();
             if (normalized is "solo" or FrozenGraphTiers.SoloDispatch) return FrozenGraphTiers.SoloDispatch;
             if (normalized is "team" or "free_director" or FrozenGraphTiers.FreeForm) return FrozenGraphTiers.FreeForm;
-            if (normalized is "graph" or FrozenGraphTiers.SelfDispatch) return FrozenGraphTiers.SelfDispatch;
-            if (normalized is "workflow" or FrozenGraphTiers.Deterministic) return FrozenGraphTiers.Deterministic;
+            if (normalized is "graph" or "vibe_graph" or FrozenGraphTiers.SelfDispatch) return FrozenGraphTiers.SelfDispatch;
+            if (normalized is "workflow" or "fixed_pipeline" or FrozenGraphTiers.Deterministic) return FrozenGraphTiers.Deterministic;
         }
         var conversation = conversationSlug is { } slug
             ? operation.FirstOrDefault(agent => string.Equals(agent.Id, slug, StringComparison.OrdinalIgnoreCase))

@@ -282,6 +282,7 @@ const title = computed(() => {
   if (page.value === 'model-agents') return t('commandPanel.modelAgents')
   if (page.value === 'model-agent') return modelAgent.value?.display_name || modelAgent.value?.slug || t('commandPanel.modelAgents')
   if (page.value === 'context-strategy') return t('commandPanel.contextStrategy')
+  if (page.value === 'mode-overrides') return t('commandPanel.modeOverrides')
   return t(`commandPanel.${page.value}`)
 })
 const activeQuery = computed(() => page.value === 'root' && props.slashQuery != null ? props.slashQuery : query.value)
@@ -306,6 +307,7 @@ interface Row {
 const icons: Record<string, Component> = {
   model: Sparkles,
   mode: Layers,
+  'mode-overrides': SlidersHorizontal,
   'context-strategy': SlidersHorizontal,
   plan: ListChecks,
   spec: FileText,
@@ -449,6 +451,54 @@ function otherAgentRows(): Row[] {
     run: () => { modelAgentId.value = agent.id; selectPage('model-agent') },
   }))
 }
+const modeOverrideEntries = computed(() =>
+  composerSettings.filter(setting => setting.group === 'mode-override' && (!('surface' in setting) || setting.surface !== 'space' || props.spatial)),
+)
+const activeModeOverrideCount = computed(() => {
+  if (!props.spaceOptions) return 0
+  if (props.modeVersionId && !selectedMode.value) return 0
+  const baseline = modeDefaults.value
+  let count = 0
+  for (const setting of modeOverrideEntries.value) {
+    if ('toggle' in setting && Boolean(space.value[setting.toggle]) !== Boolean(baseline[setting.toggle])) {
+      count += 1
+    } else if (setting.id === 'workflow' && (space.value.workflow_mode_version_id ?? null) !== (baseline.workflow_mode_version_id ?? null)) {
+      count += 1
+    }
+  }
+  return count
+})
+function settingRowFromEntry(setting: (typeof composerSettings)[number]): Row {
+  const toggle = 'toggle' in setting ? setting.toggle : null
+  const submenu = 'page' in setting ? setting.page : null
+  const currentValue = setting.id === 'model'
+    ? props.defaultModelLabel
+    : setting.id === 'mode'
+      ? (selectedMode.value ? modeName(selectedMode.value) : t('commandPanel.mode'))
+      : setting.id === 'permission'
+        ? permissionName.value
+        : setting.id === 'context-strategy'
+          ? contextStrategyLabel.value
+          : setting.id === 'mode-overrides'
+            ? (activeModeOverrideCount.value > 0
+              ? t('commandPanel.modeOverridesCount', { count: activeModeOverrideCount.value })
+              : t('commandPanel.modeOverridesDefault'))
+            : setting.id === 'workflow'
+              ? workflowName.value ?? (space.value.workflow_mode_version_id ? t('commandPanel.unavailableSelection') : t('commandPanel.off'))
+              : undefined
+  return {
+    id: setting.id, label: t(setting.label), hint: t(setting.hint),
+    keywords: t(setting.keywords),
+    icon: setting.id === 'permission' ? currentPermission.value.icon : setting.id === 'mode' && selectedMode.value ? modeIcon(selectedMode.value.slug) : icons[setting.id],
+    risk: setting.id === 'permission' ? currentPermission.value.risk : undefined, value: currentValue,
+    switch: !!toggle, checked: toggle ? Boolean(space.value[toggle]) : undefined, submenu: !!submenu,
+    disabled: props.settingsSaving,
+    run: () => {
+      if (toggle) emit('update:spaceOptions', { ...copySpaceOptions(space.value), [toggle]: !space.value[toggle] })
+      else if (submenu) selectPage(submenu)
+    },
+  }
+}
 const allRows = computed<Row[]>(() => {
   if (page.value === 'context-strategy') return []
   if (page.value === 'permission') return permissionChoices.map(choice => ({
@@ -456,6 +506,7 @@ const allRows = computed<Row[]>(() => {
     disabled: props.settingsSaving, run: () => emit('update:permission', choice.value),
   }))
   if (page.value === 'mode' || page.value === 'workflow') return modeRows(page.value === 'workflow')
+  if (page.value === 'mode-overrides') return modeOverrideEntries.value.map(settingRowFromEntry)
   if (page.value === 'model') return modelPageRows()
   if (page.value === 'model-agents') return otherAgentRows()
   if (page.value === 'model-agent') {
@@ -468,33 +519,11 @@ const allRows = computed<Row[]>(() => {
     { id: 'image', label: t('chat.addImage'), hint: props.canAttach ? undefined : t('commandPanel.attachmentsBusy'), keywords: t('commandPanel.kw.image'), icon: Image, disabled: !props.canAttach, testId: 'composer-attach-image', run: () => emit('attach', 'image/*') },
     { id: 'file', label: t('chat.addFile'), hint: props.canAttach ? undefined : t('commandPanel.attachmentsBusy'), keywords: t('commandPanel.kw.file'), icon: FileText, disabled: !props.canAttach, testId: 'composer-attach-file', run: () => emit('attach', '') },
   ]
+  // Only core orthogonal settings stay at root; mode-owned toggles live under "mode-overrides".
   for (const setting of composerSettings) {
+    if (setting.group === 'mode-override') continue
     if ('surface' in setting && setting.surface === 'space' && !props.spatial) continue
-    const toggle = 'toggle' in setting ? setting.toggle : null
-    const submenu = 'page' in setting ? setting.page : null
-    const currentValue = setting.id === 'model'
-      ? props.defaultModelLabel
-      : setting.id === 'mode'
-        ? (selectedMode.value ? modeName(selectedMode.value) : t('commandPanel.mode'))
-        : setting.id === 'permission'
-          ? permissionName.value
-          : setting.id === 'context-strategy'
-            ? contextStrategyLabel.value
-            : setting.id === 'workflow'
-              ? workflowName.value ?? (space.value.workflow_mode_version_id ? t('commandPanel.unavailableSelection') : t('commandPanel.off'))
-              : undefined
-    rows.push({
-      id: setting.id, label: t(setting.label), hint: t(setting.hint),
-      keywords: t(setting.keywords),
-      icon: setting.id === 'permission' ? currentPermission.value.icon : setting.id === 'mode' && selectedMode.value ? modeIcon(selectedMode.value.slug) : icons[setting.id],
-      risk: setting.id === 'permission' ? currentPermission.value.risk : undefined, value: currentValue,
-      switch: !!toggle, checked: toggle ? Boolean(space.value[toggle]) : undefined, submenu: !!submenu,
-      disabled: props.settingsSaving,
-      run: () => {
-        if (toggle) emit('update:spaceOptions', { ...copySpaceOptions(space.value), [toggle]: !space.value[toggle] })
-        else if (submenu) selectPage(submenu)
-      },
-    })
+    rows.push(settingRowFromEntry(setting))
   }
   for (const command of slashCommands().filter(command => command.group !== 'settings' && isCommandAvailable(command, props.commandHost))) {
     rows.push({
@@ -776,7 +805,7 @@ defineExpose({ keydown, activate, page, selectPage })
         <Search :size="15" aria-hidden="true" />
         <input ref="searchRef" :value="activeQuery" :readonly="page === 'root' && slashQuery != null" :placeholder="t('commandPanel.search')" :aria-label="t('commandPanel.search')" @input="onSearchInput" />
       </label>
-      <div v-if="hasSpaceOverrides && (page === 'root' || page === 'mode' || page === 'context-strategy')" class="command-panel-override-bar" data-testid="command-panel-overrides" role="status">
+      <div v-if="hasSpaceOverrides && (page === 'root' || page === 'mode' || page === 'mode-overrides' || page === 'context-strategy')" class="command-panel-override-bar" data-testid="command-panel-overrides" role="status">
         <span class="command-panel-override-badge">{{ t('commandPanel.temporaryOverrides') }}</span>
         <button type="button" class="command-panel-override-reset ui-pressable" :title="t('commandPanel.resetToPresetHint')" :disabled="settingsSaving" data-testid="command-panel-reset-options" @click="resetToPresetDefaults">{{ t('commandPanel.resetToPreset') }}</button>
       </div>

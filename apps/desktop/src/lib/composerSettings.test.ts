@@ -14,15 +14,15 @@ import { emptySpaceOptions, normalizeDefaultOptions } from '@/composables/useAge
 import { homeController } from '@/controllers/HomeController'
 
 describe('composerCommands context-strategy promotion', () => {
-  it('places context-strategy immediately after permission and before plan as a root submenu', () => {
+  it('places context-strategy immediately after permission and groups mode-owned toggles under mode-overrides', () => {
     const ids = composerSettings.map((item) => item.id)
     const permIdx = ids.indexOf('permission')
     const ctxIdx = ids.indexOf('context-strategy')
-    const planIdx = ids.indexOf('plan')
+    const overridesIdx = ids.indexOf('mode-overrides')
 
     expect(permIdx).toBeGreaterThanOrEqual(0)
     expect(ctxIdx).toBe(permIdx + 1)
-    expect(planIdx).toBe(ctxIdx + 1)
+    expect(overridesIdx).toBe(ctxIdx + 1)
 
     const ctxEntry = composerSettings[ctxIdx]!
     expect(ctxEntry).toMatchObject({
@@ -31,10 +31,22 @@ describe('composerCommands context-strategy promotion', () => {
       hint: 'commandPanel.contextStrategyHint',
       keywords: 'commandPanel.kw.contextStrategy',
       page: 'context-strategy',
+      group: 'core',
     })
     expect('toggle' in ctxEntry).toBe(false)
     expect(parentPage['context-strategy']).toBeUndefined()
     expect(pageDepth('context-strategy')).toBe(1)
+
+    expect(composerSettings[overridesIdx]).toMatchObject({
+      id: 'mode-overrides',
+      page: 'mode-overrides',
+      group: 'core',
+    })
+    for (const overrideId of ['plan', 'spec', 'agents', 'workflow', 'bulletin', 'worktree']) {
+      expect(composerSettings.find((item) => item.id === overrideId)?.group).toBe('mode-override')
+    }
+    expect(parentPage.workflow).toBe('mode-overrides')
+    expect(pageDepth('workflow')).toBe(2)
   })
 })
 

@@ -208,9 +208,9 @@ public sealed class GraphOrchestrationPhase2Tests
     }
 
     /// <summary>
-    /// Regression guard for the three modes that predate the tier: an EMPTY conversation
-    /// tool_scope must reproduce the historical derivation exactly, so fixed_pipeline /
-    /// vibe_graph / free_director keep behaving as they did.
+    /// Regression guard for modes that predate the explicit tier: an EMPTY conversation
+    /// tool_scope must reproduce the historical derivation exactly, so workflow /
+    /// graph / team (and legacy aliases) keep behaving as they did.
     /// </summary>
     [Fact]
     public void TierDerivation_EmptyConversationToolScope_KeepsTheHistoricalBranches()

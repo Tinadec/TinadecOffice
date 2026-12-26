@@ -74,7 +74,7 @@ public sealed class GraphNativePlannerRosterTests
     [Fact]
     public void PlannerRoster_FreeForm_UsesSpawnableWhitelist()
     {
-        // free_director 形态：执行层为空，总监体从 spawnable 白名单搭建执行层。
+        // team 形态：执行层为空，协调者从 spawnable 白名单搭建执行层。
         var configuration = Configuration([]) with
         {
             Graph = Graph(FrozenGraphTiers.FreeForm,

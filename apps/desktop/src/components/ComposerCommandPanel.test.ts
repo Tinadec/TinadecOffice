@@ -451,6 +451,47 @@ describe('ComposerCommandPanel context-strategy submenu & session overlay', () =
     expect(items.value.some((n) => n.key === 'composer-command-catalog')).toBe(false)
     expect(wrapper.findAll('.mode-selector-item')).toHaveLength(2)
   })
+
+  it('tucks mode-owned toggles under Advanced overrides submenu and reflects override count', async () => {
+    const wrapper = mountPanel({}, 'zh-CN')
+    await flushPromises()
+
+    // Root keeps orthogonal controls and exposes mode-overrides as a submenu (not 5 flat switches)
+    expect(wrapper.find('[data-testid="command-panel-mode"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="command-panel-context-strategy"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="command-panel-plan"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="command-panel-spec"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="command-panel-agents"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="command-panel-bulletin"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="command-panel-worktree"]').exists()).toBe(false)
+
+    const overridesRow = wrapper.get('[data-testid="command-panel-mode-overrides"]')
+    expect(overridesRow.text()).toContain('高级覆盖')
+    expect(overridesRow.text()).toContain('预设')
+
+    // Open Advanced overrides submenu and toggle worktree
+    await overridesRow.trigger('click')
+    await flushPromises()
+    expect(wrapper.get('.command-panel-header strong').text()).toBe('高级覆盖')
+    expect(wrapper.find('[data-testid="command-panel-plan"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="command-panel-spec"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="command-panel-agents"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="command-panel-bulletin"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="command-panel-worktree"]').exists()).toBe(true)
+
+    await wrapper.get('[data-testid="command-panel-worktree"]').trigger('click')
+    const emitted = wrapper.emitted('update:spaceOptions')!
+    const next = emitted[emitted.length - 1]![0] as SpaceOptionsDto
+    expect(next.worktree).toBe(true)
+
+    await wrapper.setProps({ spaceOptions: next })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="command-panel-overrides"]').exists()).toBe(true)
+
+    await wrapper.get('.command-panel-back').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="command-panel-mode-overrides"]').text()).toContain('1 项覆盖')
+  })
 })
 
 describe('ModeInspectorDrawer context_strategy persistence on defaultOptions', () => {

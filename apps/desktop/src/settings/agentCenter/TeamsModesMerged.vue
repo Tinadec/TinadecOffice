@@ -128,7 +128,9 @@ const canEditShape = computed(() => liveShape.value?.editable ?? false)
 
 const filteredModes = computed(() => {
   const q = query.value.trim().toLowerCase()
-  const sorted = store.sortedModes.value
+  const sorted = store.sortedModes.value.filter(
+    (m) => !(store.isModePackManaged(m) && m.status === 'archived'),
+  )
   if (!q) return sorted
   return sorted.filter((m) =>
     `${store.modeLocalizedName(m, locale.value)} ${store.modeLocalizedDescription(m, locale.value)} ${m.slug ?? ''}`

@@ -396,7 +396,7 @@ async function configureStack(baseUrl, fixtureUrl, workspacePath, hostControlTok
   const preview = await client.post('/api/v1/agent-packs/install-preview', envelope)
   await client.put(`/api/v1/agent-packs/${encodeURIComponent(manifest.metadata.pack_id)}`, { preview_id: preview.body.preview_id, envelope }, { headers: { 'idempotency-key': `client-port-pack-${Date.now()}` } })
   const modes = await client.get('/api/v1/agent-modes')
-  const defaultMode = modes.body.find((mode) => mode.slug === 'solo' || mode.slug === 'fixed_pipeline' || mode.slug === 'plan')
+  const defaultMode = modes.body.find((mode) => mode.slug === 'solo' || mode.slug === 'workflow' || mode.slug === 'plan')
   return { client, project, modeVersionId: defaultMode?.latest_published_mode_version_id || defaultMode?.mode_version_id || defaultMode?.version_id || null }
 }
 

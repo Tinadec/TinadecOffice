@@ -821,6 +821,11 @@ public sealed class AgentPackService : IAgentPackService
             agents.Add(resource.ResourceKey!, await PublishAgentAsync(db, installation, packVersion, managed, resource, prompts, scope, now, cancellationToken).ConfigureAwait(false));
         foreach (var resource in resources.Modes.OrderBy(item => item.ResourceKey, StringComparer.Ordinal))
             modes.Add(resource.ResourceKey!, await PublishModeAsync(db, installation, packVersion, managed, resource, resources.Agents, agents, prompts, scope, now, cancellationToken).ConfigureAwait(false));
+        var activeKeys = new HashSet<(string Kind, string Key)>(
+            prompts.Keys.Select(key => ("prompt_pipeline", key))
+                .Concat(agents.Keys.Select(key => ("agent", key)))
+                .Concat(modes.Keys.Select(key => ("mode", key))));
+        await ArchiveRemovedManagedResourcesAsync(db, managed, activeKeys, scope, now, cancellationToken).ConfigureAwait(false);
         var dispositions = prompts.Values.Concat(agents.Values).Concat(modes.Values).Select(item => item.Disposition).ToArray();
         var counts = new AgentPackCounts(
             agents.Count, prompts.Count, modes.Count,
@@ -892,6 +897,7 @@ public sealed class AgentPackService : IAgentPackService
         logical.I18nJson = i18nJson;
         logical.GraphJson = graph;
         logical.Status = "published";
+        logical.ArchivedAt = null;
         logical.Version = version.Version;
         logical.Revision++;
         logical.UpdatedAt = now;
@@ -986,6 +992,7 @@ public sealed class AgentPackService : IAgentPackService
         logical.SourceKey = $"{installation.PackId}:{resource.ResourceKey}";
         logical.Managed = true;
         logical.Status = "published";
+        logical.ArchivedAt = null;
         logical.Version = version.Version;
         logical.Revision++;
         logical.UpdatedAt = now;
@@ -1193,6 +1200,7 @@ public sealed class AgentPackService : IAgentPackService
             ? null
             : Encoding.UTF8.GetString(JsonCanonicalizer.Canonicalize(JsonSerializer.SerializeToElement(snapshotBindings, JsonOptions)));
         logical.Status = "published";
+        logical.ArchivedAt = null;
         logical.Version = version.Version;
         logical.Revision++;
         logical.UpdatedAt = now;
@@ -1996,7 +2004,78 @@ public sealed class AgentPackService : IAgentPackService
             differences.Add(new AgentPackResourceView("mode", mode.ResourceKey!, null, null, null, "created"));
         }
         if (installation is not null && updated != 0) warnings.Add("Pack-managed resources will receive immutable versions only when their content changed.");
+        if (installation is not null)
+        {
+            var nextKeys = new HashSet<(string Kind, string Key)>(
+                resources.Agents.Select(item => ("agent", item.ResourceKey!))
+                    .Concat(resources.PromptPipelines.Select(item => ("prompt_pipeline", item.ResourceKey!)))
+                    .Concat(resources.Modes.Select(item => ("mode", item.ResourceKey!))));
+            var removedCount = managed.Keys.Count(key => !nextKeys.Contains(key));
+            if (removedCount > 0)
+            {
+                warnings.Add($"{removedCount} previously pack-managed resource(s) omitted from this version will be archived (historical versions preserved).");
+            }
+        }
         return new ResourceAnalysis(new AgentPackCounts(resources.Agents.Count, resources.PromptPipelines.Count, resources.Modes.Count, created, adopted, reused, updated), differences, warnings, conflicts);
+    }
+
+    private static async Task ArchiveRemovedManagedResourcesAsync(
+        AgentConfigurationDbContext db,
+        IReadOnlyDictionary<(string Kind, string Key), AgentPackManagedResourceRecord> managed,
+        IReadOnlySet<(string Kind, string Key)> activeKeys,
+        TenantContext scope,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var removed = managed.Where(pair => !activeKeys.Contains(pair.Key)).Select(pair => pair.Value).ToArray();
+        if (removed.Length == 0) return;
+
+        var removedAgentIds = removed.Where(item => item.ResourceKind == "agent").Select(item => item.LogicalEntityId).ToArray();
+        var removedPromptIds = removed.Where(item => item.ResourceKind == "prompt_pipeline").Select(item => item.LogicalEntityId).ToArray();
+        var removedModeIds = removed.Where(item => item.ResourceKind == "mode").Select(item => item.LogicalEntityId).ToArray();
+
+        if (removedModeIds.Length > 0)
+        {
+            var modes = await db.AgentModes
+                .Where(item => item.TenantId == scope.TenantId && item.WorkspaceId == scope.WorkspaceId && removedModeIds.Contains(item.Id) && item.Status != "archived")
+                .ToListAsync(cancellationToken).ConfigureAwait(false);
+            foreach (var mode in modes)
+            {
+                mode.Status = "archived";
+                mode.ArchivedAt = now;
+                mode.Revision++;
+                mode.UpdatedAt = now;
+                mode.UpdatedByPrincipalId = scope.PrincipalId;
+            }
+        }
+        if (removedAgentIds.Length > 0)
+        {
+            var agents = await db.AgentDefinitions
+                .Where(item => item.TenantId == scope.TenantId && item.WorkspaceId == scope.WorkspaceId && removedAgentIds.Contains(item.Id) && item.Status != "archived")
+                .ToListAsync(cancellationToken).ConfigureAwait(false);
+            foreach (var agent in agents)
+            {
+                agent.Status = "archived";
+                agent.ArchivedAt = now;
+                agent.Revision++;
+                agent.UpdatedAt = now;
+                agent.UpdatedByPrincipalId = scope.PrincipalId;
+            }
+        }
+        if (removedPromptIds.Length > 0)
+        {
+            var prompts = await db.PromptPipelines
+                .Where(item => item.TenantId == scope.TenantId && item.WorkspaceId == scope.WorkspaceId && removedPromptIds.Contains(item.Id) && item.Status != "archived")
+                .ToListAsync(cancellationToken).ConfigureAwait(false);
+            foreach (var prompt in prompts)
+            {
+                prompt.Status = "archived";
+                prompt.ArchivedAt = now;
+                prompt.Revision++;
+                prompt.UpdatedAt = now;
+                prompt.UpdatedByPrincipalId = scope.PrincipalId;
+            }
+        }
     }
 
     private async Task<bool> DefaultsWillAdoptAsync(
@@ -2017,14 +2096,34 @@ public sealed class AgentPackService : IAgentPackService
         }
         if (installation.ActiveVersionId is not { } activeVersionId) return false;
         var prior = await db.AgentPackDefaultAdoptions.AsNoTracking().SingleOrDefaultAsync(item => item.InstallationId == installation.Id && item.PackVersionId == activeVersionId, cancellationToken).ConfigureAwait(false);
-        return prior is not null
+        if (prior is not null
             && prior.AppliedModeVersionId.HasValue
             && defaults.DefaultAgentDefinitionId == prior.AppliedAgentDefinitionId
             && defaults.DefaultAgentVersionId == prior.AppliedAgentVersionId
             && defaults.DefaultAgentModeId == prior.AppliedAgentModeId
             && defaults.DefaultModeVersionId == prior.AppliedModeVersionId
             && defaults.DefaultPromptPipelineId == prior.AppliedPromptPipelineId
-            && defaults.DefaultPromptVersionId == prior.AppliedPromptVersionId;
+            && defaults.DefaultPromptVersionId == prior.AppliedPromptVersionId)
+        {
+            return true;
+        }
+        var resources = manifest.Resources;
+        if (resources is null) return false;
+        var nextKeys = new HashSet<(string Kind, string Key)>(
+            resources.Agents.Select(item => ("agent", item.ResourceKey!))
+                .Concat(resources.PromptPipelines.Select(item => ("prompt_pipeline", item.ResourceKey!)))
+                .Concat(resources.Modes.Select(item => ("mode", item.ResourceKey!))));
+        var defaultIds = new[]
+        {
+            ("agent", defaults.DefaultAgentDefinitionId),
+            ("prompt_pipeline", defaults.DefaultPromptPipelineId),
+            ("mode", defaults.DefaultAgentModeId),
+        };
+        var managedRows = await db.AgentPackManagedResources.AsNoTracking()
+            .Where(item => item.InstallationId == installation.Id)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        return defaultIds.Any(entry => entry.Item2 is { } id
+            && managedRows.Any(row => row.ResourceKind == entry.Item1 && row.LogicalEntityId == id && !nextKeys.Contains((row.ResourceKind, row.ResourceKey))));
     }
 
     private static bool WorkspaceDefaultsAreEmpty(WorkspaceDefaultsRecord defaults) =>

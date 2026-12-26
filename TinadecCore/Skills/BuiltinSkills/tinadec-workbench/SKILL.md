@@ -44,9 +44,9 @@ inspect -> clone or create draft -> apply/validate -> publish
 **Clone and update a Team mode to add a reviewer**
 
 1. Inspect:
-   `tinadec_inspect` `{ "target": "mode", "mode_id": "free_director" }`
+   `tinadec_inspect` `{ "target": "mode", "mode_id": "team" }`
 2. Clone the pack-managed mode (`name` goes inside `payload.display_name`):
-   `tinadec_mode_apply` `{ "action": "clone", "mode_id": "free_director", "payload": { "display_name": "Team + Reviewer" } }`
+   `tinadec_mode_apply` `{ "action": "clone", "mode_id": "team", "payload": { "display_name": "Team + Reviewer" } }`
 3. Upsert the draft with all kept nodes + reviewer node (putting `duty` and dispatch lists inside `node.relationship`) and explicit `edge_key` values:
    `tinadec_mode_apply` `{ "action": "upsert", "mode_id": "<draft_mode_id>", "expected_revision": <revision>, "payload": { "display_name": "Team + Reviewer", "orchestration_tier": "free_form", "instructions": "...", "nodes": [ ...existingNodes, { "node_key": "reviewer", "agent_definition_id": "<reviewer_agent_id>", "layer": "execution", "relationship": { "duty": "Verify diff and tests", "inputs_outputs": {}, "allowed_dispatch_targets": [], "success_criteria": [], "agent_types": [] } } ], "edges": [ { "edge_key": "meeting-to-reviewer", "source_node_key": "meeting", "target_node_key": "reviewer", "condition": {} } ] } }`
 4. Publish:

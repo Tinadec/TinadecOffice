@@ -148,9 +148,12 @@ public sealed class CompanionWorkGateway(
         "solo" => 0,
         "plan" => 1,
         "team" or "free_director" => 2,
-        "spec" => 3,
-        "review" => 4,
+        "review" => 3,
+        "spec" => 4,
         "correction" => 5,
+        "graph" or "vibe_graph" => 6,
+        "workflow" or "fixed_pipeline" => 7,
+        "artex" => 8,
         _ => 10
     };
 

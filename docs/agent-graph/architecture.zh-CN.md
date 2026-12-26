@@ -284,15 +284,17 @@ TinaChat 本身就是 Core 的模块，组织放在上面不违反"Core 是唯�
 
 | 模式（slug） | 一句话 | 编排档位 |
 |---|---|---|
-| **Solo**（`solo`） | 亲自动手，活大时派帮手分担 | solo_dispatch |
-| **Plan**（`plan`） | 只读调研、写方案请用户确认；确认后同一会话切到 Solo 执行 | solo_dispatch |
-| **Team**（`free_director`） | 协调者按需组队，拆给多名执行者再汇总验收 | free_form |
-| **Review**（`review`） | 几名评审各自独立、各查一个角度，核实后合并成一份清单 | free_form |
-| **Spec**（`spec`） | 需求 → 设计 → 任务三份规格逐份确认，再按清单实现 | free_form |
-| **Graph**（`vibe_graph`） | 固定角色沿画好的协作图分工，每条连线写明交付物 | self_dispatch |
-| **Workflow**（`fixed_pipeline`） | 按固定阶段推进，不临时加人、不越界 | deterministic |
+| **Solo**（solo） | 亲自动手，活大时派帮手分担 | solo_dispatch |
+| **Plan**（plan） | 只读调研、写方案请用户确认；确认后同一会话切到 Solo 或 Team 执行 | solo_dispatch |
+| **Team**（	eam） | 协调者按需组队，拆给多名执行者再汇总验收 | free_form |
+| **Review**（eview） | 几名评审各自独立、各查一个角度，核实后合并成一份清单 | free_form |
+| **Spec**（spec） | 需求 → 设计 → 任务三份规格逐份确认，再按清单实现 | free_form |
+| **Correction**（correction） | 证据驱动的 Correction 调查：复现、假设、修复、复验 | solo_dispatch |
+| **Graph**（graph） | 固定角色沿画好的协作图分工，每条连线写明交付物 | self_dispatch |
+| **Workflow**（workflow） | 按固定阶段推进，不临时加人、不越界 | deterministic |
+| **ArtEx**（rtex） | 自主探索：操舵者与规划者按证据增量调度工人与校验者 | solo_dispatch |
 
-**对话身份只有一个（E6，种子包 3.0.0）**：七个模式全部由 `meeting` 对话——它就是§2 说的"一个共享上下文"，`meeting` 的智能体定义携带全部工具作为天花板，不需要工具的模式在绑定上把工具逐个关掉（档位从有效工具推导，不从 slug）。模式只改变策略，任何两个模式都能在同一会话里互切。存量会话若冻在旧身份 `solo_master`（不再被任何模式引用，仍随包发布供恢复）上：准入时若会话没有活跃 run，一次性迁移到新身份；有活跃 run 则维持拒绝（那条 run 的名册是按它开始时的身份冻结的）。
+**统一规范与命名（v4.0.0）**：内置模式名、节点标签、模板名、策略名、Agent 显示名与 Prompt 管线名全部统一规范为英文呈现；slug 统一收敛为 solo / plan / 	eam / eview / spec / correction / graph / workflow / rtex（移除无人引用的遗留身份 solo_master；旧工作区升级时 AgentPackService 自动 archive 已从新包移除的旧资源，同时保留历史版本快照以兼容存量冻结会话）。除 ArtEx 专属角色（rtex_director / rtex_planner / rtex_worker / rtex_verifier）外，其余八个模式全部由 meeting 对话；solo、plan、spec、workflow 与 rtex 的默认开关和 gent_types 均已去除内部冲突。
 
 ---
 
