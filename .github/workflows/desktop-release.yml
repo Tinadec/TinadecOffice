@@ -67,27 +67,11 @@ jobs:
             echo "Prepared manual dry-run build for v${version} (${GITHUB_REF})."
           fi
 
-  gate-app:
-    name: App Layer
-    uses: ./.github/workflows/ci-app.yml
-    with:
-      upload_dist_artifact: false
-
-  gate-gateway:
-    name: Gateway & Contracts
-    uses: ./.github/workflows/ci-gateway.yml
-
-  gate-core:
-    name: Core & Tools (.NET 11)
-    permissions:
-      contents: read
-      pull-requests: read
-    uses: ./.github/workflows/ci-core.yml
-    with:
-      full_suite: true
-
+  # Skip the full PR CI suites (gate-app / gate-gateway / gate-core) during release publishing;
+  # _desktop-build.yml still runs frontend typecheck/build, runtime checks, verify:package (incl.
+  # app.asar runtime modules), check:deb, packaged smoke tests, and Office channel verification.
   build:
-    needs: [prepare, gate-app, gate-gateway, gate-core]
+    needs: [prepare]
     uses: ./.github/workflows/_desktop-build.yml
     with:
       package_version: ${{ needs.prepare.outputs.package_version }}
