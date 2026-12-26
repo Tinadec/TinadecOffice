@@ -53,6 +53,7 @@ type HostState struct {
 	Recruits     []api.CompanionRecruitment
 	Schedules    []api.CompanionSchedule
 	Activity     []api.CompanionActivity
+	Projects     []api.ProjectSummary
 	Sessions     []api.AgentSession
 	Usage        []api.UsageWindow
 	UsageSummary api.ModelUsageSummary
@@ -78,11 +79,13 @@ type BotRow struct {
 	Offline        bool
 }
 
-// AgentRow flattens a workspace session with its owning host identity.
+// AgentRow flattens a workspace session with its owning host and project icon/color metadata.
 type AgentRow struct {
-	HostID   string
-	HostName string
-	Session  api.AgentSession
+	HostID       string
+	HostName     string
+	ProjectIcon  string
+	ProjectColor string
+	Session      api.AgentSession
 }
 
 // ScheduleRow flattens a companion schedule with owner metadata.
@@ -767,6 +770,7 @@ func (a *AppState) RefreshHost(hostID string) {
 	convs, _ := client.ListCompanionConversations(ctx)
 	recruits, _ := client.ListRecruitments(ctx)
 	activity, _ := client.ListActivity(ctx)
+	projects, _ := client.ListProjects(ctx)
 	sessions, _ := client.ListSessions(ctx)
 	usage, _ := client.ListUsage(ctx)
 	var usageSummary api.ModelUsageSummary
@@ -800,6 +804,7 @@ func (a *AppState) RefreshHost(hostID string) {
 		st.Recruits = recruits
 		st.Schedules = schedules
 		st.Activity = activity
+		st.Projects = projects
 		st.Sessions = sessions
 		st.Usage = usage
 		st.UsageSummary = usageSummary
@@ -1427,11 +1432,45 @@ func (a *AppState) publishSnapshot() {
 			})
 		}
 
+		projByID := make(map[string]api.ProjectSummary, len(cp.Projects))
+		projByName := make(map[string]api.ProjectSummary, len(cp.Projects))
+		for _, p := range cp.Projects {
+			if p.ID != "" {
+				projByID[p.ID] = p
+			}
+			if p.Name != "" {
+				projByName[strings.ToLower(strings.TrimSpace(p.Name))] = p
+			}
+		}
 		for _, s := range cp.Sessions {
 			if s.Status == "waiting_approval" {
 				snap.NeedsYouAgents++
 			}
-			snap.AgentRows = append(snap.AgentRows, AgentRow{HostID: h.ID, HostName: h.Name, Session: s})
+			pIcon, pColor := "folder", "default"
+			if s.ProjectID != nil {
+				if p, ok := projByID[*s.ProjectID]; ok {
+					if p.Icon != "" {
+						pIcon = p.Icon
+					}
+					if p.Color != "" {
+						pColor = p.Color
+					}
+				}
+			} else if p, ok := projByName[strings.ToLower(strings.TrimSpace(s.ProjectName))]; ok {
+				if p.Icon != "" {
+					pIcon = p.Icon
+				}
+				if p.Color != "" {
+					pColor = p.Color
+				}
+			}
+			snap.AgentRows = append(snap.AgentRows, AgentRow{
+				HostID:       h.ID,
+				HostName:     h.Name,
+				ProjectIcon:  pIcon,
+				ProjectColor: pColor,
+				Session:      s,
+			})
 		}
 		for _, sch := range cp.Schedules {
 			snap.ScheduleRows = append(snap.ScheduleRows, ScheduleRow{

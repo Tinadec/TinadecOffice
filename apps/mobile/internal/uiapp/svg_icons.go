@@ -1,6 +1,11 @@
 package uiapp
 
-import "github.com/egoist/mygo/ui"
+import (
+	"strings"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 func strokeIcon(shapes string) *ui.SVG {
 	return ui.MustParseSVG([]byte(
@@ -46,4 +51,67 @@ var (
 	iconMessage      = strokeIcon(`<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>`)
 	iconCloud        = strokeIcon(`<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>`)
 	iconLogOut       = strokeIcon(`<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/>`)
+
+	// TinadecOffice Desktop workspace/project folder icons (mirrors apps/desktop/src/lib/workspaces.ts).
+	iconProjFolder    = strokeIcon(`<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/>`)
+	iconProjCode      = strokeIcon(`<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>`)
+	iconProjBook      = strokeIcon(`<path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/>`)
+	iconProjBriefcase = strokeIcon(`<path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/><rect width="20" height="14" x="2" y="6" rx="2"/>`)
+	iconProjFlask     = strokeIcon(`<path d="M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2"/><path d="M6.453 15h11.094"/><path d="M8.5 2h7"/>`)
+	iconProjRocket    = strokeIcon(`<path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"/><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/>`)
+	iconProjLayers    = strokeIcon(`<path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>`)
+	iconProjGlobe     = strokeIcon(`<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>`)
+	iconProjDatabase  = strokeIcon(`<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5V19A9 3 0 0 0 21 19V5"/><path d="M3 12A9 3 0 0 0 21 12"/>`)
 )
+
+func projectIconSVG(iconName string) *ui.SVG {
+	switch strings.ToLower(strings.TrimSpace(iconName)) {
+	case "code":
+		return iconProjCode
+	case "book":
+		return iconProjBook
+	case "briefcase":
+		return iconProjBriefcase
+	case "flask":
+		return iconProjFlask
+	case "rocket":
+		return iconProjRocket
+	case "layers":
+		return iconProjLayers
+	case "bot":
+		return iconBots
+	case "globe":
+		return iconProjGlobe
+	case "palette":
+		return iconPalette
+	case "terminal":
+		return iconAgents
+	case "database":
+		return iconProjDatabase
+	default:
+		return iconProjFolder
+	}
+}
+
+func projectColorTint(pal MonetPalette, colorName string) s.Color {
+	switch strings.ToLower(strings.TrimSpace(colorName)) {
+	case "blue":
+		return s.Hex("#3B82F6")
+	case "green":
+		return pal.Success
+	case "yellow":
+		return pal.Warning
+	case "orange":
+		return s.Hex("#F97316")
+	case "red":
+		return pal.Danger
+	case "pink":
+		return s.Hex("#EC4899")
+	case "purple":
+		return s.Hex("#8B5CF6")
+	case "teal":
+		return s.Hex("#14B8A6")
+	default:
+		return pal.Muted
+	}
+}

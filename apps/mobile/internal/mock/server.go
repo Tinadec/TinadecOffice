@@ -51,6 +51,7 @@ type Server struct {
 	plans        map[string][]api.CompanionPlan
 	todos        map[string][]api.CompanionTodo
 	activity     []api.CompanionActivity
+	projects     []api.ProjectSummary
 	sessions     []api.AgentSession
 	usage        []api.UsageWindow
 	invocations  []api.ModelInvocation
@@ -291,10 +292,14 @@ func NewServer(pairingCode string) (*Server, error) {
 		{ID: "act-2", Seq: 2, Kind: "mandate.proposed", CompanionID: strPtr("cmp-tina"), CompanionName: strPtr("Tina"), Summary: strPtr("申请授权：自动拉群同步移动端进展"), CreatedAt: t5m},
 		{ID: "act-1", Seq: 1, Kind: "recruitment.proposed", CompanionID: strPtr("cmp-tina"), CompanionName: strPtr("Tina"), Summary: strPtr("提议招募新伙伴 UI-QA 负责回归检查"), CreatedAt: t12m},
 	}
+	s.projects = []api.ProjectSummary{
+		{ID: "proj-office", Name: "TinadecOffice", Icon: "code", Color: "blue"},
+		{ID: "proj-release", Name: "发布与文档", Icon: "book", Color: "teal"},
+	}
 	s.sessions = []api.AgentSession{
-		{ID: "sess-1", Title: "实现 peerPolicyGuard companion ACL", ProjectName: "TinadecOffice", Status: "waiting_approval", PendingApproval: strPtr("确认执行 bun test 回归校验"), Model: "claude-sonnet", LastMessage: "已补齐 companion_mode 与 SSE 过滤", UpdatedAt: &t5m},
-		{ID: "sess-2", Title: "搭好 apps/mobile 5 Tab 骨架", ProjectName: "TinadecOffice", Status: "running", Model: "gemini-pro", LastMessage: "正在组装 Feed / Bots / Agents / Usage / Automations", UpdatedAt: &t5m},
-		{ID: "sess-3", Title: "整理 Desktop v0.6.4 发布说明", ProjectName: "TinadecOffice", Status: "completed", Model: "gpt-5-mini", LastMessage: "已完成中英文版本日志", UpdatedAt: &t1h},
+		{ID: "sess-1", Title: "实现 peerPolicyGuard companion ACL", ProjectID: strPtr("proj-office"), ProjectName: "TinadecOffice", Status: "waiting_approval", PendingApproval: strPtr("确认执行 bun test 回归校验"), Model: "claude-sonnet", LastMessage: "已补齐 companion_mode 与 SSE 过滤", UpdatedAt: &t5m},
+		{ID: "sess-2", Title: "搭好 apps/mobile 5 Tab 骨架", ProjectID: strPtr("proj-office"), ProjectName: "TinadecOffice", Status: "running", Model: "gemini-pro", LastMessage: "正在组装 Feed / Bots / Agents / Usage / Automations", UpdatedAt: &t5m},
+		{ID: "sess-3", Title: "整理 Desktop v0.6.4 发布说明", ProjectID: strPtr("proj-release"), ProjectName: "发布与文档", Status: "completed", Model: "gpt-5-mini", LastMessage: "已完成中英文版本日志", UpdatedAt: &t1h},
 	}
 	s.usage = []api.UsageWindow{
 		{Provider: "Claude", Label: "5 小时窗口", UsedTokens: 142000, LimitTokens: 300000, PercentUsed: 47, ResetSummary: "2 小时后重置", ActiveSession: 2},
@@ -1090,6 +1095,11 @@ func (s *Server) Handler() http.Handler {
 				}
 			}
 		}
+	})
+	mux.HandleFunc("GET /api/v1/projects", func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		writeJSON(w, http.StatusOK, append([]api.ProjectSummary(nil), s.projects...))
 	})
 	mux.HandleFunc("GET /api/v1/sessions", func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()

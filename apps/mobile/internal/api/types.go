@@ -222,6 +222,14 @@ type CompanionActivity struct {
 	CreatedAt         time.Time `json:"created_at"`
 }
 
+// ProjectSummary mirrors TinadecOffice Core /api/v1/projects workspace entries (incl. user-selected icon & color).
+type ProjectSummary struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Icon  string `json:"icon,omitempty"`
+	Color string `json:"color,omitempty"`
+}
+
 // AgentSession represents a workspace agent session exposed by Core /api/v1/sessions.
 type AgentSession struct {
 	ID              string     `json:"id"`

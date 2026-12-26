@@ -127,9 +127,9 @@ func renderFeedTab(a *store.AppState, pal MonetPalette, mat MaterialMode) {
 					cardGroup(pal, mat, cardIdx, func() {
 						for i := 0; i < shown; i++ {
 							if i > 0 {
-								rowDivider(pal)
+								ui.Box().Style(s.Height(1), s.Margin(0, 14), s.Background(pal.Border))
 							}
-							renderAgentRow(a, pal, snap.AgentRows[i])
+							renderAgentRow(a, pal, snap.AgentRows[i], true)
 						}
 					})
 					cardIdx++

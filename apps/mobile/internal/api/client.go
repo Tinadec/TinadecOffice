@@ -268,6 +268,12 @@ func (c *Client) ListTodos(ctx context.Context, companionID string) ([]Companion
 	return out, err
 }
 
+func (c *Client) ListProjects(ctx context.Context) ([]ProjectSummary, error) {
+	var out []ProjectSummary
+	err := c.doJSON(ctx, http.MethodGet, "/api/v1/projects", nil, nil, &out)
+	return out, err
+}
+
 func (c *Client) ListSessions(ctx context.Context) ([]AgentSession, error) {
 	var out []AgentSession
 	err := c.doJSON(ctx, http.MethodGet, "/api/v1/sessions", nil, nil, &out)
