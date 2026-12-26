@@ -418,6 +418,7 @@ public sealed class AcpServerProtocolAndModeATests : IAsyncLifetime
                 PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower
             });
             var providerId = providersJson[0].GetProperty("id").GetGuid();
+            var providerRev = providersJson[0].GetProperty("revision").GetInt64();
 
             await cp.SaveProvider(JsonSerializer.SerializeToElement(new
             {
@@ -428,7 +429,7 @@ public sealed class AcpServerProtocolAndModeATests : IAsyncLifetime
                 models = new[] { "gpt-4o-mini", "gpt-4.1-pro" },
                 api_key = "sk-test",
                 enabled = true
-            }), providerId, "\"0\"", CancellationToken.None);
+            }), providerId, $"\"{providerRev}\"", CancellationToken.None);
         }
 
         using var pipes = new DuplexAcpPipes();
@@ -627,6 +628,7 @@ public sealed class AcpServerProtocolAndModeATests : IAsyncLifetime
                 builder.Services.AddSingleton<ISecretStore>(new AcpTestSecretStore());
                 builder.Services.AddSingleton<IAgentChatClientFactory>(rig);
                 builder.Services.Replace(ServiceDescriptor.Singleton<IToolProvider>(rig));
+                builder.Services.AddHostedService<TestChatRouteSetup.HostedChatRouteSeeder>();
             });
     }
 
@@ -655,6 +657,7 @@ public sealed class AcpServerProtocolAndModeATests : IAsyncLifetime
             CancellationToken.None);
 
         rig.HostServices = backend.HostServices;
+        await TestChatRouteSetup.EnsureChatRouteInServicesAsync(backend.HostServices);
         return backend;
     }
 }

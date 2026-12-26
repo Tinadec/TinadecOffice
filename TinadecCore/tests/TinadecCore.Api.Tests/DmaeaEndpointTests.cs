@@ -46,6 +46,7 @@ public sealed class DmaeaEndpointTests : IAsyncLifetime
     public async Task Interactions_WithoutStoredApiKey_AdmitsThenFailsCleanlyWithErrorMessage()
     {
         var client = _factory!.CreateClient();
+        await TestChatRouteSetup.EnsureChatRouteAsync(client, apiKey: null);
         var sessionId = await CreateSessionAsync(client);
 
         var response = await client.PostAsJsonAsync($"/api/v1/sessions/{sessionId}/interactions", new { content = "测试目标", client_message_id = "no-key-1", dispatch_mode = "queued" });

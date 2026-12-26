@@ -333,9 +333,7 @@ public sealed class AcpServerModeBAndDogfoodTests : IAsyncLifetime
         {
             PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower
         });
-        var providerId = providersJson[0].GetProperty("id").GetGuid();
-
-        var saveRes = await cp.SaveProvider(JsonSerializer.SerializeToElement(new
+        var payload = JsonSerializer.SerializeToElement(new
         {
             driver = "openai",
             display_name = "Dogfood Fake OpenAI",
@@ -343,11 +341,30 @@ public sealed class AcpServerModeBAndDogfoodTests : IAsyncLifetime
             model = "gpt-dogfood",
             models = new[] { "gpt-dogfood" },
             api_key = "sk-dogfood-test-key",
+            capabilities = new[] { "chat" },
             enabled = true
-        }), providerId, "\"0\"", CancellationToken.None);
-
-        var status = (saveRes as Microsoft.AspNetCore.Http.IStatusCodeHttpResult)?.StatusCode ?? 200;
-        Assert.Equal(200, status);
+        });
+        Guid providerId;
+        if (providersJson.ValueKind == JsonValueKind.Array && providersJson.GetArrayLength() > 0)
+        {
+            providerId = providersJson[0].GetProperty("id").GetGuid();
+            var rev = providersJson[0].GetProperty("revision").GetInt64();
+            var saveRes = await cp.SaveProvider(payload, providerId, $"\"{rev}\"", CancellationToken.None);
+            var status = (saveRes as Microsoft.AspNetCore.Http.IStatusCodeHttpResult)?.StatusCode ?? 200;
+            Assert.Equal(200, status);
+        }
+        else
+        {
+            var saveRes = await cp.SaveProvider(payload, id: null, ifMatch: null, CancellationToken.None);
+            var status = (saveRes as Microsoft.AspNetCore.Http.IStatusCodeHttpResult)?.StatusCode ?? 200;
+            Assert.Equal(200, status);
+            var savedVal = Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IValueHttpResult>(saveRes).Value!;
+            var savedJson = JsonSerializer.SerializeToElement(savedVal, new JsonSerializerOptions(JsonSerializerDefaults.Web)
+            {
+                PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower
+            });
+            providerId = savedJson.GetProperty("id").GetGuid();
+        }
 
         var routeDto = JsonSerializer.Deserialize<Contracts.Dtos.ModelRouteWriteRequestDto>(
             JsonSerializer.Serialize(new

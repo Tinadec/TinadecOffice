@@ -66,6 +66,7 @@ public sealed class ConnectionLifecycleRegressionTests : IClassFixture<ApiEndpoi
     public async Task ListRoutes_BatchedQueriesReturnRoutesAndCandidatesCorrectly()
     {
         using var http = _factory.CreateClient();
+        await TestChatRouteSetup.EnsureChatRouteAsync(http);
         var resp = await http.GetAsync("/api/v1/model-routes");
         Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
         var routes = await resp.Content.ReadFromJsonAsync<JsonElement>();

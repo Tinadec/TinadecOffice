@@ -596,6 +596,7 @@ public sealed class PeerDelegationTests : IAsyncLifetime
         var client = factory.CreateClient();
         _disposables.Add(client);
 
+        await TestChatRouteSetup.EnsureChatRouteAsync(client);
         await InstallGraphSeedPackAsync(client);
 
         var inboundResp = await client.PutAsJsonAsync("/api/v1/peers/inbound", new

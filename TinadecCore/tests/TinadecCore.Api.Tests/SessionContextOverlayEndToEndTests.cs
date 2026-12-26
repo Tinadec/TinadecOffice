@@ -34,6 +34,7 @@ public sealed class SessionContextOverlayEndToEndTests : IAsyncLifetime
     public async Task ModeDefaults_OverriddenBySessionOverlay_AndResetCleanlyOnModeSwitch()
     {
         using var client = _factory!.CreateClient();
+        await TestChatRouteSetup.EnsureChatRouteAsync(client);
 
         var modesResp = await client.GetAsync("/api/v1/agent-modes");
         modesResp.EnsureSuccessStatusCode();

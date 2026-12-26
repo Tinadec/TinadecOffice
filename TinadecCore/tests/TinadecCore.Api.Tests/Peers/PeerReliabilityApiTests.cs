@@ -613,6 +613,7 @@ public sealed class PeerReliabilityApiTests : IAsyncLifetime
         string root,
         string prefix)
     {
+        await TestChatRouteSetup.EnsureChatRouteAsync(client);
         var wsPath = Path.Combine(root, $"{prefix}-{Guid.NewGuid():N}");
         Directory.CreateDirectory(wsPath);
 
