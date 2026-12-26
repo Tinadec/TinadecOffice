@@ -313,6 +313,14 @@ public sealed class ProjectSessionStore : ISessionLocator, IWorkspaceRootResolve
                     throw new ArgumentException("context_advanced.evolution_mode must be auto_evolve or candidate_only.");
             }
         }
+        if (spaceOptions?.AdvisorModel?.ProviderInstanceId == Guid.Empty)
+            throw new ArgumentException("advisor_model.provider_instance_id must be a valid non-empty guid or null.");
+        if (spaceOptions?.MaxParallelWorkers is { } mpw
+            && mpw is < SpaceRunOptions.MinParallelWorkers or > SpaceRunOptions.MaxParallelWorkersCeiling)
+            throw new ArgumentException($"max_parallel_workers must be between {SpaceRunOptions.MinParallelWorkers} and {SpaceRunOptions.MaxParallelWorkersCeiling}.");
+        if (spaceOptions?.MaxWorkerTurns is { } mwt
+            && mwt is < SpaceRunOptions.MinWorkerTurns or > SpaceRunOptions.MaxWorkerTurnsCeiling)
+            throw new ArgumentException($"max_worker_turns must be between {SpaceRunOptions.MinWorkerTurns} and {SpaceRunOptions.MaxWorkerTurnsCeiling}.");
     }
 
     /// <summary>

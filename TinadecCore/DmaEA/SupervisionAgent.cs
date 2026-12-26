@@ -59,6 +59,9 @@ public sealed class SupervisionAgent
     private const string EvidenceRefsInstructions =
         "【证据引用要求 / Evidence References Required】本轮要求证据引用：每条 satisfied=true 的 criteria_verdicts 必须同时给出 evidence_refs（字符串数组，指向执行证据中的具体来源，如 task:<task_key>、tool:<tool_id>、evidence:<file> 或 worktree:<handle>）；没有 evidence_refs 时不得判 satisfied=true。satisfied=false 可以省略 evidence_refs。";
 
+    private const string StrictReviewGateInstructions =
+        "【严格评审门禁 / Strict Review Gate】本轮开启了严格评审门禁：凡是涉及代码/配置改动，必须看到明确的验证证据（测试/构建/检查通过）或独立的只读 reviewer 审阅结论，以及干净的 worktree 集成状态（无遗留冲突或 write_scope 越界），方可判 pass；若缺少验证证据或存在未解决隐患，必须判 revise 并指明返工任务。";
+
     private static readonly JsonSerializerOptions ParseOptions = new(JsonSerializerDefaults.Web);
 
     private readonly IAgentChatClientFactory _chatClients;
@@ -82,7 +85,8 @@ public sealed class SupervisionAgent
         int revisionRound,
         string? assembledInstructions,
         CancellationToken ct,
-        bool requireEvidenceRefs = false)
+        bool requireEvidenceRefs = false,
+        bool strictReviewGate = false)
     {
         var resolution = await _chatClients.ResolveChatAsync("chat", ct).ConfigureAwait(false);
         if (!resolution.IsAvailable)
@@ -106,6 +110,7 @@ public sealed class SupervisionAgent
                 ? SupervisionInstructions
                 : assembledInstructions.Trim() + "\n\n" + SupervisionInstructions;
             if (requireEvidenceRefs) instructions += "\n\n" + EvidenceRefsInstructions;
+            if (strictReviewGate) instructions += "\n\n" + StrictReviewGateInstructions;
             var turn = await HarnessRuntimeAdapter.RunGovernanceTurnAsync(
                 chatClient,
                 "operation.supervisor",

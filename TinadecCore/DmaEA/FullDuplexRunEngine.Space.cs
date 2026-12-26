@@ -32,6 +32,23 @@ internal sealed class CheckpointTaskLineageLookup(ILifecycleManager lifecycle) :
                 byId.TryAdd(node.TaskId, node);
             var ancestors = new List<Guid>();
             var visited = new HashSet<Guid> { taskId };
+            // Persistent teammate continuation tasks (wake #1..N) receive a new TaskId while
+            // preserving the teammate's earlier isolated worktree lease. Include earlier tasks
+            // belonging to the same teammate handle first so ToolExecutionTargetResolver resolves
+            // the teammate's own worktree assignment across every wake turn.
+            if (byId.TryGetValue(taskId, out var selfTask) && !string.IsNullOrWhiteSpace(selfTask.TeammateHandle))
+            {
+                foreach (var prior in checkpoint.Tasks)
+                {
+                    if (prior.TaskId != taskId
+                        && string.Equals(prior.TeammateHandle, selfTask.TeammateHandle, StringComparison.OrdinalIgnoreCase)
+                        && (prior.Worktree || !string.IsNullOrWhiteSpace(prior.TaskWorktreePath))
+                        && visited.Add(prior.TaskId))
+                    {
+                        ancestors.Add(prior.TaskId);
+                    }
+                }
+            }
             var current = taskId;
             while (byId.TryGetValue(current, out var currentTask)
                    && currentTask.DispatchedByTaskId is { } parentId
@@ -132,8 +149,36 @@ internal sealed partial class FullDuplexRunEngine
     internal static string? SpaceToolRefusal(FrozenRunConfigurationV1 configuration, FullDuplexCheckpointV1 checkpoint,
         DurableTaskNode task, WorkerToolTurn turn)
     {
+        var featureOptions = configuration.EffectiveFeatureOptions;
+        var mutating = configuration.ToolManifest.FirstOrDefault(item => item.Id.Equals(turn.ToolId, StringComparison.OrdinalIgnoreCase))?.MutatesWorkspace == true;
+        if (featureOptions?.HierarchicalDelegation == true
+            && task.IsCoordinatorTask
+            && !turn.IsSpaceWorktreeProvisioning
+            && !CoreVirtualToolPolicy.IsTeamTool(turn.ToolId)
+            && !TeamTaskBoardProtocol.IsTeamTasks(turn.ToolId)
+            && !CoreVirtualToolPolicy.IsConsultAdvisor(turn.ToolId)
+            && (mutating || turn.ToolId is "write_file" or "replace_lines" or "insert_line" or "delete_line" or "shell"))
+        {
+            return "Hierarchical orchestration is enabled: as root coordinator, do not directly edit files or run mutating shell commands. Delegate implementation to specialist teammates via team_spawn (with isolated worktrees and disjoint write_scope) and integrate via team_integrate.";
+        }
+
+        var dispatch = CoreVirtualToolPolicy.IsTaskDispatch(turn.ToolId) || turn.ToolId == "tina_chat_execute_intent";
+        if (configuration.SpaceOptions is null)
+        {
+            if (featureOptions is { PersistentRun: true, PlanFirst: true, SpecEnabled: false, WorkflowModeVersionId: null }
+                && (configuration.Graph is null || string.Equals(configuration.Graph.Tier, FrozenGraphTiers.SoloDispatch, StringComparison.Ordinal))
+                && !task.DispatchedByTaskId.HasValue
+                && (mutating || dispatch) && task.Plan is not { Count: > 0 })
+            {
+                var planToolName = configuration.ToolManifest.Any(t => CoreVirtualToolPolicy.IsTeamPlan(t.Id))
+                    ? "team_plan"
+                    : "plan_update";
+                return $"Plan-first is enabled. Call {planToolName} with the concrete steps before changing the workspace or delegating, then continue execution. No extra human confirmation is required.";
+            }
+            return null;
+        }
+
         var options = configuration.SpaceOptions;
-        if (options is null) return null;
         if (!options.MultiAgent && SpaceCompositionPolicy.IsDispatch(turn.ToolId))
             return "New executor dispatch is disabled for this run. Complete the task yourself.";
         if (turn.IsSpaceWorktreeProvisioning && turn.ToolId == "git_worktree_create"
@@ -174,8 +219,6 @@ internal sealed partial class FullDuplexRunEngine
             if (!steps.Select(step => step.Step).SequenceEqual(original.Select(step => step.Step)))
                 return "Update the statuses of the confirmed task steps. Changing the specification requires a new user-reviewed task.";
         }
-        var mutating = configuration.ToolManifest.FirstOrDefault(item => item.Id.Equals(turn.ToolId, StringComparison.OrdinalIgnoreCase))?.MutatesWorkspace == true;
-        var dispatch = CoreVirtualToolPolicy.IsTaskDispatch(turn.ToolId) || turn.ToolId == "tina_chat_execute_intent";
         if (options.SpecEnabled && checkpoint.SpaceSpecDocuments.Count < SpecStages.Length && (mutating || dispatch))
             return "Implementation and delegation wait for the requirements, design, and tasks documents to be confirmed with spec_propose. You can investigate with read-only tools first.";
         if (options.PlanFirst && !options.SpecEnabled && options.WorkflowModeVersionId is null

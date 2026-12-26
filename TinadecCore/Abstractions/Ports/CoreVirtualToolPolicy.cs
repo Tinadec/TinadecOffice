@@ -46,6 +46,13 @@ public static class CoreVirtualToolPolicy
     public static bool IsSpecPropose(string? toolId) => string.Equals(toolId, SpecProposeToolId, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
+    /// Lets a working model consult a stronger advisor/mentor model in a single zero-tool
+    /// advisory turn without mutating the workspace.
+    /// </summary>
+    public const string ConsultAdvisorToolId = "consult_advisor";
+    public static bool IsConsultAdvisor(string? toolId) => string.Equals(toolId, ConsultAdvisorToolId, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
     /// The five orthogonal Team orchestration primitives (#33): spawn persistent/ephemeral teammates,
     /// message on the low-latency run board, wait for settlement or replies, maintain the shared plan,
     /// and inspect/integrate isolated Git worktrees via <see cref="IWorktreeIntegratorService"/>.

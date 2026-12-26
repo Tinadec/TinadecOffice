@@ -36,6 +36,7 @@ internal static class SpaceCompositionPolicy
         agents.Select(agent => agent with
         {
             AllowedTools = agent.AllowedTools.Where(tool => options.MultiAgent || !IsDispatch(tool))
+                .Where(tool => options.MultiAgent || options.BulletinBoard || !CoreVirtualToolPolicy.IsTeamMessage(tool))
                 .Where(tool => options.Worktree || !IsWorktreeManagement(tool))
                 .Concat(options.SpecEnabled && agent.DirectUserOutput ? [CoreVirtualToolPolicy.SpecProposeToolId] : Array.Empty<string>())
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
@@ -76,4 +77,45 @@ internal static class SpaceCompositionPolicy
         + (options.BulletinBoard ? "Organization collaboration is available within your existing role permissions.\n" : "The bulletin board is disabled for this run. Do not read or post board messages; direct governance and approval channels remain available.\n")
         + (options.Worktree ? "Core establishes one independent worktree for this run before execution. Use its execution root. Keep changes for user inspection; do not merge or remove it automatically.\n"
             : "Independent worktree isolation is off. Work in the current project; do not automatically create or switch to a worktree.\n");
+
+    internal static string FeatureInstructions(SpaceRunOptions? options)
+    {
+        if (options is null) return string.Empty;
+        var lines = new List<string>();
+        if (options.AdvisorEnabled)
+        {
+            lines.Add("Advisor consultation (`consult_advisor`) is enabled: you handle routine work directly, and whenever you face an architectural decision, tricky bug, or edge case, call `consult_advisor` with your concrete question and evidence to get guidance from the configured advisor model.");
+        }
+        if (options.SwarmBoard)
+        {
+            lines.Add("Swarm task board (`team_plan` + `team_tasks`) is enabled: seed parallelizable work onto the shared board via `team_plan(operation=\"replace\", steps=[{id, title, depends_on, status:\"pending\", ...}])`, spawn persistent teammates (`worktree: true` with disjoint `write_scope`), and let teammates autonomously `team_tasks(action=\"list\")` -> `claim` -> `complete` to unlock dependent tasks before integrating with `team_integrate`.");
+        }
+        if (options.HierarchicalDelegation)
+        {
+            lines.Add("Hierarchical orchestration is enabled: the root coordinator must NOT directly edit files or run shell mutations; delegate implementation to senior specialist leads (`team_spawn` with isolated worktrees and disjoint `write_scope`), allow leads to sub-delegate focused subtasks when helpful, verify via read-only `reviewer`, and integrate cleanly via `team_integrate`.");
+        }
+        if (options.PeerDelegation)
+        {
+            lines.Add("Cross-node peer delegation (`peer_*`) is enabled: inspect available paired nodes with `peer_list_nodes` and delegate remote tasks when appropriate.");
+        }
+        if (options.StrictReviewGate)
+        {
+            lines.Add("Strict review gate is enabled: before final completion, ensure all code modifications have concrete verification evidence (tests/checks) and clean worktree integration; an independent supervision review gate will verify evidence before allowing completion.");
+        }
+        if (options.PersistentRun)
+        {
+            lines.Add("Persistent long-horizon execution is enabled: maintain an explicit step-by-step plan via `team_plan` (or `plan_update` if present), execute thoroughly across turns without prematurely stopping while plan steps remain pending, and update each step's status as you verify it.");
+        }
+        if (options.MaxParallelWorkers is { } mpw)
+        {
+            lines.Add($"Parallel worker concurrency cap for this run: up to {mpw} concurrent workers.");
+        }
+        if (options.MaxWorkerTurns is { } mwt)
+        {
+            lines.Add($"Per-worker tool round budget for this run: {mwt} turns.");
+        }
+        return lines.Count == 0
+            ? string.Empty
+            : "\n\n[Active run capabilities]\n" + string.Join("\n", lines) + "\n";
+    }
 }

@@ -979,7 +979,9 @@ internal sealed partial class FullDuplexRunEngine
         ContextPack context,
         CancellationToken cancellationToken)
     {
-        var instructions = definition.SystemPrompt + (configuration.SpaceOptions is { } options ? SpaceCompositionPolicy.Instructions(options) : "");
+        var instructions = definition.SystemPrompt
+            + (configuration.SpaceOptions is { } options ? SpaceCompositionPolicy.Instructions(options) : "")
+            + SpaceCompositionPolicy.FeatureInstructions(configuration.EffectiveFeatureOptions);
         return await _promptAssembler.AssembleAsync(new FrozenPromptAssemblyRequest(
             definition.Id,
             context,
@@ -1024,6 +1026,10 @@ internal sealed partial class FullDuplexRunEngine
         {
             return policyStrategy;
         }
+
+        // Priority 2.5: Persistent run defaults to deep_curator when no explicit/mode strategy is set
+        if (config.EffectiveFeatureOptions?.PersistentRun == true)
+            return "deep_curator";
 
         // Priority 3: Workspace baseline
         return NormalizeSupportedStrategy(config.Context.Strategy) ?? ContextPolicy.DefaultStrategy;

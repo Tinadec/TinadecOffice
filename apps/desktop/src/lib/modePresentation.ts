@@ -1,5 +1,5 @@
 import type { Component } from 'vue'
-import { ClipboardList, Crosshair, FileText, Network, Radar, ScanSearch, Sparkles, User, Users, Workflow } from '@lucide/vue'
+import { Boxes, ClipboardList, Crosshair, Crown, FileText, Infinity as InfinityIcon, Lightbulb, Network, Radar, ScanSearch, Sparkles, User, Users, Workflow } from '@lucide/vue'
 
 /**
  * How a published agent mode looks in the mode pickers: its icon and its place in the list.
@@ -14,20 +14,24 @@ import { ClipboardList, Crosshair, FileText, Network, Radar, ScanSearch, Sparkle
  * does not know (user-authored, cloned, or from another pack) keeps the generic icon and sorts
  * after the known ones, in Core's order.
  *
- * Order: modes people already know from other agents come first (Solo, Plan), then the ones
- * that show the agent graph (Team, Review, Spec, Correction), then declared-graph and
- * autonomous-exploration modes (Graph, Workflow, ArtEx).
+ * Order: modes people already know from other agents come first (Solo, Assistant, Plan), then the
+ * multi-agent & long-horizon modes (Team, Orchestrator, Swarm, Persistent, Review, Spec, Correction),
+ * then declared-graph and autonomous-exploration modes (Graph, Workflow, ArtEx).
  */
 const PRESENTATION = new Map<string, { icon: Component; order: number }>([
   ['solo', { icon: User, order: 0 }],
-  ['plan', { icon: ClipboardList, order: 1 }],
-  ['team', { icon: Users, order: 2 }],
-  ['review', { icon: ScanSearch, order: 3 }],
-  ['spec', { icon: FileText, order: 4 }],
-  ['correction', { icon: Crosshair, order: 5 }],
-  ['graph', { icon: Network, order: 6 }],
-  ['workflow', { icon: Workflow, order: 7 }],
-  ['artex', { icon: Radar, order: 8 }],
+  ['assistant', { icon: Lightbulb, order: 1 }],
+  ['plan', { icon: ClipboardList, order: 2 }],
+  ['team', { icon: Users, order: 3 }],
+  ['orchestrator', { icon: Crown, order: 4 }],
+  ['swarm', { icon: Boxes, order: 5 }],
+  ['persistent', { icon: InfinityIcon, order: 6 }],
+  ['review', { icon: ScanSearch, order: 7 }],
+  ['spec', { icon: FileText, order: 8 }],
+  ['correction', { icon: Crosshair, order: 9 }],
+  ['graph', { icon: Network, order: 10 }],
+  ['workflow', { icon: Workflow, order: 11 }],
+  ['artex', { icon: Radar, order: 12 }],
 ])
 
 export const KNOWN_MODE_SLUGS: readonly string[] = [...PRESENTATION.keys()]

@@ -24,7 +24,8 @@ internal sealed class ResourceLeaseService(
     IDbContextFactory<AgentGraphDbContext> factory,
     ITenantContextAccessor tenant,
     IRunLivenessProbe? liveness = null,
-    ILogger<ResourceLeaseService>? logger = null) : IResourceLeaseService
+    ILogger<ResourceLeaseService>? logger = null,
+    ITaskLineageLookup? lineage = null) : IResourceLeaseService
 {
     private const int MaxAttempts = 4;
 
@@ -62,6 +63,28 @@ internal sealed class ResourceLeaseService(
                 if (mine is not null) return new ResourceLeaseDecision(ToInfo(mine), []);
 
                 var conflicts = ResourceLeasePolicy.Conflicts(claim, request.RunId, request.TaskId, overlapping.Select(ToInfo).ToArray());
+                if (conflicts.Count > 0
+                    && lineage is not null
+                    && request.SessionId is { } lineageSessionId
+                    && request.RunId is { } lineageRunId
+                    && request.TaskId is { } lineageTaskId
+                    && conflicts.Any(c => c.RunId == lineageRunId
+                        && string.Equals(c.Kind, ResourceLeaseKinds.Worktree, StringComparison.Ordinal)
+                        && string.Equals(c.Purpose, ResourceLeasePurposes.Assignment, StringComparison.Ordinal)
+                        && c.TaskId is not null))
+                {
+                    var ancestors = await lineage.GetAncestorTaskIdsAsync(
+                        lineageSessionId, lineageRunId, lineageTaskId, cancellationToken).ConfigureAwait(false);
+                    if (ancestors.Count > 0)
+                    {
+                        var ancestorSet = ancestors.ToHashSet();
+                        conflicts = conflicts.Where(c => !(c.RunId == lineageRunId
+                            && string.Equals(c.Kind, ResourceLeaseKinds.Worktree, StringComparison.Ordinal)
+                            && string.Equals(c.Purpose, ResourceLeasePurposes.Assignment, StringComparison.Ordinal)
+                            && c.TaskId is { } holderTaskId
+                            && ancestorSet.Contains(holderTaskId))).ToArray();
+                    }
+                }
                 if (conflicts.Count > 0)
                 {
                     await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);

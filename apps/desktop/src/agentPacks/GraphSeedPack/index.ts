@@ -95,6 +95,27 @@ export interface AgentPackDefaultOptions {
   multi_agent: boolean
   bulletin_board: boolean
   worktree: boolean
+  context_strategy?: 'direct' | 'managed' | 'deep_curator' | null
+  context_advanced?: {
+    recall_fidelity?: 'summary_only' | 'balanced' | 'verbatim_first' | null
+    compaction_trigger_ratio?: number | null
+    recent_message_limit?: number | null
+    allow_cross_session_recall?: boolean | null
+    evolution_mode?: 'auto_evolve' | 'candidate_only' | null
+    core_markdown_max_tokens?: number | null
+  } | null
+  advisor_enabled?: boolean
+  advisor_model?: {
+    provider_instance_id?: string | null
+    model?: string | null
+  } | null
+  swarm_board?: boolean
+  hierarchical_delegation?: boolean
+  peer_delegation?: boolean
+  strict_review_gate?: boolean
+  persistent_run?: boolean
+  max_parallel_workers?: number | null
+  max_worker_turns?: number | null
 }
 
 export interface AgentPackModeResource {
@@ -166,7 +187,7 @@ export interface AgentPackEnvelope {
 }
 
 export const GRAPH_SEED_PACK_ID = 'tinadec.graph.seed-pack'
-export const GRAPH_SEED_PACK_VERSION = '4.0.7'
+export const GRAPH_SEED_PACK_VERSION = '4.1.0'
 
 export const graphSeedPackManifest = manifestJson as unknown as AgentPackManifest
 
@@ -179,7 +200,7 @@ export const graphSeedPackManifest = manifestJson as unknown as AgentPackManifes
 // The digest must be computed over the DTO-closed manifest, i.e. the raw file as
 // written — Core canonicalizes its DTO round-trip of this same body. See
 // packIntegrity.ts for the invariant and the gates that enforce it.
-export const GRAPH_SEED_PACK_DIGEST = '6a6242154ba1eec8a384404b0784333d1f174012a858eeea4b186dbf08978fe5'
+export const GRAPH_SEED_PACK_DIGEST = '47feb1f6a5d2d6f5dc11d974d23597aa1ea6edbfc060b84e9ef7a659f329430d'
 
 export const graphSeedPackEnvelope: AgentPackEnvelope = {
   manifest: graphSeedPackManifest,

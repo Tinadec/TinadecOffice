@@ -727,7 +727,18 @@ public static class StorageEndpoints
                     adv.AllowCrossSessionRecall,
                     adv.EvolutionMode,
                     adv.CoreMarkdownMaxTokens)
-                : null));
+                : null,
+            options.AdvisorEnabled,
+            options.AdvisorModel is { } advisor
+                ? new AdvisorModelSelection(advisor.ProviderInstanceId, advisor.Model)
+                : null,
+            options.SwarmBoard,
+            options.HierarchicalDelegation,
+            options.PeerDelegation,
+            options.StrictReviewGate,
+            options.PersistentRun,
+            options.MaxParallelWorkers,
+            options.MaxWorkerTurns));
 
     internal static SpaceRunOptionsDto? ToSpaceOptionsDto(SpaceRunOptions? options) => options is null ? null
         : new(
@@ -746,7 +757,18 @@ public static class StorageEndpoints
                     adv.AllowCrossSessionRecall,
                     adv.EvolutionMode,
                     adv.CoreMarkdownMaxTokens)
-                : null);
+                : null,
+            options.AdvisorEnabled,
+            AdvisorModelSelection.Normalize(options.AdvisorModel) is { } advisor
+                ? new AdvisorModelSelectionDto(advisor.ProviderInstanceId, advisor.Model)
+                : null,
+            options.SwarmBoard,
+            options.HierarchicalDelegation,
+            options.PeerDelegation,
+            options.StrictReviewGate,
+            options.PersistentRun,
+            options.MaxParallelWorkers,
+            options.MaxWorkerTurns);
 
     internal static Task ValidateWorkflowAsync(SpaceRunOptions? options, Guid tenantId, Guid workspaceId,
         IDbContextFactory<AgentConfigurationDbContext> cfgFactory, CancellationToken ct) =>

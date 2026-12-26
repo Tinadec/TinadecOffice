@@ -48,11 +48,30 @@ internal sealed partial class FullDuplexRunEngine
 
         SupervisionVerdict verdict;
         var supervisionSkipped = false;
-        if (configuration.Supervision.RequiredBeforeFinal)
+        var strictReviewGate = configuration.EffectiveFeatureOptions?.StrictReviewGate == true;
+        if (configuration.Supervision.RequiredBeforeFinal || strictReviewGate)
         {
             var supervisorDefinition = configuration.OperationAgents
                 .SingleOrDefault(item => string.Equals(item.Id, "supervisor", StringComparison.Ordinal));
-            if (supervisorDefinition is null || !supervisorDefinition.Enabled)
+            if (supervisorDefinition is not null && supervisorDefinition.Enabled)
+            {
+                ValidateFrozenAgent(supervisorDefinition, "supervisor");
+                var supervisorInstance = await EnsureSupervisorAgentAsync(run, configuration, checkpoint, supervisorDefinition, cancellationToken).ConfigureAwait(false);
+                checkpoint.SupervisorAgentId = supervisorInstance.Id;
+                var context = await BuildContextAsync(run, SpacePromptConfiguration(configuration, checkpoint), supervisorDefinition, WithSpaceContext(checkpoint, checkpoint.UserGoal), checkpoint.UserGoal, cancellationToken).ConfigureAwait(false);
+                var assembly = await AssemblePromptAsync(SpacePromptConfiguration(configuration, checkpoint), supervisorDefinition, context, cancellationToken).ConfigureAwait(false);
+                var supervisor = new SupervisionAgent(CreateModelFactory(configuration, checkpoint, supervisorDefinition,
+                    supervisorInstance.Id, supervisorInstance.ParentInstanceId, AnswerStreaming.None), _logger);
+                verdict = await supervisor.ReviewAsync(checkpoint.UserGoal, plans, results, checkpoint.SupervisionRound, assembly.Instructions, cancellationToken, evidenceRefsRequired, strictReviewGate).ConfigureAwait(false);
+                checkpoint.ModelUsage = HarnessRuntimeAdapter.AddUsage(checkpoint.ModelUsage, supervisor.LastUsage);
+            }
+            else if (strictReviewGate)
+            {
+                var supervisor = new SupervisionAgent(_chatClients, _logger);
+                verdict = await supervisor.ReviewAsync(checkpoint.UserGoal, plans, results, checkpoint.SupervisionRound, null, cancellationToken, evidenceRefsRequired, strictReviewGate: true).ConfigureAwait(false);
+                checkpoint.ModelUsage = HarnessRuntimeAdapter.AddUsage(checkpoint.ModelUsage, supervisor.LastUsage);
+            }
+            else
             {
                 supervisionSkipped = true;
                 verdict = new SupervisionVerdict(SupervisionDecision.Pass,
@@ -62,18 +81,6 @@ internal sealed partial class FullDuplexRunEngine
                     run_id = run.RunId,
                     revision_round = checkpoint.SupervisionRound
                 }, cancellationToken).ConfigureAwait(false);
-            }
-            else
-            {
-                ValidateFrozenAgent(supervisorDefinition, "supervisor");
-                var supervisorInstance = await EnsureSupervisorAgentAsync(run, configuration, checkpoint, supervisorDefinition, cancellationToken).ConfigureAwait(false);
-                checkpoint.SupervisorAgentId = supervisorInstance.Id;
-                var context = await BuildContextAsync(run, SpacePromptConfiguration(configuration, checkpoint), supervisorDefinition, WithSpaceContext(checkpoint, checkpoint.UserGoal), checkpoint.UserGoal, cancellationToken).ConfigureAwait(false);
-                var assembly = await AssemblePromptAsync(SpacePromptConfiguration(configuration, checkpoint), supervisorDefinition, context, cancellationToken).ConfigureAwait(false);
-                var supervisor = new SupervisionAgent(CreateModelFactory(configuration, checkpoint, supervisorDefinition,
-                    supervisorInstance.Id, supervisorInstance.ParentInstanceId, AnswerStreaming.None), _logger);
-                verdict = await supervisor.ReviewAsync(checkpoint.UserGoal, plans, results, checkpoint.SupervisionRound, assembly.Instructions, cancellationToken, evidenceRefsRequired).ConfigureAwait(false);
-                checkpoint.ModelUsage = HarnessRuntimeAdapter.AddUsage(checkpoint.ModelUsage, supervisor.LastUsage);
             }
         }
         else
@@ -262,7 +269,11 @@ internal sealed partial class FullDuplexRunEngine
             .ToArray();
         if (incomplete.Length == 0) return verdict;
 
-        var reasons = verdict.Reasons.ToList();
+        // When overriding a Supervision Pass to Revise/Escalate due to concrete incomplete/blocked
+        // task facts, drop stale positive Pass reasons so the revision brief stays unambiguous.
+        var reasons = verdict.Decision == SupervisionDecision.Pass
+            ? new List<string>()
+            : verdict.Reasons.ToList();
         foreach (var item in incomplete)
         {
             var summary = string.IsNullOrWhiteSpace(item.Task.ResultSummary)

@@ -3,15 +3,41 @@ import type { SpaceOptionsDto } from '@/api'
 import type { Component } from 'vue'
 import { Eye, Shield, ShieldAlert, ShieldCheck, UserCheck, Users } from '@lucide/vue'
 
-export type ComposerPage = 'root' | 'model' | 'model-agents' | 'model-agent' | 'mode' | 'mode-overrides' | 'permission' | 'context-strategy' | 'workflow'
+export type ComposerPage =
+  | 'root'
+  | 'model'
+  | 'model-agents'
+  | 'model-agent'
+  | 'mode'
+  | 'mode-overrides'
+  | 'permission'
+  | 'context-strategy'
+  | 'workflow'
+  | 'advisor-model'
+  | 'max-parallel-workers'
+  | 'max-worker-turns'
 /** Pages one level below another; every other page sits right under the command list. */
 export const parentPage: Partial<Record<ComposerPage, ComposerPage>> = {
   'model-agents': 'model',
   'model-agent': 'model-agents',
   workflow: 'mode-overrides',
+  'advisor-model': 'mode-overrides',
+  'max-parallel-workers': 'mode-overrides',
+  'max-worker-turns': 'mode-overrides',
 }
 export const pageDepth = (page: ComposerPage): number => page === 'root' ? 0 : 1 + (parentPage[page] ? pageDepth(parentPage[page]!) : 0)
-export type SpaceToggle = Exclude<keyof SpaceOptionsDto, 'workflow_mode_version_id' | 'context_strategy' | 'context_advanced'>
+export type SpaceToggle =
+  | 'plan_first'
+  | 'spec_enabled'
+  | 'multi_agent'
+  | 'bulletin_board'
+  | 'worktree'
+  | 'advisor_enabled'
+  | 'swarm_board'
+  | 'hierarchical_delegation'
+  | 'peer_delegation'
+  | 'strict_review_gate'
+  | 'persistent_run'
 
 export interface ComposerSettingEntry {
   readonly id: string
@@ -27,9 +53,7 @@ export interface ComposerSettingEntry {
 // Metadata only: session ownership and all mutations remain in HomeController.
 // The model row is the model of the agent that answers the user, the same per-agent setting as
 // the agent center; the other agents' models sit one page further down.
-// Mode owns its default_options preset; plan/spec/agents/workflow/bulletin/worktree live under
-// the "mode-overrides" submenu so they read as explicit per-session overrides rather than a
-// competing mode picker at root.
+// Feature switches live flat inside the features submenu without artificial section grouping.
 // label, hint and keywords are translation keys.
 export const composerSettings = [
   { id: 'model', label: 'commandPanel.model', hint: 'commandPanel.modelHint', keywords: 'commandPanel.kw.model', page: 'model', group: 'core' },
@@ -43,6 +67,15 @@ export const composerSettings = [
   { id: 'workflow', label: 'commandPanel.workflow', hint: 'commandPanel.workflowHint', keywords: 'commandPanel.kw.workflow', page: 'workflow', surface: 'space', group: 'mode-override' },
   { id: 'bulletin', label: 'commandPanel.bulletin', hint: 'commandPanel.bulletinHint', keywords: 'commandPanel.kw.bulletin', toggle: 'bulletin_board', group: 'mode-override' },
   { id: 'worktree', label: 'commandPanel.worktree', hint: 'commandPanel.worktreeHint', keywords: 'commandPanel.kw.worktree', toggle: 'worktree', group: 'mode-override' },
+  { id: 'advisor', label: 'commandPanel.advisor', hint: 'commandPanel.advisorHint', keywords: 'commandPanel.kw.advisor', toggle: 'advisor_enabled', group: 'mode-override' },
+  { id: 'advisor-model', label: 'commandPanel.advisorModel', hint: 'commandPanel.advisorModelHint', keywords: 'commandPanel.kw.advisorModel', page: 'advisor-model', group: 'mode-override' },
+  { id: 'swarm-board', label: 'commandPanel.swarmBoard', hint: 'commandPanel.swarmBoardHint', keywords: 'commandPanel.kw.swarmBoard', toggle: 'swarm_board', group: 'mode-override' },
+  { id: 'hierarchical-delegation', label: 'commandPanel.hierarchicalDelegation', hint: 'commandPanel.hierarchicalDelegationHint', keywords: 'commandPanel.kw.hierarchicalDelegation', toggle: 'hierarchical_delegation', group: 'mode-override' },
+  { id: 'peer-delegation', label: 'commandPanel.peerDelegation', hint: 'commandPanel.peerDelegationHint', keywords: 'commandPanel.kw.peerDelegation', toggle: 'peer_delegation', group: 'mode-override' },
+  { id: 'strict-review-gate', label: 'commandPanel.strictReviewGate', hint: 'commandPanel.strictReviewGateHint', keywords: 'commandPanel.kw.strictReviewGate', toggle: 'strict_review_gate', group: 'mode-override' },
+  { id: 'persistent-run', label: 'commandPanel.persistentRun', hint: 'commandPanel.persistentRunHint', keywords: 'commandPanel.kw.persistentRun', toggle: 'persistent_run', group: 'mode-override' },
+  { id: 'max-parallel-workers', label: 'commandPanel.maxParallelWorkers', hint: 'commandPanel.maxParallelWorkersHint', keywords: 'commandPanel.kw.maxParallelWorkers', page: 'max-parallel-workers', group: 'mode-override' },
+  { id: 'max-worker-turns', label: 'commandPanel.maxWorkerTurns', hint: 'commandPanel.maxWorkerTurnsHint', keywords: 'commandPanel.kw.maxWorkerTurns', page: 'max-worker-turns', group: 'mode-override' },
 ] as const satisfies readonly ComposerSettingEntry[]
 
 export type PermissionRisk = 'neutral' | 'low' | 'medium' | 'high'

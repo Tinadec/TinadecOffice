@@ -126,16 +126,16 @@ public sealed class AgentPackUpgradeArchiveTests : IAsyncDisposable
         var dto = JsonSerializer.Deserialize<AgentPackManifestDto>(rawManifest, serverOptions)!;
         var envelope = AgentPackService.CreateEnvelope(dto);
 
-        Assert.Equal("4.0.7", dto.Metadata!.Version);
-        Assert.Contains($"GRAPH_SEED_PACK_VERSION = '4.0.7'", indexText, StringComparison.Ordinal);
+        Assert.Equal("4.1.0", dto.Metadata!.Version);
+        Assert.Contains($"GRAPH_SEED_PACK_VERSION = '4.1.0'", indexText, StringComparison.Ordinal);
         Assert.Contains($"GRAPH_SEED_PACK_DIGEST = '{envelope.Integrity!.Digest}'", indexText, StringComparison.Ordinal);
 
         Assert.Equal(10, dto.Resources!.Agents.Count);
-        Assert.Equal(10, dto.Resources.PromptPipelines.Count);
-        Assert.Equal(9, dto.Resources.Modes.Count);
+        Assert.Equal(14, dto.Resources.PromptPipelines.Count);
+        Assert.Equal(13, dto.Resources.Modes.Count);
         Assert.DoesNotContain(dto.Resources.Agents, a => a.Slug == "solo_master");
 
-        var expectedSlugs = new[] { "solo", "plan", "team", "review", "spec", "correction", "graph", "workflow", "artex" };
+        var expectedSlugs = new[] { "solo", "plan", "team", "review", "spec", "correction", "graph", "workflow", "artex", "assistant", "orchestrator", "swarm", "persistent" };
         Assert.Equal(expectedSlugs, dto.Resources.Modes.Select(m => m.Slug).ToArray());
 
         foreach (var mode in dto.Resources.Modes)

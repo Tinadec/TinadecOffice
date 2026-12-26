@@ -66,9 +66,13 @@ internal static class GraphValidation
             return null;
         }
         bool planFirst = false, specEnabled = false, multiAgent = false, bulletinBoard = false, worktree = false;
+        bool advisorEnabled = false, swarmBoard = false, hierarchicalDelegation = false, peerDelegation = false, strictReviewGate = false, persistentRun = false;
         Guid? workflowModeVersionId = null;
         string? contextStrategy = null;
         SortedDictionary<string, object?>? contextAdvanced = null;
+        SortedDictionary<string, object?>? advisorModel = null;
+        int? maxParallelWorkers = null;
+        int? maxWorkerTurns = null;
         foreach (var prop in element.EnumerateObject())
         {
             switch (prop.Name)
@@ -126,6 +130,64 @@ internal static class GraphValidation
                         contextAdvanced = NormalizeContextAdvanced(prop.Value, context);
                     }
                     break;
+                case "advisor_enabled" or "advisorEnabled":
+                    if (prop.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                        Invalid($"{context} default_options.{prop.Name} must be a boolean.");
+                    advisorEnabled = prop.Value.GetBoolean();
+                    break;
+                case "advisor_model" or "advisorModel":
+                    if (prop.Value.ValueKind != JsonValueKind.Null)
+                    {
+                        if (prop.Value.ValueKind != JsonValueKind.Object)
+                            Invalid($"{context} default_options.{prop.Name} must be a JSON object or null.");
+                        advisorModel = NormalizeAdvisorModel(prop.Value, context);
+                    }
+                    break;
+                case "swarm_board" or "swarmBoard":
+                    if (prop.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                        Invalid($"{context} default_options.{prop.Name} must be a boolean.");
+                    swarmBoard = prop.Value.GetBoolean();
+                    break;
+                case "hierarchical_delegation" or "hierarchicalDelegation":
+                    if (prop.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                        Invalid($"{context} default_options.{prop.Name} must be a boolean.");
+                    hierarchicalDelegation = prop.Value.GetBoolean();
+                    break;
+                case "peer_delegation" or "peerDelegation":
+                    if (prop.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                        Invalid($"{context} default_options.{prop.Name} must be a boolean.");
+                    peerDelegation = prop.Value.GetBoolean();
+                    break;
+                case "strict_review_gate" or "strictReviewGate":
+                    if (prop.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                        Invalid($"{context} default_options.{prop.Name} must be a boolean.");
+                    strictReviewGate = prop.Value.GetBoolean();
+                    break;
+                case "persistent_run" or "persistentRun":
+                    if (prop.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                        Invalid($"{context} default_options.{prop.Name} must be a boolean.");
+                    persistentRun = prop.Value.GetBoolean();
+                    break;
+                case "max_parallel_workers" or "maxParallelWorkers":
+                    if (prop.Value.ValueKind != JsonValueKind.Null)
+                    {
+                        if (prop.Value.ValueKind != JsonValueKind.Number || !prop.Value.TryGetInt32(out var mpw)
+                            || mpw is < SpaceRunOptions.MinParallelWorkers or > SpaceRunOptions.MaxParallelWorkersCeiling)
+                            Invalid($"{context} default_options.{prop.Name} must be an integer between {SpaceRunOptions.MinParallelWorkers} and {SpaceRunOptions.MaxParallelWorkersCeiling}.");
+                        else
+                            maxParallelWorkers = mpw;
+                    }
+                    break;
+                case "max_worker_turns" or "maxWorkerTurns":
+                    if (prop.Value.ValueKind != JsonValueKind.Null)
+                    {
+                        if (prop.Value.ValueKind != JsonValueKind.Number || !prop.Value.TryGetInt32(out var mwt)
+                            || mwt is < SpaceRunOptions.MinWorkerTurns or > SpaceRunOptions.MaxWorkerTurnsCeiling)
+                            Invalid($"{context} default_options.{prop.Name} must be an integer between {SpaceRunOptions.MinWorkerTurns} and {SpaceRunOptions.MaxWorkerTurnsCeiling}.");
+                        else
+                            maxWorkerTurns = mwt;
+                    }
+                    break;
                 default:
                     Invalid($"{context} default_options contains unknown field '{prop.Name}'.");
                     break;
@@ -145,7 +207,59 @@ internal static class GraphValidation
             canonical["context_strategy"] = contextStrategy;
         if (contextAdvanced is { Count: > 0 })
             canonical["context_advanced"] = contextAdvanced;
+        if (advisorEnabled)
+            canonical["advisor_enabled"] = true;
+        if (advisorModel is { Count: > 0 })
+            canonical["advisor_model"] = advisorModel;
+        if (swarmBoard)
+            canonical["swarm_board"] = true;
+        if (hierarchicalDelegation)
+            canonical["hierarchical_delegation"] = true;
+        if (peerDelegation)
+            canonical["peer_delegation"] = true;
+        if (strictReviewGate)
+            canonical["strict_review_gate"] = true;
+        if (persistentRun)
+            canonical["persistent_run"] = true;
+        if (maxParallelWorkers is not null)
+            canonical["max_parallel_workers"] = maxParallelWorkers.Value;
+        if (maxWorkerTurns is not null)
+            canonical["max_worker_turns"] = maxWorkerTurns.Value;
         return JsonSerializer.Serialize(canonical);
+    }
+
+    private static SortedDictionary<string, object?>? NormalizeAdvisorModel(JsonElement element, string context)
+    {
+        var canonical = new SortedDictionary<string, object?>(StringComparer.Ordinal);
+        foreach (var prop in element.EnumerateObject())
+        {
+            switch (prop.Name)
+            {
+                case "provider_instance_id" or "providerInstanceId":
+                    if (prop.Value.ValueKind != JsonValueKind.Null)
+                    {
+                        if (prop.Value.ValueKind != JsonValueKind.String || !Guid.TryParse(prop.Value.GetString(), out var parsed) || parsed == Guid.Empty)
+                            Invalid($"{context} default_options.advisor_model.{prop.Name} must be a non-empty guid or null.");
+                        else
+                            canonical["provider_instance_id"] = parsed;
+                    }
+                    break;
+                case "model" or "model_id" or "modelId":
+                    if (prop.Value.ValueKind != JsonValueKind.Null)
+                    {
+                        if (prop.Value.ValueKind != JsonValueKind.String)
+                            Invalid($"{context} default_options.advisor_model.{prop.Name} must be a string or null.");
+                        var trimmed = prop.Value.GetString()?.Trim();
+                        if (!string.IsNullOrWhiteSpace(trimmed))
+                            canonical["model"] = trimmed;
+                    }
+                    break;
+                default:
+                    Invalid($"{context} default_options.advisor_model contains unknown field '{prop.Name}'.");
+                    break;
+            }
+        }
+        return canonical.Count > 0 ? canonical : null;
     }
 
     private static SortedDictionary<string, object?>? NormalizeContextAdvanced(JsonElement element, string context)

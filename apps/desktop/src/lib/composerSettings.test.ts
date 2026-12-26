@@ -42,11 +42,31 @@ describe('composerCommands context-strategy promotion', () => {
       page: 'mode-overrides',
       group: 'core',
     })
-    for (const overrideId of ['plan', 'spec', 'agents', 'workflow', 'bulletin', 'worktree']) {
+    for (const overrideId of [
+      'plan',
+      'spec',
+      'agents',
+      'workflow',
+      'bulletin',
+      'worktree',
+      'advisor',
+      'advisor-model',
+      'swarm-board',
+      'hierarchical-delegation',
+      'peer-delegation',
+      'strict-review-gate',
+      'persistent-run',
+      'max-parallel-workers',
+      'max-worker-turns',
+    ]) {
       expect(composerSettings.find((item) => item.id === overrideId)?.group).toBe('mode-override')
     }
     expect(parentPage.workflow).toBe('mode-overrides')
+    expect(parentPage['advisor-model']).toBe('mode-overrides')
+    expect(parentPage['max-parallel-workers']).toBe('mode-overrides')
+    expect(parentPage['max-worker-turns']).toBe('mode-overrides')
     expect(pageDepth('workflow')).toBe(2)
+    expect(pageDepth('advisor-model')).toBe(2)
   })
 })
 
@@ -207,6 +227,15 @@ describe('useAgentModesStore defaultOptions normalization & legacy canvasLayout 
       workflow_mode_version_id: null,
       context_strategy: null,
       context_advanced: null,
+      advisor_enabled: false,
+      advisor_model: null,
+      swarm_board: false,
+      hierarchical_delegation: false,
+      peer_delegation: false,
+      strict_review_gate: false,
+      persistent_run: false,
+      max_parallel_workers: null,
+      max_worker_turns: null,
     })
 
     // Legacy mode saved in canvas_layout before default_options persistence fix

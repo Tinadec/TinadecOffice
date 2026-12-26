@@ -6692,6 +6692,10 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AdvisorModelSelection: {
+            model?: string | null;
+            provider_instance_id?: string | null;
+        };
         AgentPackActivation: {
             workspace_defaults: components["schemas"]["AgentPackWorkspaceDefaults"];
         };
@@ -9637,13 +9641,22 @@ export interface components {
             turn_id: string;
         };
         SpaceOptions: {
+            advisor_enabled?: boolean;
+            advisor_model?: components["schemas"]["AdvisorModelSelection"] | null;
             bulletin_board: boolean;
             context_advanced?: components["schemas"]["ContextPolicyParamsOverride"] | null;
             /** @enum {string|null} */
             context_strategy?: "direct" | "managed" | "deep_curator" | null;
+            hierarchical_delegation?: boolean;
+            max_parallel_workers?: number | null;
+            max_worker_turns?: number | null;
             multi_agent: boolean;
+            peer_delegation?: boolean;
+            persistent_run?: boolean;
             plan_first: boolean;
             spec_enabled: boolean;
+            strict_review_gate?: boolean;
+            swarm_board?: boolean;
             workflow_mode_version_id: string | null;
             worktree: boolean;
         };

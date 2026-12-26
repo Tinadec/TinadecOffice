@@ -289,6 +289,11 @@ internal sealed partial class FullDuplexRunEngine
                 }
                 continue;
             }
+            if (pendingTurn is not null && CoreVirtualToolPolicy.IsConsultAdvisor(pendingTurn.ToolId))
+            {
+                checkpoint = await HandleConsultAdvisorAsync(run, configuration, checkpoint, task, pendingTurn, descriptors, cancellationToken).ConfigureAwait(false);
+                continue;
+            }
             if (pendingTurn is not null && PeerDelegationTools.IsPeerDelegationTool(pendingTurn.ToolId))
             {
                 checkpoint = await HandlePeerDelegationToolAsync(run, checkpoint, task, pendingTurn, descriptors, cancellationToken).ConfigureAwait(false);
@@ -715,6 +720,8 @@ internal sealed partial class FullDuplexRunEngine
 
             var observeBudgetExhausted = false;
             long observedRunTokens = 0;
+            var persistentAutoContinued = false;
+            var persistentPendingCount = 0;
 
             await using (await EnterCheckpointGateAsync(runGuid, cancellationToken).ConfigureAwait(false))
             {
@@ -760,9 +767,48 @@ internal sealed partial class FullDuplexRunEngine
                 {
                     if (!string.IsNullOrWhiteSpace(model.Text))
                     {
-                        var result = BuildWorkerStepResult(task, worker.Id, model.Text);
-                        completedTurnResult = new ToolTaskExecutionResult(checkpoint, Waiting: false,
-                            new TaskExecutionResult(task.TaskId, worker.Id, result.Status, result));
+                        var rawOutcome = WorkerOutcomeProtocol.Parse(model.Text, requireExplicit: false);
+                        var modelExplicitlyStopped = string.Equals(rawOutcome.Status, "blocked", StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(rawOutcome.Status, "failed", StringComparison.OrdinalIgnoreCase);
+                        var pendingSteps = configuration.EffectiveFeatureOptions?.PersistentRun == true
+                            && !task.CloseoutRequested
+                            && !modelExplicitlyStopped
+                            && task.Plan is { Count: > 0 }
+                            ? task.Plan.Where(s => s.Status is "pending" or "in_progress").ToList()
+                            : null;
+                        if (pendingSteps is { Count: > 0 } && task.PersistentContinuationCount < 6)
+                        {
+                            var fingerprint = string.Join("|", task.Plan!.Select(s => $"{s.Step}:{s.Status}"));
+                            if (!string.Equals(task.LastPersistentPlanFingerprint, fingerprint, StringComparison.Ordinal))
+                            {
+                                task.PersistentContinuationCount++;
+                                task.LastPersistentPlanFingerprint = fingerprint;
+                                persistentAutoContinued = true;
+                                persistentPendingCount = pendingSteps.Count;
+                                var planToolHint = descriptors.Any(d => CoreVirtualToolPolicy.IsTeamPlan(d.ToolId))
+                                    ? "team_plan(operation=\"update_step\")"
+                                    : "plan_update";
+                                var remainingSummary = string.Join("; ", pendingSteps.Take(5).Select(s => $"[{s.Status}] {s.Step}"));
+                                var interruptions = task.Interruptions ??= [];
+                                interruptions.Add(new WorkerInterruption(
+                                    task.ToolTurns.Count,
+                                    $"[PERSISTENT_RUN AUTO-CONTINUE #{task.PersistentContinuationCount}]: Your plan still has {pendingSteps.Count} unfinished step(s): {remainingSummary}. Continue executing and verifying them, updating statuses via {planToolHint} as you finish. Emit TASK_OUTCOME: completed only after all steps are completed/skipped, or TASK_OUTCOME: blocked if genuinely stuck.",
+                                    null,
+                                    0,
+                                    DateTimeOffset.UtcNow));
+                                if (interruptions.Count > MaxTaskInterruptions)
+                                    interruptions.RemoveRange(0, interruptions.Count - MaxTaskInterruptions);
+                                checkpoint = await SaveCheckpointAsync(checkpoint, checkpoint.CheckpointRevision, "persistent-auto-continue", cancellationToken).ConfigureAwait(false);
+                                shouldContinueLoop = true;
+                            }
+                        }
+
+                        if (!shouldContinueLoop)
+                        {
+                            var result = BuildWorkerStepResult(task, worker.Id, model.Text);
+                            completedTurnResult = new ToolTaskExecutionResult(checkpoint, Waiting: false,
+                                new TaskExecutionResult(task.TaskId, worker.Id, result.Status, result));
+                        }
                     }
                     else
                     {
@@ -803,6 +849,23 @@ internal sealed partial class FullDuplexRunEngine
             {
                 await ObserveAutonomousEventAsync(run, configuration, GovernanceTopics.BudgetTick,
                     $"The run exhausted its token budget ({observedRunTokens}/{configuration.Context.RunTokenBudget}).").ConfigureAwait(false);
+            }
+            if (persistentAutoContinued)
+            {
+                await AppendEventAsync(
+                    runGuid,
+                    "persistent.auto_continue",
+                    $"Persistent run auto-continued (#{task.PersistentContinuationCount}): {persistentPendingCount} plan step(s) still unfinished.",
+                    new
+                    {
+                        run_id = run.RunId,
+                        task_id = task.TaskId,
+                        task_key = task.TaskKey,
+                        continuation_count = task.PersistentContinuationCount,
+                        pending_steps = persistentPendingCount
+                    },
+                    cancellationToken,
+                    task.TaskId).ConfigureAwait(false);
             }
             if (task.CloseoutRequested && shouldContinueLoop)
             {
@@ -884,17 +947,28 @@ internal sealed partial class FullDuplexRunEngine
         var isSoloTask = string.Equals(task.WorkerAssignmentReason, "solo_master", StringComparison.Ordinal)
             || (string.Equals(task.TaskKey, "solo", StringComparison.OrdinalIgnoreCase) && string.IsNullOrWhiteSpace(task.TeammateHandle));
 
-        // Automatically surface the decentralized atomic task board (`team_tasks`, #50) whenever a mutating team agent carries team board/plan capabilities.
-        var carriesTeamSurface = canMutateOrIntegrate
-            && !isSoloTask
-            && !isSpecPending
-            && (authorized.Any(e => CoreVirtualToolPolicy.IsTeamPlan(e.Id) || CoreVirtualToolPolicy.IsTeamMessage(e.Id) || CoreVirtualToolPolicy.IsTeamSpawn(e.Id))
-                || !string.IsNullOrWhiteSpace(task.TeammateHandle));
+        // Automatically surface the decentralized atomic task board (`team_tasks`, #50) whenever a mutating team agent carries team board/plan capabilities,
+        // or when SwarmBoard is enabled on the run.
+        var featureOptions = configuration.EffectiveFeatureOptions;
+        var carriesTeamSurface = !isSpecPending
+            && ((featureOptions?.SwarmBoard == true && (!isSoloTask || task.IsCoordinatorTask || !string.IsNullOrWhiteSpace(task.TeammateHandle)))
+                || (canMutateOrIntegrate
+                    && !isSoloTask
+                    && (authorized.Any(e => CoreVirtualToolPolicy.IsTeamPlan(e.Id) || CoreVirtualToolPolicy.IsTeamMessage(e.Id) || CoreVirtualToolPolicy.IsTeamSpawn(e.Id))
+                        || !string.IsNullOrWhiteSpace(task.TeammateHandle))));
+        var carriesAdvisorSurface = !isSpecPending
+            && !task.IsSpacePreparation
+            && featureOptions?.AdvisorEnabled == true;
 
         var explicitlyGrantedPeer = worker.AllowedTools.Any(PeerDelegationTools.IsPeerDelegationTool)
             || task.RequiredTools.Any(PeerDelegationTools.IsPeerDelegationTool);
+        var peerEnabledByOptions = configuration.SpaceOptions is not null
+            ? configuration.SpaceOptions.PeerDelegation
+            : configuration.DefaultOptions?.PeerDelegation == true;
         var hasPairedPeerNodes = false;
         if (!explicitlyGrantedPeer
+            && !peerEnabledByOptions
+            && configuration.SpaceOptions is null
             && _peerDelegation is not null
             && !task.IsSpacePreparation
             && canMutateOrIntegrate)
@@ -910,9 +984,14 @@ internal sealed partial class FullDuplexRunEngine
             }
         }
 
+        var canDelegateToPeers = task.IsCoordinatorTask
+            || canMutateOrIntegrate
+            || authorized.Any(e => CoreVirtualToolPolicy.IsTeamSpawn(e.Id) || CoreVirtualToolPolicy.IsTaskDispatch(e.Id));
         var carriesPeerDelegationSurface = _peerDelegation is not null
             && !task.IsSpacePreparation
-            && (explicitlyGrantedPeer || (canMutateOrIntegrate && hasPairedPeerNodes && (task.IsCoordinatorTask || carriesTeamSurface || authorized.Any(e => CoreVirtualToolPolicy.IsTaskDispatch(e.Id)))));
+            && (explicitlyGrantedPeer
+                || (peerEnabledByOptions && canDelegateToPeers)
+                || (configuration.SpaceOptions is null && canMutateOrIntegrate && hasPairedPeerNodes && (task.IsCoordinatorTask || carriesTeamSurface || authorized.Any(e => CoreVirtualToolPolicy.IsTaskDispatch(e.Id)))));
 
         if (task.RequiredTools.Count == 0)
         {
@@ -926,6 +1005,11 @@ internal sealed partial class FullDuplexRunEngine
             {
                 var teamTasksEntry = TeamTaskBoardProtocol.ManifestEntry();
                 descriptors.Add(new WorkerToolDescriptor(teamTasksEntry.Id, teamTasksEntry.Description, teamTasksEntry.InputSchema));
+            }
+            if (carriesAdvisorSurface && !descriptors.Any(d => CoreVirtualToolPolicy.IsConsultAdvisor(d.ToolId)))
+            {
+                var advisorEntry = TeamToolCatalog.ConsultAdvisorManifestEntry();
+                descriptors.Add(new WorkerToolDescriptor(advisorEntry.Id, advisorEntry.Description, advisorEntry.InputSchema));
             }
             if (carriesPeerDelegationSurface)
             {
@@ -953,6 +1037,12 @@ internal sealed partial class FullDuplexRunEngine
             {
                 var teamTasksEntry = TeamTaskBoardProtocol.ManifestEntry();
                 entries.Add(new WorkerToolDescriptor(teamTasksEntry.Id, teamTasksEntry.Description, teamTasksEntry.InputSchema));
+                continue;
+            }
+            if (CoreVirtualToolPolicy.IsConsultAdvisor(required) && carriesAdvisorSurface)
+            {
+                var advisorEntry = TeamToolCatalog.ConsultAdvisorManifestEntry();
+                entries.Add(new WorkerToolDescriptor(advisorEntry.Id, advisorEntry.Description, advisorEntry.InputSchema));
                 continue;
             }
             if (_peerDelegation is not null && PeerDelegationTools.IsPeerDelegationTool(required))
@@ -1028,6 +1118,184 @@ internal sealed partial class FullDuplexRunEngine
         turn.DispatchStatus = ToolDispatchStatus.Completed;
         turn.ToolSuccess = true;
         return await SaveCheckpointAsync(checkpoint, checkpoint.CheckpointRevision, "tool-group-enabled", cancellationToken).ConfigureAwait(false);
+    }
+
+    private const string AdvisorSystemInstructions =
+        "You are an expert senior advisor/mentor model consulted by a working agent during an active task. "
+        + "You have NO tools and do NOT directly edit files. Provide concise, actionable, high-signal technical guidance: "
+        + "identify root causes, hidden edge cases, concrete fix strategies, and exact verification steps. "
+        + "Keep your answer grounded strictly in the question and evidence provided.";
+
+    private async Task<FullDuplexCheckpointV1> HandleConsultAdvisorAsync(
+        RunState run,
+        FrozenRunConfigurationV1 configuration,
+        FullDuplexCheckpointV1 checkpoint,
+        DurableTaskNode callerTask,
+        WorkerToolTurn turn,
+        IReadOnlyList<WorkerToolDescriptor> declared,
+        CancellationToken cancellationToken)
+    {
+        var runId = Guid.Parse(run.RunId);
+        if (!declared.Any(d => CoreVirtualToolPolicy.IsConsultAdvisor(d.ToolId)))
+        {
+            await using (await EnterCheckpointGateAsync(runId, cancellationToken).ConfigureAwait(false))
+            {
+                return await FeedToolFailureBackAsync(
+                    run, callerTask, turn, RunErrorTaxonomy.InvalidToolArguments,
+                    "consult_advisor is not enabled for this run.", checkpoint, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        if (!TryParseJsonObject(turn.ArgumentsJson, out var args))
+        {
+            await using (await EnterCheckpointGateAsync(runId, cancellationToken).ConfigureAwait(false))
+            {
+                return await FeedToolFailureBackAsync(
+                    run, callerTask, turn, RunErrorTaxonomy.InvalidToolArguments,
+                    "consult_advisor requires a JSON object with a non-empty 'question' string.", checkpoint, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        var question = args.TryGetProperty("question", out var qEl) && qEl.ValueKind == JsonValueKind.String
+            ? qEl.GetString()?.Trim()
+            : null;
+        if (string.IsNullOrWhiteSpace(question))
+        {
+            await using (await EnterCheckpointGateAsync(runId, cancellationToken).ConfigureAwait(false))
+            {
+                return await FeedToolFailureBackAsync(
+                    run, callerTask, turn, RunErrorTaxonomy.InvalidToolArguments,
+                    "consult_advisor requires a non-empty 'question'.", checkpoint, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        var context = args.TryGetProperty("context", out var ctxEl) && ctxEl.ValueKind == JsonValueKind.String
+            ? ctxEl.GetString()?.Trim()
+            : null;
+        var evidenceItems = new List<string>();
+        if (args.TryGetProperty("files_or_evidence", out var evEl) && evEl.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in evEl.EnumerateArray())
+            {
+                if (item.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(item.GetString()))
+                    evidenceItems.Add(item.GetString()!.Trim());
+            }
+        }
+
+        var advisorModel = configuration.EffectiveFeatureOptions?.AdvisorModel;
+        ChatResolution resolution;
+        string resolutionSource;
+        if (advisorModel?.ProviderInstanceId is { } advisorPid)
+        {
+            resolution = await _chatClients.ResolveModelChatAsync(advisorPid, advisorModel.Model, cancellationToken).ConfigureAwait(false);
+            resolutionSource = "advisor_model";
+            if (!resolution.IsAvailable)
+            {
+                resolution = await _chatClients.ResolveChatAsync("advisor", cancellationToken).ConfigureAwait(false);
+                resolutionSource = "advisor_route_fallback";
+            }
+            if (!resolution.IsAvailable)
+            {
+                resolution = await _chatClients.ResolveChatAsync("chat", cancellationToken).ConfigureAwait(false);
+                resolutionSource = "chat_route_fallback";
+            }
+        }
+        else
+        {
+            resolution = await _chatClients.ResolveChatAsync("advisor", cancellationToken).ConfigureAwait(false);
+            resolutionSource = "advisor_route";
+            if (!resolution.IsAvailable)
+            {
+                resolution = await _chatClients.ResolveChatAsync("chat", cancellationToken).ConfigureAwait(false);
+                resolutionSource = "chat_route_fallback";
+            }
+        }
+
+        if (!resolution.IsAvailable)
+        {
+            await using (await EnterCheckpointGateAsync(runId, cancellationToken).ConfigureAwait(false))
+            {
+                return await FeedToolFailureBackAsync(
+                    run, callerTask, turn, RunErrorTaxonomy.ModelUnavailable,
+                    "Advisor model could not be resolved: " + (resolution.Error ?? "no advisor or chat route available"),
+                    checkpoint, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        var promptParts = new List<string>
+        {
+            $"User goal: {BoundText(checkpoint.UserGoal, 1200)}",
+            $"Working agent question: {BoundText(question, 2400)}"
+        };
+        if (!string.IsNullOrWhiteSpace(context))
+            promptParts.Add($"Context:\n{BoundText(context, 4000)}");
+        if (evidenceItems.Count > 0)
+            promptParts.Add("Files / Evidence:\n" + string.Join("\n", evidenceItems.Take(12).Select(item => "- " + BoundText(item, 600))));
+
+        try
+        {
+            var chatClient = await _chatClients.CreateAsync(resolution, cancellationToken).ConfigureAwait(false);
+            var advisorTurn = await HarnessRuntimeAdapter.RunGovernanceTurnAsync(
+                chatClient,
+                "operation.advisor",
+                "advisor",
+                new Microsoft.Extensions.AI.ChatOptions { Instructions = AdvisorSystemInstructions },
+                string.Join("\n\n", promptParts),
+                cancellationToken).ConfigureAwait(false);
+
+            var advice = BoundText((advisorTurn.RawText ?? string.Empty).Trim(), 6000);
+            if (string.IsNullOrWhiteSpace(advice))
+                advice = "The advisor returned an empty response; proceed using direct codebase evidence.";
+
+            var resolvedModelName = resolution.Model ?? resolution.ModelId ?? advisorModel?.Model ?? "advisor";
+            var resolvedProtocol = resolution.Protocol;
+            await using (await EnterCheckpointGateAsync(runId, cancellationToken).ConfigureAwait(false))
+            {
+                checkpoint.ModelUsage = HarnessRuntimeAdapter.AddUsage(checkpoint.ModelUsage, advisorTurn.Usage);
+                turn.ResultJson = JsonSerializer.Serialize(new
+                {
+                    ok = true,
+                    model = resolvedModelName,
+                    protocol = resolvedProtocol,
+                    source = resolutionSource,
+                    advice
+                });
+                turn.DispatchStatus = ToolDispatchStatus.Completed;
+                turn.ToolSuccess = true;
+                checkpoint = await SaveCheckpointAsync(checkpoint, checkpoint.CheckpointRevision, "advisor-consulted", cancellationToken).ConfigureAwait(false);
+            }
+
+            await AppendEventAsync(
+                runId,
+                "advisor.consulted",
+                $"Advisor ({resolvedModelName}) answered working agent question.",
+                new
+                {
+                    run_id = runId,
+                    task_id = callerTask.TaskId,
+                    task_key = callerTask.TaskKey,
+                    model = resolvedModelName,
+                    protocol = resolvedProtocol,
+                    source = resolutionSource,
+                    question = BoundText(question, 400),
+                    advice_preview = BoundText(advice, 600)
+                },
+                cancellationToken,
+                callerTask.TaskId,
+                idempotencyKey: $"advisor:{callerTask.TaskId}:{turn.CallId}").ConfigureAwait(false);
+
+            return checkpoint;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            await using (await EnterCheckpointGateAsync(runId, cancellationToken).ConfigureAwait(false))
+            {
+                return await FeedToolFailureBackAsync(
+                    run, callerTask, turn, RunErrorTaxonomy.ModelUnavailable,
+                    "Advisor consultation failed: " + SafeError(ex),
+                    checkpoint, cancellationToken).ConfigureAwait(false);
+            }
+        }
     }
 
     private async Task<FullDuplexCheckpointV1> HandlePeerDelegationToolAsync(
@@ -1342,7 +1610,20 @@ internal sealed partial class FullDuplexRunEngine
         {
             if (_resourceLeases is not null)
             {
-                await _resourceLeases.ReleaseTaskAsync(runId, task.TaskId, cancellationToken).ConfigureAwait(false);
+                // Preserve isolated task worktree assignment leases for the lifetime of the run
+                // (released by ReleaseRunLeasesAsync on run closeout or git_worktree_remove) so:
+                //   1) persistent teammates woken on subsequent turns retain their writable worktree, and
+                //   2) independent read-only reviewers/coordinators can inspect unmerged worktrees before team_integrate.
+                var taskLeases = await _resourceLeases.ListTaskAsync(runId, task.TaskId, cancellationToken).ConfigureAwait(false);
+                foreach (var lease in taskLeases)
+                {
+                    if (string.Equals(lease.Kind, ResourceLeaseKinds.Worktree, StringComparison.Ordinal)
+                        && string.Equals(lease.Purpose, ResourceLeasePurposes.Assignment, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+                    await _resourceLeases.ReleaseAsync(lease.Id, cancellationToken).ConfigureAwait(false);
+                }
             }
 
             await SettleTeammateTurnAsync(run, runId, checkpoint, task, execution, cancellationToken).ConfigureAwait(false);

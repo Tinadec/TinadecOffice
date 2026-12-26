@@ -60,6 +60,11 @@ const contextPolicyParamsOverride = t.Object({
   core_markdown_max_tokens: t.Optional(nullableInteger()),
 }, { additionalProperties: false });
 
+const advisorModelSelection = t.Object({
+  provider_instance_id: t.Optional(nullableString()),
+  model: t.Optional(nullableString()),
+}, { additionalProperties: false });
+
 const spaceOptions = t.Object({
   plan_first: t.Boolean(),
   spec_enabled: t.Boolean(),
@@ -69,6 +74,15 @@ const spaceOptions = t.Object({
   worktree: t.Boolean(),
   context_strategy: t.Optional(t.Unsafe({ type: 'string', enum: ['direct', 'managed', 'deep_curator'], nullable: true })),
   context_advanced: t.Optional(nullableRef('ContextPolicyParamsOverride')),
+  advisor_enabled: t.Optional(t.Boolean()),
+  advisor_model: t.Optional(nullableRef('AdvisorModelSelection')),
+  swarm_board: t.Optional(t.Boolean()),
+  hierarchical_delegation: t.Optional(t.Boolean()),
+  peer_delegation: t.Optional(t.Boolean()),
+  strict_review_gate: t.Optional(t.Boolean()),
+  persistent_run: t.Optional(t.Boolean()),
+  max_parallel_workers: t.Optional(nullableInteger()),
+  max_worker_turns: t.Optional(nullableInteger()),
 }, { additionalProperties: false });
 
 const sessionPreferenceProperties = {
@@ -685,6 +699,7 @@ export const uiPreferencesOpenApiSchemas = {
 export const externalDtoSchemas = {
   MeetingModelOverride: meetingModelOverride,
   ContextPolicyParamsOverride: contextPolicyParamsOverride,
+  AdvisorModelSelection: advisorModelSelection,
   SpaceOptions: spaceOptions,
   CreateSessionRequest: createSessionRequest,
   UpdateSessionRequest: updateSessionRequest,

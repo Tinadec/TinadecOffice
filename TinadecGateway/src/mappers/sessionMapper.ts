@@ -8,6 +8,12 @@ export interface ContextPolicyParamsOverrideDto {
   core_markdown_max_tokens?: number | null;
 }
 
+/** Optional explicit advisor/mentor model selection for consult_advisor. */
+export interface AdvisorModelSelectionDto {
+  provider_instance_id?: string | null;
+  model?: string | null;
+}
+
 /** Core-owned, per-task spatial orchestration preferences. */
 export interface SpaceOptionsDto {
   plan_first: boolean;
@@ -18,6 +24,15 @@ export interface SpaceOptionsDto {
   worktree: boolean;
   context_strategy?: 'direct' | 'managed' | 'deep_curator' | null;
   context_advanced?: ContextPolicyParamsOverrideDto | null;
+  advisor_enabled?: boolean;
+  advisor_model?: AdvisorModelSelectionDto | null;
+  swarm_board?: boolean;
+  hierarchical_delegation?: boolean;
+  peer_delegation?: boolean;
+  strict_review_gate?: boolean;
+  persistent_run?: boolean;
+  max_parallel_workers?: number | null;
+  max_worker_turns?: number | null;
 }
 
 /** Session mapper */

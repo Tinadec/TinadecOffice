@@ -66,6 +66,12 @@ public sealed record ContextPolicyParamsOverrideDto(
     string? EvolutionMode = null,
     int? CoreMarkdownMaxTokens = null);
 
+/// <summary>Optional explicit advisor/mentor model selection for <c>consult_advisor</c>.</summary>
+[System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
+public sealed record AdvisorModelSelectionDto(
+    Guid? ProviderInstanceId = null,
+    string? Model = null);
+
 /// <summary>Whole replacement of the current spatial session's choices for future tasks.</summary>
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
 public sealed record SpaceRunOptionsDto(
@@ -76,7 +82,16 @@ public sealed record SpaceRunOptionsDto(
     bool BulletinBoard = false,
     bool Worktree = false,
     string? ContextStrategy = null,
-    ContextPolicyParamsOverrideDto? ContextAdvanced = null);
+    ContextPolicyParamsOverrideDto? ContextAdvanced = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool AdvisorEnabled = false,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] AdvisorModelSelectionDto? AdvisorModel = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool SwarmBoard = false,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool HierarchicalDelegation = false,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool PeerDelegation = false,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool StrictReviewGate = false,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool PersistentRun = false,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] int? MaxParallelWorkers = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] int? MaxWorkerTurns = null);
 
 public sealed class MigrateSessionRequest
 {

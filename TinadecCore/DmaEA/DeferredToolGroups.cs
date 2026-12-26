@@ -22,7 +22,7 @@ internal static partial class DeferredToolGroups
     [GeneratedRegex(@"\b(browser|playwright|ego_lite|screenshot|click|login|captcha|2fa|ui|localhost)\b|https?://|浏览器|瀏覽器|网页|網頁|页面|頁面|截图|截圖|前端|登录|登入|点击|點擊", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex BrowserIntentRegex();
 
-    [GeneratedRegex(@"\b(tinadec|agent\s*pack|mcp|skill|prompt|mode|memory|profile)\b|技能|提示词|提示詞|模式|记忆|記憶|配置|设置|設定|模型路由", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\b(tinadec|tinadec_[a-z_]+|agent\s*pack|mcp\s*server|agent\s*mode|model\s*route|model\s*profile)\b|工作台配置|智能体配置|自定义模式|发布模式|编辑提示词|修改提示词|安装技能|模型路由|编辑智能体", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex TinadecConfigIntentRegex();
 
     internal static bool IsEnableTool(string? toolId) =>

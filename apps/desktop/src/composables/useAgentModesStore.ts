@@ -94,6 +94,15 @@ export function emptySpaceOptions(): SpaceOptionsDto {
     workflow_mode_version_id: null,
     context_strategy: null,
     context_advanced: null,
+    advisor_enabled: false,
+    advisor_model: null,
+    swarm_board: false,
+    hierarchical_delegation: false,
+    peer_delegation: false,
+    strict_review_gate: false,
+    persistent_run: false,
+    max_parallel_workers: null,
+    max_worker_turns: null,
   }
 }
 
@@ -113,6 +122,17 @@ export function normalizeDefaultOptions(
   }
   const hasExplicitStrategy = raw.context_strategy !== undefined
   const hasExplicitAdvanced = raw.context_advanced !== undefined
+  const rawAdvisor = raw.advisor_model && typeof raw.advisor_model === 'object'
+    ? {
+        provider_instance_id: typeof raw.advisor_model.provider_instance_id === 'string' && raw.advisor_model.provider_instance_id.trim()
+          ? raw.advisor_model.provider_instance_id.trim()
+          : null,
+        model: typeof raw.advisor_model.model === 'string' && raw.advisor_model.model.trim()
+          ? raw.advisor_model.model.trim()
+          : null,
+      }
+    : null
+  const normalizedAdvisor = rawAdvisor && (rawAdvisor.provider_instance_id || rawAdvisor.model) ? rawAdvisor : null
   return {
     plan_first: Boolean(raw.plan_first),
     spec_enabled: Boolean(raw.spec_enabled),
@@ -124,6 +144,19 @@ export function normalizeDefaultOptions(
       : null,
     context_strategy: hasExplicitStrategy ? normalizeContextStrategy(raw.context_strategy) : legacyStrategy,
     context_advanced: hasExplicitAdvanced ? normalizeContextAdvanced(raw.context_advanced) : legacyAdvanced,
+    advisor_enabled: Boolean(raw.advisor_enabled),
+    advisor_model: normalizedAdvisor,
+    swarm_board: Boolean(raw.swarm_board),
+    hierarchical_delegation: Boolean(raw.hierarchical_delegation),
+    peer_delegation: Boolean(raw.peer_delegation),
+    strict_review_gate: Boolean(raw.strict_review_gate),
+    persistent_run: Boolean(raw.persistent_run),
+    max_parallel_workers: typeof raw.max_parallel_workers === 'number' && Number.isFinite(raw.max_parallel_workers)
+      ? Math.round(raw.max_parallel_workers)
+      : null,
+    max_worker_turns: typeof raw.max_worker_turns === 'number' && Number.isFinite(raw.max_worker_turns)
+      ? Math.round(raw.max_worker_turns)
+      : null,
   }
 }
 

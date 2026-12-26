@@ -178,6 +178,13 @@ public sealed record FrozenRunConfigurationV1(
     public SpaceRunOptions? DefaultOptions { get; init; }
 
     /// <summary>
+    /// Effective capability switches for this run: explicit session/message <see cref="SpaceOptions"/>
+    /// override the mode's preset <see cref="DefaultOptions"/>.
+    /// </summary>
+    [JsonIgnore]
+    internal SpaceRunOptions? EffectiveFeatureOptions => SpaceOptions ?? DefaultOptions;
+
+    /// <summary>
     /// Active global/workspace/agent prompt fragments captured at run admission so resumed runs
     /// and worker sub-tasks read an immutable snapshot instead of querying live mutable storage.
     /// </summary>
@@ -565,6 +572,42 @@ internal sealed class AgentRuntimeConfigurationResolver : IAgentRuntimeConfigura
             graph,
             snapshot.Orchestration.LanesEnabled);
 
+        var featureOptions = effectiveOptions ?? selectedModeDefaultOptions;
+        if (featureOptions?.HierarchicalDelegation == true)
+        {
+            var hierarchicalTools = new[]
+            {
+                CoreVirtualToolPolicy.TeamSpawnToolId,
+                CoreVirtualToolPolicy.TeamWaitToolId,
+                CoreVirtualToolPolicy.TeamMessageToolId
+            };
+            var defaultLeadTargets = new[] { "search", "global_engineering", "reviewer" };
+            execution = execution.Select(agent =>
+                string.Equals(agent.Id, "global_engineering", StringComparison.OrdinalIgnoreCase)
+                && agent.Enabled
+                    ? agent with
+                    {
+                        AllowedTools = agent.AllowedTools.Concat(hierarchicalTools).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
+                        AllowedDispatchTargets = agent.AllowedDispatchTargets.Count > 0
+                            ? agent.AllowedDispatchTargets
+                            : defaultLeadTargets
+                    }
+                    : agent).ToArray();
+            graph = graph with
+            {
+                SpawnableTemplates = graph.SpawnableTemplates.Select(template =>
+                    string.Equals(template.Slug, "global_engineering", StringComparison.OrdinalIgnoreCase)
+                        ? template with
+                        {
+                            ToolCeiling = template.ToolCeiling.Concat(hierarchicalTools).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
+                            AllowedDispatchTargets = template.AllowedDispatchTargets is { Count: > 0 }
+                                ? template.AllowedDispatchTargets
+                                : defaultLeadTargets
+                        }
+                        : template).ToArray()
+            };
+        }
+
         var runtimeProfileId = relational.RuntimeProfileId;
         if (effectiveOptions is not null)
         {
@@ -573,6 +616,55 @@ internal sealed class AgentRuntimeConfigurationResolver : IAgentRuntimeConfigura
             graph = SpaceCompositionPolicy.Narrow(graph, operation, effectiveOptions);
             runtimeProfileId += ":space:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(effectiveOptions)))).ToLowerInvariant()[..16];
         }
+
+        var effectiveSpawn = snapshot.Spawn;
+        if (featureOptions?.MaxParallelWorkers is { } parallelLimit)
+        {
+            var clampedParallel = Math.Clamp(parallelLimit, SpaceRunOptions.MinParallelWorkers, SpaceRunOptions.MaxParallelWorkersCeiling);
+            effectiveSpawn = effectiveSpawn with
+            {
+                MaxParallelWorkers = clampedParallel,
+                MaxAgentsPerRun = Math.Max(effectiveSpawn.MaxAgentsPerRun, clampedParallel * 2)
+            };
+        }
+        if (featureOptions?.HierarchicalDelegation == true)
+        {
+            effectiveSpawn = effectiveSpawn with
+            {
+                MaxDepth = Math.Max(effectiveSpawn.MaxDepth, 2),
+                MaxAgentsPerRun = Math.Max(effectiveSpawn.MaxAgentsPerRun, 16)
+            };
+        }
+        if (featureOptions?.SwarmBoard == true)
+        {
+            effectiveSpawn = effectiveSpawn with
+            {
+                MaxAgentsPerRun = Math.Max(effectiveSpawn.MaxAgentsPerRun, 16)
+            };
+        }
+
+        var effectiveTools = snapshot.Tools;
+        int? targetWorkerTurns = featureOptions?.MaxWorkerTurns
+            ?? (featureOptions?.PersistentRun == true ? 64 : null);
+        if (targetWorkerTurns is { } workerTurns)
+        {
+            var clampedTurns = Math.Clamp(workerTurns, SpaceRunOptions.MinWorkerTurns, SpaceRunOptions.MaxWorkerTurnsCeiling);
+            effectiveTools = effectiveTools with
+            {
+                MaxToolRounds = clampedTurns,
+                MaxToolCalls = Math.Max(effectiveTools.MaxToolCalls, clampedTurns * 6)
+            };
+        }
+
+        var effectiveSupervision = snapshot.Supervision;
+        if (featureOptions?.PersistentRun == true)
+        {
+            effectiveSupervision = effectiveSupervision with
+            {
+                MaxRevisionRounds = Math.Max(effectiveSupervision.MaxRevisionRounds, 6)
+            };
+        }
+
         var frozenFragments = _promptFragments is null
             ? null
             : await _promptFragments.SnapshotActiveFragmentsAsync(session.TenantId, session.WorkspaceId, cancellationToken).ConfigureAwait(false);
@@ -599,12 +691,12 @@ internal sealed class AgentRuntimeConfigurationResolver : IAgentRuntimeConfigura
             relational.ModeVersionId,
             runtimeProfileId,
             NormalizePermissionMode(permissionMode),
-            snapshot.Spawn,
+            effectiveSpawn,
             snapshot.Scheduling,
-            snapshot.Supervision,
+            effectiveSupervision,
             snapshot.Context,
             snapshot.Memory,
-            snapshot.Tools,
+            effectiveTools,
             operation,
             execution,
             bindings)

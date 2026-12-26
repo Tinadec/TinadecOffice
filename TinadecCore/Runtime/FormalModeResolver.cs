@@ -848,6 +848,12 @@ internal sealed class FormalModeResolver : IFormalModeResolver
             if (adv.EvolutionMode is { } evolution && evolution is not ("auto_evolve" or "candidate_only"))
                 throw new InvalidDataException($"Mode snapshot default_options declares unsupported evolution_mode '{evolution}'.");
         }
+        if (options.AdvisorModel?.ProviderInstanceId == Guid.Empty)
+            throw new InvalidDataException("Mode snapshot default_options advisor_model.provider_instance_id must be a non-empty guid or null.");
+        if (options.MaxParallelWorkers is { } mpw && mpw is < SpaceRunOptions.MinParallelWorkers or > SpaceRunOptions.MaxParallelWorkersCeiling)
+            throw new InvalidDataException($"Mode snapshot default_options max_parallel_workers must be between {SpaceRunOptions.MinParallelWorkers} and {SpaceRunOptions.MaxParallelWorkersCeiling}.");
+        if (options.MaxWorkerTurns is { } mwt && mwt is < SpaceRunOptions.MinWorkerTurns or > SpaceRunOptions.MaxWorkerTurnsCeiling)
+            throw new InvalidDataException($"Mode snapshot default_options max_worker_turns must be between {SpaceRunOptions.MinWorkerTurns} and {SpaceRunOptions.MaxWorkerTurnsCeiling}.");
     }
 
     private static ContextPolicyParamsOverride? ParseLegacyCanvasAdvanced(JsonElement element)

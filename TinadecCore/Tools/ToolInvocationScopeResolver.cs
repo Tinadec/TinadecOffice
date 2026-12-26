@@ -17,6 +17,7 @@ public sealed class ToolInvocationScopeResolver : IToolInvocationScopeResolver
     private readonly ITenantContextAccessor _tenant;
     private readonly IAgentToolAuthorization? _agents;
     private readonly IToolExecutionTargetResolver? _targets;
+    private readonly IResourceLeaseService? _leases;
 
     public ToolInvocationScopeResolver(
         ILifecycleManager lifecycle,
@@ -31,6 +32,7 @@ public sealed class ToolInvocationScopeResolver : IToolInvocationScopeResolver
         _tenant = tenant;
         _agents = services.GetService(typeof(IAgentToolAuthorization)) as IAgentToolAuthorization;
         _targets = services.GetService(typeof(IToolExecutionTargetResolver)) as IToolExecutionTargetResolver;
+        _leases = services.GetService(typeof(IResourceLeaseService)) as IResourceLeaseService;
     }
 
     public async Task<ToolInvocationScope> ResolveAsync(
@@ -121,6 +123,46 @@ public sealed class ToolInvocationScopeResolver : IToolInvocationScopeResolver
             executionTarget = resolved.Target;
         }
         var providerRoot = executionTarget?.RootPath ?? root;
+        if (toolContext is not null && executionTarget is null && _leases is not null && project is not null)
+        {
+            var activeLeases = await _leases.ListActiveAsync(sessionId, cancellationToken).ConfigureAwait(false);
+            var extraWorktreeRoots = activeLeases
+                .Where(item => item.RunId == request.RunId
+                    && item.Kind == ResourceLeaseKinds.Worktree
+                    && item.Purpose == ResourceLeasePurposes.Assignment
+                    && !string.IsNullOrWhiteSpace(item.ResourceKey)
+                    && Directory.Exists(item.ResourceKey))
+                .Select(item => new ToolReadRootDto { ResourceId = item.Id, Path = Path.GetFullPath(item.ResourceKey) })
+                .Where(extra => !toolContext.ReadRoots.Any(existing =>
+                    string.Equals(existing.Path, extra.Path, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)))
+                .ToArray();
+            if (extraWorktreeRoots.Length > 0)
+            {
+                toolContext = new ToolExecutionContextDto
+                {
+                    WorkspaceRoots = toolContext.WorkspaceRoots,
+                    WorkspaceFiles = toolContext.WorkspaceFiles,
+                    PrimaryRootId = toolContext.PrimaryRootId,
+                    SchemaVersion = toolContext.SchemaVersion,
+                    RunId = toolContext.RunId,
+                    StorageId = toolContext.StorageId,
+                    WorkingDirectory = toolContext.WorkingDirectory,
+                    StorageRoot = toolContext.StorageRoot,
+                    ProjectRoot = toolContext.ProjectRoot,
+                    ProjectStorageWrite = toolContext.ProjectStorageWrite,
+                    ProtectedStorageRoots = toolContext.ProtectedStorageRoots,
+                    AgentDefinitionId = toolContext.AgentDefinitionId,
+                    SettingsHash = toolContext.SettingsHash,
+                    Settings = toolContext.Settings,
+                    McpServers = toolContext.McpServers,
+                    ReadRoots = toolContext.ReadRoots.Concat(extraWorktreeRoots).ToArray(),
+                    AllowedToolIds = toolContext.AllowedToolIds,
+                    SkillResources = toolContext.SkillResources,
+                    McpImportError = toolContext.McpImportError,
+                    ResourceDiagnostics = toolContext.ResourceDiagnostics
+                };
+            }
+        }
         if (spaceOptions is { Worktree: true } && !CoreVirtualToolPolicy.IsCoreVirtual(request.ToolId)
             && request.ToolId is not ("git_worktree_create" or "git_worktree_remove")
             && executionTarget is not { Kind: "worktree" })

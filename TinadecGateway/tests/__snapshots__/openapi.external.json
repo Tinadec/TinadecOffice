@@ -1,6 +1,20 @@
 {
   "components": {
     "schemas": {
+      "AdvisorModelSelection": {
+        "additionalProperties": false,
+        "properties": {
+          "model": {
+            "nullable": true,
+            "type": "string"
+          },
+          "provider_instance_id": {
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "AgentPackActivation": {
         "additionalProperties": false,
         "properties": {
@@ -11355,6 +11369,19 @@
       "SpaceOptions": {
         "additionalProperties": false,
         "properties": {
+          "advisor_enabled": {
+            "type": "boolean"
+          },
+          "advisor_model": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdvisorModelSelection"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "bulletin_board": {
             "type": "boolean"
           },
@@ -11377,13 +11404,36 @@
             "nullable": true,
             "type": "string"
           },
+          "hierarchical_delegation": {
+            "type": "boolean"
+          },
+          "max_parallel_workers": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "max_worker_turns": {
+            "nullable": true,
+            "type": "integer"
+          },
           "multi_agent": {
+            "type": "boolean"
+          },
+          "peer_delegation": {
+            "type": "boolean"
+          },
+          "persistent_run": {
             "type": "boolean"
           },
           "plan_first": {
             "type": "boolean"
           },
           "spec_enabled": {
+            "type": "boolean"
+          },
+          "strict_review_gate": {
+            "type": "boolean"
+          },
+          "swarm_board": {
             "type": "boolean"
           },
           "workflow_mode_version_id": {

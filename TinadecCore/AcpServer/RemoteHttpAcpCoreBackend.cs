@@ -163,7 +163,18 @@ internal sealed class RemoteHttpAcpCoreBackend : IAcpCoreBackend
                         workflow_mode_version_id = spaceOptions.WorkflowModeVersionId,
                         bulletin_board = spaceOptions.BulletinBoard,
                         worktree = spaceOptions.Worktree,
-                        context_strategy = spaceOptions.ContextStrategy
+                        context_strategy = spaceOptions.ContextStrategy,
+                        advisor_enabled = spaceOptions.AdvisorEnabled,
+                        advisor_model = spaceOptions.AdvisorModel is { } advModel
+                            ? new { provider_instance_id = advModel.ProviderInstanceId, model = advModel.Model }
+                            : null,
+                        swarm_board = spaceOptions.SwarmBoard,
+                        hierarchical_delegation = spaceOptions.HierarchicalDelegation,
+                        peer_delegation = spaceOptions.PeerDelegation,
+                        strict_review_gate = spaceOptions.StrictReviewGate,
+                        persistent_run = spaceOptions.PersistentRun,
+                        max_parallel_workers = spaceOptions.MaxParallelWorkers,
+                        max_worker_turns = spaceOptions.MaxWorkerTurns
                     }
                 };
             }

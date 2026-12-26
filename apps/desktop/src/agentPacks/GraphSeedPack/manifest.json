@@ -6,7 +6,7 @@
     "owner": "tinadec",
     "product_id": "tinadec-core",
     "name": "GraphSeedPack",
-    "version": "4.0.7",
+    "version": "4.1.0",
     "description": "DmaEA Agent Pack (v4.0.0): 9 canonical built-in modes (Solo, Plan, Team, Review, Spec, Correction, Graph, Workflow, ArtEx), 10 agents, canonical slugs (team, graph, workflow), unified English display names across all resources and locales, deduplicated prompt layers, and aligned default_options/orchestration boundaries."
   },
   "compatibility": {
@@ -1439,6 +1439,262 @@
               "intent-contract": "Контракт намерения: в каждом intent обязательны goal, target, assets, success_criteria, evidence_needed и приоритет.\nОдно намерение соответствует одному независимо проверяемому результату. Планировщик обновляет реестр через plan_ledger_update, запускает независимые готовые намерения пакетами на artex_worker / artex_verifier через team_spawn, собирает результаты через team_wait и синхронизирует блокеры или смену курса через team_message. Не дублируй намерения для уже покрытых активов и подтверждённых выводов; останавливайся при достижении покрытия и отсутствии новых гипотез.",
               "evidence-rules": "Правила доказательств: каждый finding обязан иметь проверяемые evidence_refs (абсолютный путь и строки файла, вывод команды, SHA коммита, URL, id результата инструмента); наблюдение без ссылки фиксируется только как hint.\nРезультаты инструментов имеют три состояния: ok — успех; blocked — отказ политики или одобрения (не повторяй в обход); только error можно повторять согласно retryable. Все записи проходят одобрение человека.\nПри конфликте вывода с доказательствами приоритет у проверяемых доказательств; непроверенное явно помечай как неподтверждённое.",
               "coverage-rules": "Правила покрытия: перед завершением проверь реестр активов через exploration_coverage. Покрытые активы должны ссылаться на конкретные узлы и доказательства; для непокрытых явно укажи причину (недостижим, отклонён, вне области, нет метода).\nСтрой итоговый ответ по схеме «подтверждённые факты (с evidence_refs) → непокрытые активы и открытые гипотезы → рекомендуемые следующие шаги», не выдавая пробелы за выполненную работу."
+            }
+          }
+        }
+      },
+      {
+        "resource_key": "assistant-base",
+        "slug": "assistant-base",
+        "display_name": "Assistant Pipeline",
+        "description": "单模型直接完成日常工作，并在关键架构决策、疑难排查或边界验证时通过 consult_advisor 向更强的顾问模型请教。",
+        "graph": {
+          "nodes": [
+            {
+              "id": "template",
+              "type": "template",
+              "config": {
+                "content": "本模式是助理模式（Assistant）：你是与用户直接对话并负责落地执行的主工作模型。常规阅读、修改、命令验证由你直接完成（先读后改，replace_lines 传 line_hash，insert_line / delete_line 传 file_hash），同时你拥有顾问咨询工具 consult_advisor，可在关键节点向更强的顾问模型请教。\n何时调用 consult_advisor：①遇到架构取舍、复杂状态机或潜在回归风险需要第二意见；②排查疑难 bug 两次尝试未果需要独立视角；③准备进行跨模块重构前确认边界条件。调用时提供清晰的问题、已核实的上下文与关键文件路径/证据，拿到顾问建议后由你结合代码事实落地并自验。\n需要并行只读调研或隔离尝试时，也可按需使用 team_spawn(mode=\"ephemeral\")。共同底线：先读后写，所有写操作与命令遵守审批，路径一律传工作区内的绝对路径。"
+              }
+            },
+            {
+              "id": "assemble",
+              "type": "assemble"
+            }
+          ],
+          "edges": [
+            {
+              "source": "template",
+              "target": "assemble"
+            }
+          ]
+        },
+        "i18n": {
+          "zh-CN": {
+            "display_name": "Assistant Pipeline",
+            "description": "单模型直接完成日常工作，并在关键架构决策、疑难排查或边界验证时通过 consult_advisor 向更强的顾问模型请教。",
+            "templates": {
+              "template": "本模式是助理模式（Assistant）：你是与用户直接对话并负责落地执行的主工作模型。常规阅读、修改、命令验证由你直接完成（先读后改，replace_lines 传 line_hash，insert_line / delete_line 传 file_hash），同时你拥有顾问咨询工具 consult_advisor，可在关键节点向更强的顾问模型请教。\n何时调用 consult_advisor：①遇到架构取舍、复杂状态机或潜在回归风险需要第二意见；②排查疑难 bug 两次尝试未果需要独立视角；③准备进行跨模块重构前确认边界条件。调用时提供清晰的问题、已核实的上下文与关键文件路径/证据，拿到顾问建议后由你结合代码事实落地并自验。\n需要并行只读调研或隔离尝试时，也可按需使用 team_spawn(mode=\"ephemeral\")。共同底线：先读后写，所有写操作与命令遵守审批，路径一律传工作区内的绝对路径。"
+            }
+          },
+          "zh-TW": {
+            "display_name": "Assistant Pipeline",
+            "description": "單模型直接完成日常工作，並在關鍵架構決策、疑難排查或邊界驗證時透過 consult_advisor 向更強的顧問模型請教。",
+            "templates": {
+              "template": "本模式是助理模式（Assistant）：你是與使用者直接對話並負責落地執行的主工作模型。常規閱讀、修改、命令驗證由你直接完成，同時你擁有顧問諮詢工具 consult_advisor，可在關鍵節點向更強的顧問模型請教。\n何時呼叫 consult_advisor：①遇到架構取捨、複雜狀態機或潛在回歸風險需要第二意見；②排查疑難 bug 兩次嘗試未果需要獨立視角；③準備進行跨模組重構前確認邊界條件。呼叫時提供清楚的問題、已核實的上下文與關鍵檔案路徑/證據，拿到顧問建議後由你結合程式碼事實落地並自驗。"
+            }
+          },
+          "en": {
+            "display_name": "Assistant Pipeline",
+            "description": "Direct working model for routine execution with on-demand consultation of a stronger advisor model via consult_advisor.",
+            "templates": {
+              "template": "This mode is Assistant mode: you are the working model talking directly with the user and executing routine reads, edits, and verification yourself, with access to `consult_advisor` to ask a stronger advisor model for guidance.\nWhen to call `consult_advisor`: (1) architectural trade-offs, tricky invariants, or regression risks; (2) stubborn debugging hypotheses; (3) edge-case review before non-trivial edits. Pass a concise question, verified context, and concrete files/evidence, then apply and verify the fix yourself.\nShared baseline: read before editing, honor approvals on mutating calls, and always pass absolute workspace paths."
+            }
+          },
+          "ja": {
+            "display_name": "Assistant Pipeline",
+            "description": "主実行モデルが日常作業を直接担当し、重要な判断や難所では consult_advisor で上位アドバイザーモデルに助言を求めます。",
+            "templates": {
+              "template": "本モードはアシスタントモード（Assistant）である。ユーザーと対話し日常の調査・編集・検証を自ら担いつつ、重要な設計判断や難解なバグ、境界条件の確認時に consult_advisor で上位アドバイザーモデルへ相談できる。具体的な質問と根拠を添えて助言を得て、実装と検証は自分が責任を持って完遂すること。"
+            }
+          },
+          "ru": {
+            "display_name": "Assistant Pipeline",
+            "description": "Рабочая модель выполняет рутину напрямую и при сложных решениях консультируется с более сильной моделью через consult_advisor.",
+            "templates": {
+              "template": "Это режим Assistant: ты — основная рабочая модель, напрямую ведущая диалог и выполняющая чтение, правки и проверки, с доступом к `consult_advisor` для консультаций с более сильной моделью-наставником при архитектурных решениях, сложных багах и проверке крайних случаев. Передавай конкретный вопрос и проверенные факты, затем сам применяй и проверяй решение."
+            }
+          }
+        }
+      },
+      {
+        "resource_key": "orchestrator-base",
+        "slug": "orchestrator-base",
+        "display_name": "Orchestrator Pipeline",
+        "description": "总指挥只做统筹、只读勘察、分层委派与集成验收，绝不直接改代码；支持更高并发、小组负责人二级委派、跨节点协派与严格评审门禁。",
+        "graph": {
+          "nodes": [
+            {
+              "id": "template",
+              "type": "template",
+              "config": {
+                "content": "本模式是指挥模式（Orchestrator）：你是高并发团队总指挥（只读统筹角色），严禁直接修改代码或执行写入命令。\n工作流：①先用只读工具勘察仓库并建立清晰的共享 SessionPlan（team_plan）；②按模块职责使用 team_spawn 委派小组负责人（global_engineering，设置 mode=\"teammate\"、worktree=true 和互不重叠的 write_scope）——负责人可在权限深度内进一步向 search / global_engineering / reviewer 二级分派；必要时也可通过 peer_* 工具向已配对远端节点协派；③使用 team_wait 收集汇报与板面消息，并派发只读 reviewer 进行独立代码审阅；④所有改动必须先通过 team_integrate(action=\"inspect\") 确认无重叠无越界，再执行 team_integrate(action=\"integrate\") 合入，最后经严格监督评审门禁后向用户交付。"
+              }
+            },
+            {
+              "id": "assemble",
+              "type": "assemble"
+            }
+          ],
+          "edges": [
+            {
+              "source": "template",
+              "target": "assemble"
+            }
+          ]
+        },
+        "i18n": {
+          "zh-CN": {
+            "display_name": "Orchestrator Pipeline",
+            "description": "总指挥只做统筹、只读勘察、分层委派与集成验收，绝不直接改代码；支持更高并发、小组负责人二级委派、跨节点协派与严格评审门禁。",
+            "templates": {
+              "template": "本模式是指挥模式（Orchestrator）：你是高并发团队总指挥（只读统筹角色），严禁直接修改代码或执行写入命令。\n工作流：①先用只读工具勘察仓库并建立清晰的共享 SessionPlan（team_plan）；②按模块职责使用 team_spawn 委派小组负责人（global_engineering，设置 mode=\"teammate\"、worktree=true 和互不重叠的 write_scope）——负责人可在权限深度内进一步向 search / global_engineering / reviewer 二级分派；必要时也可通过 peer_* 工具向已配对远端节点协派；③使用 team_wait 收集汇报与板面消息，并派发只读 reviewer 进行独立代码审阅；④所有改动必须先通过 team_integrate(action=\"inspect\") 确认无重叠无越界，再执行 team_integrate(action=\"integrate\") 合入，最后经严格监督评审门禁后向用户交付。"
+            }
+          },
+          "zh-TW": {
+            "display_name": "Orchestrator Pipeline",
+            "description": "總指揮只做統籌、唯讀勘察、分層委派與整合驗收，絕不直接改程式碼；支援高併發、小組負責人二級委派、跨節點協派與嚴格評審門禁。",
+            "templates": {
+              "template": "本模式是指揮模式（Orchestrator）：你是高併發團隊總指揮（唯讀統籌角色），嚴禁直接修改程式碼或執行寫入命令。先唯讀勘察並用 team_plan 建立共享計畫，再透過 team_spawn 委派小組負責人（worktree=true 且 write_scope 互不重疊；負責人可進一步二級分派），搭配只讀 reviewer 獨立審閱與 team_integrate(inspect -> integrate) 安全合入，最後通過嚴格評審門禁交付。"
+            }
+          },
+          "en": {
+            "display_name": "Orchestrator Pipeline",
+            "description": "Read-only conductor orchestrating high-concurrency hierarchical teams, optional peer delegation, isolated worktrees, and strict review gates.",
+            "templates": {
+              "template": "This mode is Orchestrator mode: you are a read-only conductor and must NOT directly mutate files or run mutating shell commands.\nWorkflow: (1) inspect the repo read-only and establish a shared SessionPlan via `team_plan`; (2) delegate module ownership to senior leads (`team_spawn` with `agent_slug=\"global_engineering\"`, `mode=\"teammate\"`, `worktree=true`, and disjoint `write_scope` — leads can sub-delegate focused subtasks within depth ceiling; use `peer_*` when remote nodes are paired); (3) coordinate via `team_wait` / `team_message` and dispatch read-only `reviewer` checks; (4) run `team_integrate(action=\"inspect\")` then `team_integrate(action=\"integrate\")` before passing the strict review gate."
+            }
+          },
+          "ja": {
+            "display_name": "Orchestrator Pipeline",
+            "description": "総指揮は直接編集せず、高並列の階層委譲・ピア委譲・分離 worktree 統合・厳格レビューゲートで統括します。",
+            "templates": {
+              "template": "本モードは指揮モード（Orchestrator）である。総指揮は読み取り専用で直接ファイル変更や破壊的コマンドを行わない。まず調査と team_plan 作成を行い、team_spawn（worktree=true・重複しない write_scope）でリードへ委譲し、reviewer による独立検証と team_integrate（inspect → integrate）を経て厳格レビューゲートを通過させること。"
+            }
+          },
+          "ru": {
+            "display_name": "Orchestrator Pipeline",
+            "description": "Координатор только планирует, делегирует по иерархии (с правом подделегирования лидам), проверяет через reviewer и интегрирует worktree.",
+            "templates": {
+              "template": "Это режим Orchestrator: координатор работает только в режиме чтения и не правит код напрямую. Проведи разведку, создай SessionPlan через `team_plan`, делегируй модули через `team_spawn` (`worktree=true`, непересекающийся `write_scope`; лиды могут подделегировать), организуй проверку через `reviewer` и выполни `team_integrate(inspect -> integrate)` перед строгим контролем ревью."
+            }
+          }
+        }
+      },
+      {
+        "resource_key": "swarm-base",
+        "slug": "swarm-base",
+        "display_name": "Swarm Pipeline",
+        "description": "去中心化蜂群协作：将任务拆解并投入共享原子任务板（team_tasks），多个常驻隔离 worktree 队友自主认领、完成、解锁下游依赖并最终统一集成。",
+        "graph": {
+          "nodes": [
+            {
+              "id": "template",
+              "type": "template",
+              "config": {
+                "content": "本模式是蜂群模式（Swarm）：围绕共享任务板 `team_plan` + `team_tasks` 组织多队友并行自治协作。\n协调者职责：①先用只读工具摸清代码结构，将可并行与有依赖关系的子任务通过 `team_plan(operation=\"replace\", steps=[{id, title, depends_on, status:\"pending\", ...}])` 写入共享任务板；②用 `team_spawn` 组建多枚常驻隔离队友（`mode=\"teammate\"`, `worktree=true`, 互不重叠 `write_scope`），指示每位队友按 `team_tasks(action=\"list\")` -> `claim` -> 实施并验证 -> `complete` 的节奏自主认领并推进被解锁的下游任务；③通过 `team_wait` 观察任务板收口进度，全部完成后执行 `team_integrate(action=\"inspect\")` 与 `team_integrate(action=\"integrate\")` 统一合入。\n队友职责：自主调用 `team_tasks`（支持 list / claim / complete / release）认领与自己 `write_scope` 匹配的可执行任务，完成后及时调用 `complete` 解锁下游并通过 `team_message` 同步关键接口与验证结果。"
+              }
+            },
+            {
+              "id": "assemble",
+              "type": "assemble"
+            }
+          ],
+          "edges": [
+            {
+              "source": "template",
+              "target": "assemble"
+            }
+          ]
+        },
+        "i18n": {
+          "zh-CN": {
+            "display_name": "Swarm Pipeline",
+            "description": "去中心化蜂群协作：将任务拆解并投入共享原子任务板（team_tasks），多个常驻隔离 worktree 队友自主认领、完成、解锁下游依赖并最终统一集成。",
+            "templates": {
+              "template": "本模式是蜂群模式（Swarm）：围绕共享任务板 `team_plan` + `team_tasks` 组织多队友并行自治协作。\n协调者职责：①先用只读工具摸清代码结构，将可并行与有依赖关系的子任务通过 `team_plan(operation=\"replace\", steps=[{id, title, depends_on, status:\"pending\", ...}])` 写入共享任务板；②用 `team_spawn` 组建多枚常驻隔离队友（`mode=\"teammate\"`, `worktree=true`, 互不重叠 `write_scope`），指示每位队友按 `team_tasks(action=\"list\")` -> `claim` -> 实施并验证 -> `complete` 的节奏自主认领并推进被解锁的下游任务；③通过 `team_wait` 观察任务板收口进度，全部完成后执行 `team_integrate(action=\"inspect\")` 与 `team_integrate(action=\"integrate\")` 统一合入。\n队友职责：自主调用 `team_tasks`（支持 list / claim / complete / release）认领与自己 `write_scope` 匹配的可执行任务，完成后及时调用 `complete` 解锁下游并通过 `team_message` 同步关键接口与验证结果。"
+            }
+          },
+          "zh-TW": {
+            "display_name": "Swarm Pipeline",
+            "description": "去中心化蜂群協作：將任務拆解投入共享原子任務板（team_tasks），多位常駐隔離 worktree 隊友自主認領、完成並解鎖下游相依，最後統一整合。",
+            "templates": {
+              "template": "本模式是蜂群模式（Swarm）：圍繞共享任務板 `team_plan` + `team_tasks` 組織多隊友平行自治協作。協調者先唯讀勘察並透過 `team_plan(operation=\"replace\", steps=[...])` 建立附帶 `depends_on` 的任務，再以 `team_spawn(worktree=true)` 派出常駐隊友（互不重疊 `write_scope`）自主用 `team_tasks`（list / claim / complete / release）推進並解鎖下游，最後以 `team_integrate(inspect -> integrate)` 安全合入。"
+            }
+          },
+          "en": {
+            "display_name": "Swarm Pipeline",
+            "description": "Decentralized task-board swarm where persistent worktree teammates autonomously claim, complete, and unlock dependent tasks before integration.",
+            "templates": {
+              "template": "This mode is Swarm mode: coordinate parallel autonomous teammates around the shared `team_plan` + `team_tasks` board.\nLead: (1) inspect the repo read-only and seed atomic tasks with `team_plan(operation=\"replace\", steps=[{id, title, depends_on, status:\"pending\", ...}])`; (2) spawn persistent isolated teammates (`team_spawn` with `mode=\"teammate\"`, `worktree=true`, disjoint `write_scope`) instructed to use `team_tasks` (`list` -> `claim` -> implement/verify -> `complete`) to unlock downstream work; (3) track progress with `team_wait` and integrate cleanly via `team_integrate(action=\"inspect\")` then `integrate`."
+            }
+          },
+          "ja": {
+            "display_name": "Swarm Pipeline",
+            "description": "分散型タスクボード（team_tasks）を中心に、常駐分離 worktree メンバーが自律的にタスクを取得・完了・依存解除し最後に統合します。",
+            "templates": {
+              "template": "本モードはスウォームモード（Swarm）である。共有ボード `team_plan` + `team_tasks` を軸に、協調者が `team_plan(operation=\"replace\")` で `depends_on` 付きタスクを登録し、`team_spawn(worktree=true)`（重複しない `write_scope`）で常駐メンバーを起動する。各メンバーは `team_tasks`（`list` → `claim` → 実装検証 → `complete`）で後続を自動解除し、完了後に `team_integrate(inspect → integrate)` で統合すること。"
+            }
+          },
+          "ru": {
+            "display_name": "Swarm Pipeline",
+            "description": "Децентрализованный рой на базе общей доски `team_tasks`: постоянные исполнители в worktree сами забирают задачи, завершают их и разблокируют зависимые.",
+            "templates": {
+              "template": "Это режим Swarm: параллельная автономная работа вокруг общей доски `team_plan` + `team_tasks`. Координатор изучает репозиторий, публикует задачи с `depends_on` через `team_plan(operation=\"replace\")`, запускает постоянных исполнителей (`team_spawn`, `worktree=true`, непересекающийся `write_scope`), которые сами выполняют `team_tasks` (`list` -> `claim` -> `complete`), после чего координатор выполняет `team_integrate(inspect -> integrate)`."
+            }
+          }
+        }
+      },
+      {
+        "resource_key": "persistent-base",
+        "slug": "persistent-base",
+        "display_name": "Persistent Pipeline",
+        "description": "长周期自治执行模式：先立清晰计划再稳步推进，具备扩展轮次预算、深度上下文记忆策展与未完成计划自动续推保护。",
+        "graph": {
+          "nodes": [
+            {
+              "id": "template",
+              "type": "template",
+              "config": {
+                "content": "本模式是持久模式（Persistent）：面向复杂、多阶段的长周期交付任务。\n执行规范：①先只读摸清现状，在首次写操作前务必通过 `team_plan(operation=\"replace\", steps=[...])` 制定清晰的分步执行计划（每步含明确验证目标）；②逐步推进、实时用 `team_plan(operation=\"update_step\", steps=[...])` 将已完成步骤标记为 `completed`，切忌在仍有 `pending` / `in_progress` 步骤时草率收尾（若仍有未完成步骤，引擎将自动续推直至全部完成或确认阻塞）；③长链路中善用 `deep_curator` 深度记忆策展与 `recall_conversation_history` 回溯关键事实，保持上下文清晰不漂移；④必要时可派发临时只读检索或并行执行助手加速，所有写操作与命令遵守审批，最终给出完整核查证据。"
+              }
+            },
+            {
+              "id": "assemble",
+              "type": "assemble"
+            }
+          ],
+          "edges": [
+            {
+              "source": "template",
+              "target": "assemble"
+            }
+          ]
+        },
+        "i18n": {
+          "zh-CN": {
+            "display_name": "Persistent Pipeline",
+            "description": "长周期自治执行模式：先立清晰计划再稳步推进，具备扩展轮次预算、深度上下文记忆策展与未完成计划自动续推保护。",
+            "templates": {
+              "template": "本模式是持久模式（Persistent）：面向复杂、多阶段的长周期交付任务。\n执行规范：①先只读摸清现状，在首次写操作前务必通过 `team_plan(operation=\"replace\", steps=[...])` 制定清晰的分步执行计划（每步含明确验证目标）；②逐步推进、实时用 `team_plan(operation=\"update_step\", steps=[...])` 将已完成步骤标记为 `completed`，切忌在仍有 `pending` / `in_progress` 步骤时草率收尾（若仍有未完成步骤，引擎将自动续推直至全部完成或确认阻塞）；③长链路中善用 `deep_curator` 深度记忆策展与 `recall_conversation_history` 回溯关键事实，保持上下文清晰不漂移；④必要时可派发临时只读检索或并行执行助手加速，所有写操作与命令遵守审批，最终给出完整核查证据。"
+            }
+          },
+          "zh-TW": {
+            "display_name": "Persistent Pipeline",
+            "description": "長週期自治執行模式：先立清楚計畫再穩步推進，具備擴展輪次預算、深度上下文記憶策展與未完成計畫自動續推保護。",
+            "templates": {
+              "template": "本模式是持久模式（Persistent）：面向複雜、多階段的長週期交付任務。先唯讀釐清現狀，首次寫操作前以 `team_plan(operation=\"replace\")` 建立明確分步計畫，逐步推進並即時以 `team_plan(operation=\"update_step\")` 更新每步狀態；若有步驟仍處於 pending/in_progress，引擎將自動續推直至全部完成與驗證或確認阻塞。"
+            }
+          },
+          "en": {
+            "display_name": "Persistent Pipeline",
+            "description": "Long-horizon autonomous execution with plan-first tracking, extended turn budgets, deep_curator memory, and automatic continuation on unfinished plan steps.",
+            "templates": {
+              "template": "This mode is Persistent mode for multi-stage, long-horizon delivery.\nDiscipline: (1) inspect read-only first and establish an explicit checklist via `team_plan(operation=\"replace\")` before your first mutation; (2) execute systematically, verifying each step and marking it `completed` via `team_plan(operation=\"update_step\")` (if pending/in_progress steps remain, the engine will automatically continue your loop until all steps finish or a true blocker is reported); (3) leverage `deep_curator` memory and `recall_conversation_history` to preserve exact facts across long sessions."
+            }
+          },
+          "ja": {
+            "display_name": "Persistent Pipeline",
+            "description": "長期自律実行モード：計画先行・拡張ターン予算・deep_curator 記憶整理・未完了ステップ自動継続で着実に完遂します。",
+            "templates": {
+              "template": "本モードは持続モード（Persistent）である。まず読み取り調査のうえ初回変更前に `team_plan(operation=\"replace\")` で具体的な手順計画を作成し、各ステップを検証しながら着実に `team_plan(operation=\"update_step\")` で `completed` へ更新すること。未完了ステップが残る場合はエンジンが自動で継続を促すため、全工程の完了または明確なブロッカー報告までやり遂げること。"
+            }
+          },
+          "ru": {
+            "display_name": "Persistent Pipeline",
+            "description": "Длительный автономный режим: сначала план, расширенный бюджет шагов, глубокое кураторство контекста и автопродолжение незавершённых шагов.",
+            "templates": {
+              "template": "Это режим Persistent для длительных многоэтапных задач. Сначала проведи разведку и создай явный план через `team_plan(operation=\"replace\")` до первой правки; выполняй шаги последовательно с проверкой и обновлением статусов через `team_plan(operation=\"update_step\")` (при незавершённых шагах движок автоматически продолжит цикл до полного завершения или подтверждённого блокера)."
             }
           }
         }
@@ -3377,6 +3633,919 @@
           "ru": {
             "display_name": "ArtEx",
             "description": "Планировщик ведёт рабочих по evidence, ссылки."
+          }
+        }
+      },
+      {
+        "resource_key": "assistant",
+        "slug": "assistant",
+        "display_name": "Assistant",
+        "description": "单模型直做，关键节点随时向更强顾问模型请教。",
+        "prompt_pipeline_ref": "prompt:assistant-base",
+        "orchestration_tier": "solo_dispatch",
+        "default_options": {
+          "plan_first": false,
+          "spec_enabled": false,
+          "multi_agent": true,
+          "bulletin_board": false,
+          "worktree": false,
+          "advisor_enabled": true
+        },
+        "nodes": [
+          {
+            "node_key": "meeting",
+            "agent_ref": "agent:meeting",
+            "layer": "operation",
+            "label": "Assistant",
+            "config": {
+              "conversation": true
+            },
+            "relationship": {
+              "duty": "亲自阅读代码、改动文件并运行验证；在架构决策、复杂排查或关键边界处调用 consult_advisor 向顾问模型请教。",
+              "inputs_outputs": {
+                "receives": "user goal",
+                "returns": "final answer"
+              },
+              "allowed_dispatch_targets": [
+                "search",
+                "global_engineering"
+              ],
+              "success_criteria": [
+                "自己做的与派出去的工作都在运行证据里可追溯",
+                "目标被满足或明确向用户说明阻塞"
+              ],
+              "agent_types": [
+                "search",
+                "global_engineering"
+              ]
+            },
+            "position": null,
+            "i18n": {
+              "zh-CN": {
+                "label": "Assistant"
+              },
+              "zh-TW": {
+                "label": "Assistant"
+              },
+              "en": {
+                "label": "Assistant"
+              },
+              "ja": {
+                "label": "Assistant"
+              },
+              "ru": {
+                "label": "Assistant"
+              }
+            }
+          }
+        ],
+        "edges": [],
+        "bindings": [
+          {
+            "node_key": "meeting",
+            "agent_ref": "agent:meeting",
+            "tool_switches": {
+              "spec_propose": false
+            },
+            "envelope": {
+              "resources": {
+                "read": [
+                  ""
+                ],
+                "write": [
+                  ""
+                ]
+              },
+              "spawn": {
+                "max_depth": 1,
+                "max_agents_per_run": 8,
+                "max_parallel_workers": 4
+              }
+            },
+            "includes_core_reserved": false,
+            "duty_description_ref": "graphseed://relationship/meeting"
+          },
+          {
+            "agent_ref": "agent:search",
+            "tool_switches": {},
+            "envelope": {
+              "resources": {
+                "read": [
+                  ""
+                ]
+              }
+            },
+            "includes_core_reserved": false
+          },
+          {
+            "agent_ref": "agent:global_engineering",
+            "tool_switches": {},
+            "envelope": {
+              "resources": {
+                "read": [
+                  ""
+                ],
+                "write": [
+                  ""
+                ]
+              }
+            },
+            "includes_core_reserved": false
+          }
+        ],
+        "canvas_layout": {},
+        "i18n": {
+          "zh-CN": {
+            "display_name": "Assistant",
+            "description": "单模型直做，关键节点随时向更强顾问模型请教。"
+          },
+          "zh-TW": {
+            "display_name": "Assistant",
+            "description": "單模型直作，關鍵節點隨時向更強顧問模型請教。"
+          },
+          "en": {
+            "display_name": "Assistant",
+            "description": "Direct model with on-demand advisor guidance."
+          },
+          "ja": {
+            "display_name": "Assistant",
+            "description": "主モデルが直行し要所で上位顧問へ相談。"
+          },
+          "ru": {
+            "display_name": "Assistant",
+            "description": "Прямая работа + консультации с наставником."
+          }
+        }
+      },
+      {
+        "resource_key": "orchestrator",
+        "slug": "orchestrator",
+        "display_name": "Orchestrator",
+        "description": "高并发分层指挥：只统筹不直改，含严格评审门禁。",
+        "prompt_pipeline_ref": "prompt:orchestrator-base",
+        "orchestration_tier": "free_form",
+        "default_options": {
+          "plan_first": false,
+          "spec_enabled": false,
+          "multi_agent": true,
+          "bulletin_board": true,
+          "worktree": true,
+          "hierarchical_delegation": true,
+          "peer_delegation": true,
+          "strict_review_gate": true,
+          "max_parallel_workers": 6
+        },
+        "nodes": [
+          {
+            "node_key": "meeting",
+            "agent_ref": "agent:meeting",
+            "layer": "operation",
+            "label": "Orchestrator",
+            "config": {
+              "conversation": true
+            },
+            "relationship": {
+              "duty": "只读统筹全局：建立 SessionPlan，高并发分派隔离 worktree 小组负责人（支持二级分派与跨节点协派），经独立 reviewer 与 team_integrate 门禁验收。",
+              "inputs_outputs": {
+                "receives": "user goal",
+                "returns": "verified integrated answer"
+              },
+              "allowed_dispatch_targets": [
+                "search",
+                "global_engineering",
+                "reviewer"
+              ],
+              "success_criteria": [
+                "派发前已通过只读工具核实真实文件与约束",
+                "并发写队友持有互不重叠的 write_scope 且经 team_integrate 合并门禁检查",
+                "目标被满足或明确向用户说明阻塞"
+              ],
+              "agent_types": [
+                "search",
+                "global_engineering",
+                "reviewer"
+              ]
+            },
+            "position": null,
+            "i18n": {
+              "zh-CN": {
+                "label": "Orchestrator"
+              },
+              "zh-TW": {
+                "label": "Orchestrator"
+              },
+              "en": {
+                "label": "Orchestrator"
+              },
+              "ja": {
+                "label": "Orchestrator"
+              },
+              "ru": {
+                "label": "Orchestrator"
+              }
+            }
+          },
+          {
+            "node_key": "governance_reviewer",
+            "agent_ref": "agent:governance_reviewer",
+            "layer": "operation",
+            "label": "Governance Reviewer",
+            "config": {},
+            "relationship": {
+              "duty": "监听资源冲突与越界写入，读取会话全图与历史证据，通过 team_message 向协调者或当事队友发出带证据的冲突告警与单条建议动作。",
+              "inputs_outputs": {
+                "receives": "lease_conflict notices + session graph",
+                "returns": "evidence-backed conflict alerts via team_message"
+              },
+              "allowed_dispatch_targets": [],
+              "success_criteria": [
+                "每条告警都指向具体对象并附带可回查证据",
+                "不改代码、不派发且不越过任何租约或审批"
+              ],
+              "agent_types": [],
+              "subscriptions": [
+                "lease_conflict"
+              ]
+            },
+            "position": null,
+            "i18n": {
+              "zh-CN": {
+                "label": "Governance Reviewer"
+              },
+              "zh-TW": {
+                "label": "Governance Reviewer"
+              },
+              "en": {
+                "label": "Governance Reviewer"
+              },
+              "ja": {
+                "label": "Governance Reviewer"
+              },
+              "ru": {
+                "label": "Governance Reviewer"
+              }
+            }
+          },
+          {
+            "node_key": "context_compressor",
+            "agent_ref": "agent:context_compressor",
+            "layer": "operation",
+            "label": "Context Compressor",
+            "config": {},
+            "relationship": {
+              "duty": "在任务结束与 run 收尾时将历史上下文压成结构化摘要并标明消息水位，必要时用 recall_conversation_history 核对原话，绝不虚构事实。",
+              "inputs_outputs": {
+                "receives": "session context + task/run facts",
+                "returns": "structured summary patch"
+              },
+              "allowed_dispatch_targets": [],
+              "success_criteria": [
+                "摘要严格保留目标、约束、决策与审批结论",
+                "不虚构事实并标明覆盖消息水位"
+              ],
+              "agent_types": []
+            },
+            "position": null,
+            "i18n": {
+              "zh-CN": {
+                "label": "Context Compressor"
+              },
+              "zh-TW": {
+                "label": "Context Compressor"
+              },
+              "en": {
+                "label": "Context Compressor"
+              },
+              "ja": {
+                "label": "Context Compressor"
+              },
+              "ru": {
+                "label": "Context Compressor"
+              }
+            }
+          }
+        ],
+        "edges": [],
+        "bindings": [
+          {
+            "node_key": "meeting",
+            "agent_ref": "agent:meeting",
+            "duty_description_ref": "graphseed://relationship/meeting",
+            "tool_switches": {
+              "browser_batch": false,
+              "browser_click": false,
+              "browser_dialog": false,
+              "browser_download_save": false,
+              "browser_finish": false,
+              "browser_handoff": false,
+              "browser_history": false,
+              "browser_navigate": false,
+              "browser_press": false,
+              "browser_profiles_list": false,
+              "browser_run": false,
+              "browser_screenshot": false,
+              "browser_scroll": false,
+              "browser_snapshot": false,
+              "browser_tab_close": false,
+              "browser_tab_open": false,
+              "browser_tab_select": false,
+              "browser_tabs_list": false,
+              "browser_takeover": false,
+              "browser_type": false,
+              "browser_upload": false,
+              "browser_wait": false,
+              "delete_line": false,
+              "environment_acquire": false,
+              "environment_release": false,
+              "git_commit": false,
+              "git_worktree_create": false,
+              "git_worktree_remove": false,
+              "insert_line": false,
+              "replace_lines": false,
+              "shell": false,
+              "spec_propose": false,
+              "write_file": false
+            },
+            "envelope": {
+              "resources": {
+                "read": [
+                  ""
+                ]
+              },
+              "spawn": {
+                "max_depth": 2,
+                "max_agents_per_run": 8,
+                "max_parallel_workers": 4
+              }
+            },
+            "includes_core_reserved": false
+          },
+          {
+            "node_key": "governance_reviewer",
+            "agent_ref": "agent:governance_reviewer",
+            "duty_description_ref": "graphseed://relationship/governance_reviewer",
+            "tool_switches": {},
+            "envelope": {},
+            "includes_core_reserved": false
+          },
+          {
+            "node_key": "context_compressor",
+            "agent_ref": "agent:context_compressor",
+            "duty_description_ref": "graphseed://relationship/context_compressor",
+            "tool_switches": {},
+            "envelope": {},
+            "includes_core_reserved": false
+          },
+          {
+            "agent_ref": "agent:search",
+            "tool_switches": {},
+            "envelope": {
+              "resources": {
+                "read": [
+                  ""
+                ]
+              }
+            },
+            "includes_core_reserved": false
+          },
+          {
+            "agent_ref": "agent:global_engineering",
+            "tool_switches": {},
+            "envelope": {
+              "resources": {
+                "read": [
+                  ""
+                ],
+                "write": [
+                  ""
+                ]
+              }
+            },
+            "includes_core_reserved": false
+          },
+          {
+            "agent_ref": "agent:reviewer",
+            "tool_switches": {},
+            "envelope": {
+              "resources": {
+                "read": [
+                  ""
+                ]
+              }
+            },
+            "includes_core_reserved": false
+          }
+        ],
+        "canvas_layout": {},
+        "i18n": {
+          "zh-CN": {
+            "display_name": "Orchestrator",
+            "description": "高并发分层指挥：只统筹不直改，含严格评审门禁。"
+          },
+          "zh-TW": {
+            "display_name": "Orchestrator",
+            "description": "高併發分層指揮：只統籌不直改，含嚴格評審門禁。"
+          },
+          "en": {
+            "display_name": "Orchestrator",
+            "description": "Hierarchical conductor with strict review gate."
+          },
+          "ja": {
+            "display_name": "Orchestrator",
+            "description": "高並列の階層指揮と厳格レビューゲート。"
+          },
+          "ru": {
+            "display_name": "Orchestrator",
+            "description": "Иерархический дирижёр со строгим ревью."
+          }
+        }
+      },
+      {
+        "resource_key": "swarm",
+        "slug": "swarm",
+        "display_name": "Swarm",
+        "description": "去中心化蜂群：共享任务板自主认领与并发推进。",
+        "prompt_pipeline_ref": "prompt:swarm-base",
+        "orchestration_tier": "free_form",
+        "default_options": {
+          "plan_first": false,
+          "spec_enabled": false,
+          "multi_agent": true,
+          "bulletin_board": true,
+          "worktree": true,
+          "swarm_board": true,
+          "max_parallel_workers": 6
+        },
+        "nodes": [
+          {
+            "node_key": "meeting",
+            "agent_ref": "agent:meeting",
+            "layer": "operation",
+            "label": "Swarm Lead",
+            "config": {
+              "conversation": true
+            },
+            "relationship": {
+              "duty": "只读勘察并用 team_plan(operation=\"replace\") 写入带 depends_on 的原子任务，组建多枚常驻 worktree 队友（互不重叠 write_scope）自主通过 team_tasks 认领与解锁下游，收口后通过 team_integrate 合入。",
+              "inputs_outputs": {
+                "receives": "user goal",
+                "returns": "verified integrated answer"
+              },
+              "allowed_dispatch_targets": [
+                "search",
+                "global_engineering",
+                "reviewer"
+              ],
+              "success_criteria": [
+                "派发前已通过只读工具核实真实文件与约束",
+                "并发写队友持有互不重叠的 write_scope 且经 team_integrate 合并门禁检查",
+                "目标被满足或明确向用户说明阻塞"
+              ],
+              "agent_types": [
+                "search",
+                "global_engineering",
+                "reviewer"
+              ]
+            },
+            "position": null,
+            "i18n": {
+              "zh-CN": {
+                "label": "Swarm Lead"
+              },
+              "zh-TW": {
+                "label": "Swarm Lead"
+              },
+              "en": {
+                "label": "Swarm Lead"
+              },
+              "ja": {
+                "label": "Swarm Lead"
+              },
+              "ru": {
+                "label": "Swarm Lead"
+              }
+            }
+          },
+          {
+            "node_key": "governance_reviewer",
+            "agent_ref": "agent:governance_reviewer",
+            "layer": "operation",
+            "label": "Governance Reviewer",
+            "config": {},
+            "relationship": {
+              "duty": "监听资源冲突与越界写入，读取会话全图与历史证据，通过 team_message 向协调者或当事队友发出带证据的冲突告警与单条建议动作。",
+              "inputs_outputs": {
+                "receives": "lease_conflict notices + session graph",
+                "returns": "evidence-backed conflict alerts via team_message"
+              },
+              "allowed_dispatch_targets": [],
+              "success_criteria": [
+                "每条告警都指向具体对象并附带可回查证据",
+                "不改代码、不派发且不越过任何租约或审批"
+              ],
+              "agent_types": [],
+              "subscriptions": [
+                "lease_conflict"
+              ]
+            },
+            "position": null,
+            "i18n": {
+              "zh-CN": {
+                "label": "Governance Reviewer"
+              },
+              "zh-TW": {
+                "label": "Governance Reviewer"
+              },
+              "en": {
+                "label": "Governance Reviewer"
+              },
+              "ja": {
+                "label": "Governance Reviewer"
+              },
+              "ru": {
+                "label": "Governance Reviewer"
+              }
+            }
+          },
+          {
+            "node_key": "context_compressor",
+            "agent_ref": "agent:context_compressor",
+            "layer": "operation",
+            "label": "Context Compressor",
+            "config": {},
+            "relationship": {
+              "duty": "在任务结束与 run 收尾时将历史上下文压成结构化摘要并标明消息水位，必要时用 recall_conversation_history 核对原话，绝不虚构事实。",
+              "inputs_outputs": {
+                "receives": "session context + task/run facts",
+                "returns": "structured summary patch"
+              },
+              "allowed_dispatch_targets": [],
+              "success_criteria": [
+                "摘要严格保留目标、约束、决策与审批结论",
+                "不虚构事实并标明覆盖消息水位"
+              ],
+              "agent_types": []
+            },
+            "position": null,
+            "i18n": {
+              "zh-CN": {
+                "label": "Context Compressor"
+              },
+              "zh-TW": {
+                "label": "Context Compressor"
+              },
+              "en": {
+                "label": "Context Compressor"
+              },
+              "ja": {
+                "label": "Context Compressor"
+              },
+              "ru": {
+                "label": "Context Compressor"
+              }
+            }
+          }
+        ],
+        "edges": [],
+        "bindings": [
+          {
+            "node_key": "meeting",
+            "agent_ref": "agent:meeting",
+            "duty_description_ref": "graphseed://relationship/meeting",
+            "tool_switches": {
+              "browser_batch": false,
+              "browser_click": false,
+              "browser_dialog": false,
+              "browser_download_save": false,
+              "browser_finish": false,
+              "browser_handoff": false,
+              "browser_history": false,
+              "browser_navigate": false,
+              "browser_press": false,
+              "browser_profiles_list": false,
+              "browser_run": false,
+              "browser_screenshot": false,
+              "browser_scroll": false,
+              "browser_snapshot": false,
+              "browser_tab_close": false,
+              "browser_tab_open": false,
+              "browser_tab_select": false,
+              "browser_tabs_list": false,
+              "browser_takeover": false,
+              "browser_type": false,
+              "browser_upload": false,
+              "browser_wait": false,
+              "delete_line": false,
+              "environment_acquire": false,
+              "environment_release": false,
+              "git_commit": false,
+              "git_worktree_create": false,
+              "git_worktree_remove": false,
+              "insert_line": false,
+              "replace_lines": false,
+              "shell": false,
+              "spec_propose": false,
+              "write_file": false
+            },
+            "envelope": {
+              "resources": {
+                "read": [
+                  ""
+                ]
+              },
+              "spawn": {
+                "max_depth": 2,
+                "max_agents_per_run": 8,
+                "max_parallel_workers": 4
+              }
+            },
+            "includes_core_reserved": false
+          },
+          {
+            "node_key": "governance_reviewer",
+            "agent_ref": "agent:governance_reviewer",
+            "duty_description_ref": "graphseed://relationship/governance_reviewer",
+            "tool_switches": {},
+            "envelope": {},
+            "includes_core_reserved": false
+          },
+          {
+            "node_key": "context_compressor",
+            "agent_ref": "agent:context_compressor",
+            "duty_description_ref": "graphseed://relationship/context_compressor",
+            "tool_switches": {},
+            "envelope": {},
+            "includes_core_reserved": false
+          },
+          {
+            "agent_ref": "agent:search",
+            "tool_switches": {},
+            "envelope": {
+              "resources": {
+                "read": [
+                  ""
+                ]
+              }
+            },
+            "includes_core_reserved": false
+          },
+          {
+            "agent_ref": "agent:global_engineering",
+            "tool_switches": {},
+            "envelope": {
+              "resources": {
+                "read": [
+                  ""
+                ],
+                "write": [
+                  ""
+                ]
+              }
+            },
+            "includes_core_reserved": false
+          },
+          {
+            "agent_ref": "agent:reviewer",
+            "tool_switches": {},
+            "envelope": {
+              "resources": {
+                "read": [
+                  ""
+                ]
+              }
+            },
+            "includes_core_reserved": false
+          }
+        ],
+        "canvas_layout": {},
+        "i18n": {
+          "zh-CN": {
+            "display_name": "Swarm",
+            "description": "去中心化蜂群：共享任务板自主认领与并发推进。"
+          },
+          "zh-TW": {
+            "display_name": "Swarm",
+            "description": "去中心化蜂群：共享任務板自主認領與併發推進。"
+          },
+          "en": {
+            "display_name": "Swarm",
+            "description": "Autonomous swarm on shared worktree task board."
+          },
+          "ja": {
+            "display_name": "Swarm",
+            "description": "共有タスクボードで自律協働する蜂群モード。"
+          },
+          "ru": {
+            "display_name": "Swarm",
+            "description": "Автономный рой на общей доске в worktree."
+          }
+        }
+      },
+      {
+        "resource_key": "persistent",
+        "slug": "persistent",
+        "display_name": "Persistent",
+        "description": "长周期自治续航：计划先行、深记忆与自动续推。",
+        "prompt_pipeline_ref": "prompt:persistent-base",
+        "orchestration_tier": "solo_dispatch",
+        "default_options": {
+          "plan_first": true,
+          "spec_enabled": false,
+          "multi_agent": true,
+          "bulletin_board": false,
+          "worktree": false,
+          "persistent_run": true,
+          "max_worker_turns": 64,
+          "context_strategy": "deep_curator",
+          "context_advanced": {
+            "recall_fidelity": "verbatim_first",
+            "allow_cross_session_recall": true,
+            "evolution_mode": "auto_evolve"
+          }
+        },
+        "nodes": [
+          {
+            "node_key": "meeting",
+            "agent_ref": "agent:meeting",
+            "layer": "operation",
+            "label": "Persistent Master",
+            "config": {
+              "conversation": true
+            },
+            "relationship": {
+              "duty": "长周期自治推进：先用 team_plan 立计划再改动，稳步验证并更新步骤状态，在扩展轮次与深度记忆策展支持下持续完成复杂多阶段交付。",
+              "inputs_outputs": {
+                "receives": "user goal",
+                "returns": "final answer"
+              },
+              "allowed_dispatch_targets": [
+                "search",
+                "global_engineering",
+                "reviewer"
+              ],
+              "success_criteria": [
+                "自己做的与派出去的工作都在运行证据里可追溯",
+                "目标被满足或明确向用户说明阻塞"
+              ],
+              "agent_types": [
+                "search",
+                "global_engineering",
+                "reviewer"
+              ]
+            },
+            "position": null,
+            "i18n": {
+              "zh-CN": {
+                "label": "Persistent Master"
+              },
+              "zh-TW": {
+                "label": "Persistent Master"
+              },
+              "en": {
+                "label": "Persistent Master"
+              },
+              "ja": {
+                "label": "Persistent Master"
+              },
+              "ru": {
+                "label": "Persistent Master"
+              }
+            }
+          },
+          {
+            "node_key": "context_compressor",
+            "agent_ref": "agent:context_compressor",
+            "layer": "operation",
+            "label": "Context Compressor",
+            "config": {},
+            "relationship": {
+              "duty": "在任务结束与 run 收尾时将历史上下文压成结构化摘要并标明消息水位，必要时用 recall_conversation_history 核对原话，绝不虚构事实。",
+              "inputs_outputs": {
+                "receives": "session context + task/run facts",
+                "returns": "structured summary patch"
+              },
+              "allowed_dispatch_targets": [],
+              "success_criteria": [
+                "摘要严格保留目标、约束、决策与审批结论",
+                "不虚构事实并标明覆盖消息水位"
+              ],
+              "agent_types": []
+            },
+            "position": null,
+            "i18n": {
+              "zh-CN": {
+                "label": "Context Compressor"
+              },
+              "zh-TW": {
+                "label": "Context Compressor"
+              },
+              "en": {
+                "label": "Context Compressor"
+              },
+              "ja": {
+                "label": "Context Compressor"
+              },
+              "ru": {
+                "label": "Context Compressor"
+              }
+            }
+          }
+        ],
+        "edges": [],
+        "bindings": [
+          {
+            "node_key": "meeting",
+            "agent_ref": "agent:meeting",
+            "tool_switches": {
+              "spec_propose": false
+            },
+            "envelope": {
+              "resources": {
+                "read": [
+                  ""
+                ],
+                "write": [
+                  ""
+                ]
+              },
+              "spawn": {
+                "max_depth": 1,
+                "max_agents_per_run": 8,
+                "max_parallel_workers": 4
+              }
+            },
+            "includes_core_reserved": false,
+            "duty_description_ref": "graphseed://relationship/meeting"
+          },
+          {
+            "agent_ref": "agent:search",
+            "tool_switches": {},
+            "envelope": {
+              "resources": {
+                "read": [
+                  ""
+                ]
+              }
+            },
+            "includes_core_reserved": false
+          },
+          {
+            "agent_ref": "agent:global_engineering",
+            "tool_switches": {},
+            "envelope": {
+              "resources": {
+                "read": [
+                  ""
+                ],
+                "write": [
+                  ""
+                ]
+              }
+            },
+            "includes_core_reserved": false
+          },
+          {
+            "node_key": "context_compressor",
+            "agent_ref": "agent:context_compressor",
+            "duty_description_ref": "graphseed://relationship/context_compressor",
+            "tool_switches": {},
+            "envelope": {},
+            "includes_core_reserved": false
+          },
+          {
+            "agent_ref": "agent:reviewer",
+            "tool_switches": {},
+            "envelope": {
+              "resources": {
+                "read": [
+                  ""
+                ]
+              }
+            },
+            "includes_core_reserved": false
+          }
+        ],
+        "canvas_layout": {},
+        "i18n": {
+          "zh-CN": {
+            "display_name": "Persistent",
+            "description": "长周期自治续航：计划先行、深记忆与自动续推。"
+          },
+          "zh-TW": {
+            "display_name": "Persistent",
+            "description": "長週期自治續航：計畫先行、深記憶與自動續推。"
+          },
+          "en": {
+            "display_name": "Persistent",
+            "description": "Long-horizon mode with auto-continue & curator."
+          },
+          "ja": {
+            "display_name": "Persistent",
+            "description": "計画先行・自動継続・深度記憶の持久モード。"
+          },
+          "ru": {
+            "display_name": "Persistent",
+            "description": "Длительный режим с автопродолжением и памятью."
           }
         }
       }

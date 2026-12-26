@@ -125,6 +125,19 @@ public static class TeamToolCatalog
     public static IReadOnlyList<ToolManifestEntryDto> AllManifestEntries() =>
         Entries.Select(ToManifestEntry).ToArray();
 
+    private static readonly Entry ConsultAdvisorEntry = new(
+        CoreVirtualToolPolicy.ConsultAdvisorToolId,
+        "Consult a stronger advisor/mentor model for architectural guidance, debugging hypotheses, edge-case checks, or trade-off analysis without mutating the workspace. "
+        + "Use when stuck, making a key design choice, or verifying a tricky fix before applying it.",
+        Obj(
+            required: ["question"],
+            ("question", Str("Concrete question or decision you need advice on.")),
+            ("context", Str("Relevant background, attempted approaches, error messages, or constraints.")),
+            ("files_or_evidence", ArrStr("Optional relevant file paths, code snippets, or test results to ground the advice."))),
+        Writes: false);
+
+    public static ToolManifestEntryDto ConsultAdvisorManifestEntry() => ToManifestEntry(ConsultAdvisorEntry);
+
     private static ToolManifestEntryDto ToManifestEntry(Entry entry) => new()
     {
         Id = entry.Id,

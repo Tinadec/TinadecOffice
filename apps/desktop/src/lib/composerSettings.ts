@@ -3,10 +3,45 @@ import type { ContextStrategyTier, MemoryEvolutionMode, RecallFidelity } from '@
 import type { PermissionLevel } from '@/types/mode'
 
 export type ContextPolicyParamsOverride = NonNullable<SpaceOptionsDto['context_advanced']>
+export type AdvisorModelSelection = NonNullable<SpaceOptionsDto['advisor_model']>
 
 export interface ModeRuntimePolicyLike {
   kind?: string
   settings?: object | null
+}
+
+export function normalizeAdvisorModel(raw: unknown): AdvisorModelSelection | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const rec = raw as Record<string, unknown>
+  const pid = typeof rec.provider_instance_id === 'string' && rec.provider_instance_id.trim()
+    ? rec.provider_instance_id.trim()
+    : null
+  const model = typeof rec.model === 'string' && rec.model.trim()
+    ? rec.model.trim()
+    : null
+  if (!pid && !model) return null
+  return { provider_instance_id: pid, model }
+}
+
+export function copyAdvisorModel(raw?: AdvisorModelSelection | null): AdvisorModelSelection | null {
+  const normalized = normalizeAdvisorModel(raw)
+  return normalized ? { ...normalized } : null
+}
+
+export function advisorModelEqual(a?: AdvisorModelSelection | null, b?: AdvisorModelSelection | null): boolean {
+  const left = normalizeAdvisorModel(a)
+  const right = normalizeAdvisorModel(b)
+  if (left === null && right === null) return true
+  if (left === null || right === null) return false
+  return (left.provider_instance_id ?? null) === (right.provider_instance_id ?? null)
+    && (left.model ?? null) === (right.model ?? null)
+}
+
+export function normalizeBoundedInt(raw: unknown, min: number, max: number): number | null {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return null
+  const rounded = Math.round(raw)
+  if (rounded < min || rounded > max) return null
+  return rounded
 }
 
 export function normalizeContextStrategy(raw: unknown): ContextStrategyTier | null {
@@ -77,6 +112,15 @@ export function copySpaceOptions(options: SpaceOptionsDto): SpaceOptionsDto {
     ...options,
     context_strategy: normalizeContextStrategy(options.context_strategy),
     context_advanced: copyContextAdvanced(options.context_advanced),
+    advisor_enabled: Boolean(options.advisor_enabled),
+    advisor_model: copyAdvisorModel(options.advisor_model),
+    swarm_board: Boolean(options.swarm_board),
+    hierarchical_delegation: Boolean(options.hierarchical_delegation),
+    peer_delegation: Boolean(options.peer_delegation),
+    strict_review_gate: Boolean(options.strict_review_gate),
+    persistent_run: Boolean(options.persistent_run),
+    max_parallel_workers: normalizeBoundedInt(options.max_parallel_workers, 1, 16),
+    max_worker_turns: normalizeBoundedInt(options.max_worker_turns, 8, 120),
   }
 }
 
@@ -106,6 +150,15 @@ export function defaultSpaceOptions(): SpaceOptionsDto {
     worktree: false,
     context_strategy: null,
     context_advanced: null,
+    advisor_enabled: false,
+    advisor_model: null,
+    swarm_board: false,
+    hierarchical_delegation: false,
+    peer_delegation: false,
+    strict_review_gate: false,
+    persistent_run: false,
+    max_parallel_workers: null,
+    max_worker_turns: null,
   }
 }
 
@@ -150,6 +203,15 @@ export function resolveModeDefaultSpaceOptions(
       ?? policyStrategy
       ?? (hasExplicitStrategy ? null : legacyStrategy),
     context_advanced: mergedAdvanced,
+    advisor_enabled: Boolean(defaults.advisor_enabled),
+    advisor_model: copyAdvisorModel(defaults.advisor_model),
+    swarm_board: Boolean(defaults.swarm_board),
+    hierarchical_delegation: Boolean(defaults.hierarchical_delegation),
+    peer_delegation: Boolean(defaults.peer_delegation),
+    strict_review_gate: Boolean(defaults.strict_review_gate),
+    persistent_run: Boolean(defaults.persistent_run),
+    max_parallel_workers: normalizeBoundedInt(defaults.max_parallel_workers, 1, 16),
+    max_worker_turns: normalizeBoundedInt(defaults.max_worker_turns, 8, 120),
   }
 }
 
@@ -164,6 +226,15 @@ export function spaceOptionsEqual(a?: Partial<SpaceOptionsDto> | null, b?: Parti
     && (left.workflow_mode_version_id ?? null) === (right.workflow_mode_version_id ?? null)
     && (left.context_strategy ?? null) === (right.context_strategy ?? null)
     && contextAdvancedEqual(left.context_advanced, right.context_advanced)
+    && Boolean(left.advisor_enabled) === Boolean(right.advisor_enabled)
+    && advisorModelEqual(left.advisor_model, right.advisor_model)
+    && Boolean(left.swarm_board) === Boolean(right.swarm_board)
+    && Boolean(left.hierarchical_delegation) === Boolean(right.hierarchical_delegation)
+    && Boolean(left.peer_delegation) === Boolean(right.peer_delegation)
+    && Boolean(left.strict_review_gate) === Boolean(right.strict_review_gate)
+    && Boolean(left.persistent_run) === Boolean(right.persistent_run)
+    && (left.max_parallel_workers ?? null) === (right.max_parallel_workers ?? null)
+    && (left.max_worker_turns ?? null) === (right.max_worker_turns ?? null)
 }
 
 export interface ComposerSettings {

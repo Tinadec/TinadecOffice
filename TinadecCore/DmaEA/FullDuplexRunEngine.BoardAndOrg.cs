@@ -264,6 +264,21 @@ internal sealed partial class FullDuplexRunEngine
         return drained;
     }
 
+    private static int ComputeTaskLineageDepth(IReadOnlyList<DurableTaskNode> tasks, DurableTaskNode task)
+    {
+        var depth = 0;
+        var current = task;
+        var visited = new HashSet<Guid> { task.TaskId };
+        while (current.DispatchedByTaskId is { } parentId && visited.Add(parentId))
+        {
+            depth++;
+            var parent = tasks.FirstOrDefault(t => t.TaskId == parentId);
+            if (parent is null) break;
+            current = parent;
+        }
+        return depth;
+    }
+
     private async Task<FullDuplexCheckpointV1> HandleTeamSpawnAsync(
         RunState run,
         FrozenRunConfigurationV1 configuration,
@@ -298,7 +313,7 @@ internal sealed partial class FullDuplexRunEngine
         await using var checkpointGate = await EnterCheckpointGateAsync(runId, cancellationToken).ConfigureAwait(false);
 
         var callerSlug = callerTask.WorkerAgentSlug ?? configuration.Graph?.ConversationTemplateSlug ?? "meeting";
-        var callerDepth = callerTask.DispatchedByTaskId is null ? 0 : 1;
+        var callerDepth = ComputeTaskLineageDepth(checkpoint.Tasks, callerTask);
         var allowedRoster = DispatchRosterForWorker(configuration, callerSlug, callerDepth);
         var matchedTarget = allowedRoster.FirstOrDefault(t => string.Equals(t.Id, agentSlug, StringComparison.OrdinalIgnoreCase));
         if (matchedTarget is null)

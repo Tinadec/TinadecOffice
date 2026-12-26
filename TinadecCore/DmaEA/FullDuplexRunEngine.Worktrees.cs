@@ -256,11 +256,47 @@ internal sealed partial class FullDuplexRunEngine
     {
         missingHandles = [];
         var byHandle = new Dictionary<string, TeammateWorktreeSpec>(StringComparer.OrdinalIgnoreCase);
+        var ownerByPath = new Dictionary<string, (string Handle, bool IsOwner)>(
+            OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        var ownerTaskByHandle = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        foreach (var task in checkpoint.Tasks)
+        {
+            var handle = task.TeammateHandle ?? task.WorkerHandle ?? task.TaskKey;
+            if (!string.IsNullOrWhiteSpace(handle) && task.Worktree)
+                ownerTaskByHandle[handle] = true;
+        }
+
+        static string NormalizeWtPath(string path)
+        {
+            try { return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)); }
+            catch { return path.TrimEnd('/', '\\'); }
+        }
+
+        void RegisterCandidate(string handle, string worktreePath, string? branchName, IReadOnlyList<string>? writeScope, bool isOwner)
+        {
+            var normalized = NormalizeWtPath(worktreePath);
+            if (ownerByPath.TryGetValue(normalized, out var existing))
+            {
+                // Deduplicate inherited child tasks (e.g. read-only ephemeral sub-tasks) that share
+                // the exact same worktree directory as their parent owner so inspect never reports a
+                // false multi-teammate overlap against the same checkout.
+                if (!existing.IsOwner && isOwner)
+                {
+                    byHandle.Remove(existing.Handle);
+                    ownerByPath[normalized] = (handle, true);
+                    byHandle[handle] = new TeammateWorktreeSpec(handle, worktreePath, branchName, writeScope);
+                }
+                return;
+            }
+            ownerByPath[normalized] = (handle, isOwner);
+            byHandle[handle] = new TeammateWorktreeSpec(handle, worktreePath, branchName, writeScope);
+        }
 
         foreach (var tm in checkpoint.Teammates)
         {
             if (string.IsNullOrWhiteSpace(tm.Handle) || string.IsNullOrWhiteSpace(tm.WorktreePath)) continue;
-            byHandle[tm.Handle] = new TeammateWorktreeSpec(tm.Handle, tm.WorktreePath, tm.BranchName, tm.WriteScope);
+            var isOwner = ownerTaskByHandle.GetValueOrDefault(tm.Handle);
+            RegisterCandidate(tm.Handle, tm.WorktreePath, tm.BranchName, tm.WriteScope, isOwner);
         }
         foreach (var task in checkpoint.Tasks)
         {
@@ -268,11 +304,12 @@ internal sealed partial class FullDuplexRunEngine
             var handle = task.TeammateHandle ?? task.WorkerHandle ?? task.TaskKey;
             if (!byHandle.ContainsKey(handle))
             {
-                byHandle[handle] = new TeammateWorktreeSpec(
+                RegisterCandidate(
                     handle,
                     task.TaskWorktreePath,
                     ResolveOwnWorktreeBranch(task),
-                    task.WriteScope);
+                    task.WriteScope,
+                    task.Worktree || ownerTaskByHandle.GetValueOrDefault(handle));
             }
         }
 

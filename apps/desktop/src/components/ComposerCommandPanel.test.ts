@@ -303,10 +303,10 @@ describe('ComposerCommandPanel context-strategy submenu & session overlay', () =
     await wrapper.setProps({ spaceOptions: nextOverlay })
     await flushPromises()
 
-    // Override bar shows on context-strategy page with "临时覆盖" + "恢复预设默认"
+    // Override bar shows on context-strategy page with "已自定义功能开关" + "恢复默认"
     const overrideBar = wrapper.get('[data-testid="command-panel-overrides"]')
-    expect(overrideBar.text()).toContain('临时覆盖')
-    expect(overrideBar.text()).toContain('恢复预设默认')
+    expect(overrideBar.text()).toContain('已自定义功能开关')
+    expect(overrideBar.text()).toContain('恢复默认')
 
     // Expand advanced parameters, customize a field, and verify section reset emits null (not {})
     await wrapper.get('[data-testid="context-advanced-toggle"]').trigger('click')
@@ -373,6 +373,7 @@ describe('ComposerCommandPanel context-strategy submenu & session overlay', () =
     expect(selectedPayload).toEqual({
       mode_version_id: 'mv-research-1',
       space_options: {
+        ...defaultSpaceOptions(),
         plan_first: true,
         spec_enabled: false,
         multi_agent: true,
@@ -452,11 +453,11 @@ describe('ComposerCommandPanel context-strategy submenu & session overlay', () =
     expect(wrapper.findAll('.mode-selector-item')).toHaveLength(2)
   })
 
-  it('tucks mode-owned toggles under Advanced overrides submenu and reflects override count', async () => {
+  it('exposes flat feature switches submenu without grouped headings and reflects active count', async () => {
     const wrapper = mountPanel({}, 'zh-CN')
     await flushPromises()
 
-    // Root keeps orthogonal controls and exposes mode-overrides as a submenu (not 5 flat switches)
+    // Root keeps orthogonal controls and exposes features as a submenu
     expect(wrapper.find('[data-testid="command-panel-mode"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="command-panel-context-strategy"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="command-panel-plan"]').exists()).toBe(false)
@@ -466,18 +467,28 @@ describe('ComposerCommandPanel context-strategy submenu & session overlay', () =
     expect(wrapper.find('[data-testid="command-panel-worktree"]').exists()).toBe(false)
 
     const overridesRow = wrapper.get('[data-testid="command-panel-mode-overrides"]')
-    expect(overridesRow.text()).toContain('高级覆盖')
-    expect(overridesRow.text()).toContain('预设')
+    expect(overridesRow.text()).toContain('功能开关')
+    expect(overridesRow.text()).toContain('默认')
 
-    // Open Advanced overrides submenu and toggle worktree
+    // Open Features submenu: flat list with all switches and zero group headings
     await overridesRow.trigger('click')
     await flushPromises()
-    expect(wrapper.get('.command-panel-header strong').text()).toBe('高级覆盖')
+    expect(wrapper.get('.command-panel-header strong').text()).toBe('功能开关')
+    expect(wrapper.find('.command-panel-group-title').exists()).toBe(false)
     expect(wrapper.find('[data-testid="command-panel-plan"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="command-panel-spec"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="command-panel-agents"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="command-panel-bulletin"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="command-panel-worktree"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="command-panel-advisor"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="command-panel-advisor-model"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="command-panel-swarm-board"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="command-panel-hierarchical-delegation"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="command-panel-peer-delegation"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="command-panel-strict-review-gate"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="command-panel-persistent-run"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="command-panel-max-parallel-workers"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="command-panel-max-worker-turns"]').exists()).toBe(true)
 
     await wrapper.get('[data-testid="command-panel-worktree"]').trigger('click')
     const emitted = wrapper.emitted('update:spaceOptions')!
@@ -490,7 +501,7 @@ describe('ComposerCommandPanel context-strategy submenu & session overlay', () =
 
     await wrapper.get('.command-panel-back').trigger('click')
     await flushPromises()
-    expect(wrapper.get('[data-testid="command-panel-mode-overrides"]').text()).toContain('1 项覆盖')
+    expect(wrapper.get('[data-testid="command-panel-mode-overrides"]').text()).toContain('1 项已启用')
   })
 })
 

@@ -118,7 +118,18 @@ const selectedPolicyDefinition = computed(() =>
   props.runtimePolicyDefinitions.find((def) => def.kind === props.draft.runtimePolicyKind) ?? null,
 )
 
-type DefaultOptionKey = 'plan_first' | 'spec_enabled' | 'multi_agent' | 'bulletin_board' | 'worktree'
+type DefaultOptionKey =
+  | 'plan_first'
+  | 'spec_enabled'
+  | 'multi_agent'
+  | 'bulletin_board'
+  | 'worktree'
+  | 'advisor_enabled'
+  | 'swarm_board'
+  | 'hierarchical_delegation'
+  | 'peer_delegation'
+  | 'strict_review_gate'
+  | 'persistent_run'
 
 const DEFAULT_OPTION_ITEMS: ReadonlyArray<{ key: DefaultOptionKey; labelKey: string }> = [
   { key: 'plan_first', labelKey: 'commandPanel.plan' },
@@ -126,7 +137,61 @@ const DEFAULT_OPTION_ITEMS: ReadonlyArray<{ key: DefaultOptionKey; labelKey: str
   { key: 'multi_agent', labelKey: 'commandPanel.agents' },
   { key: 'bulletin_board', labelKey: 'commandPanel.bulletin' },
   { key: 'worktree', labelKey: 'commandPanel.worktree' },
+  { key: 'advisor_enabled', labelKey: 'commandPanel.advisor' },
+  { key: 'swarm_board', labelKey: 'commandPanel.swarmBoard' },
+  { key: 'hierarchical_delegation', labelKey: 'commandPanel.hierarchicalDelegation' },
+  { key: 'peer_delegation', labelKey: 'commandPanel.peerDelegation' },
+  { key: 'strict_review_gate', labelKey: 'commandPanel.strictReviewGate' },
+  { key: 'persistent_run', labelKey: 'commandPanel.persistentRun' },
 ]
+
+const PARALLEL_WORKER_OPTIONS = computed(() => [
+  { value: '__default__', label: t('commandPanel.limitDefault') },
+  ...[2, 4, 6, 8, 12].map(v => ({ value: String(v), label: String(v) })),
+])
+
+const WORKER_TURN_OPTIONS = computed(() => [
+  { value: '__default__', label: t('commandPanel.limitDefault') },
+  ...[24, 48, 64, 96, 120].map(v => ({ value: String(v), label: String(v) })),
+])
+
+const selectedModeParallelWorkers = computed({
+  get: () => props.draft.defaultOptions?.max_parallel_workers != null
+    ? String(props.draft.defaultOptions.max_parallel_workers)
+    : '__default__',
+  set: (value: string) => {
+    if (props.readonly) return
+    const next = value === '__default__' ? null : Number(value)
+    const cleanedLayout = cleanLegacyContextFromCanvasLayout(props.draft.canvasLayout)
+    emit(
+      'update-overview',
+      {
+        defaultOptions: { ...baseModeDefaultOptions(), max_parallel_workers: next },
+        ...(cleanedLayout !== props.draft.canvasLayout ? { canvasLayout: cleanedLayout } : {}),
+      },
+      'mode-default-opt:max_parallel_workers',
+    )
+  },
+})
+
+const selectedModeWorkerTurns = computed({
+  get: () => props.draft.defaultOptions?.max_worker_turns != null
+    ? String(props.draft.defaultOptions.max_worker_turns)
+    : '__default__',
+  set: (value: string) => {
+    if (props.readonly) return
+    const next = value === '__default__' ? null : Number(value)
+    const cleanedLayout = cleanLegacyContextFromCanvasLayout(props.draft.canvasLayout)
+    emit(
+      'update-overview',
+      {
+        defaultOptions: { ...baseModeDefaultOptions(), max_worker_turns: next },
+        ...(cleanedLayout !== props.draft.canvasLayout ? { canvasLayout: cleanedLayout } : {}),
+      },
+      'mode-default-opt:max_worker_turns',
+    )
+  },
+})
 
 function isDefaultOptionEnabled(key: DefaultOptionKey): boolean {
   return Boolean(props.draft.defaultOptions?.[key])
@@ -168,6 +233,15 @@ function baseModeDefaultOptions(): SpaceOptionsDto {
     workflow_mode_version_id: current?.workflow_mode_version_id ?? null,
     context_strategy: modeContextStrategy.value,
     context_advanced: copyContextAdvanced(modeContextAdvanced.value),
+    advisor_enabled: Boolean(current?.advisor_enabled),
+    advisor_model: current?.advisor_model ? { ...current.advisor_model } : null,
+    swarm_board: Boolean(current?.swarm_board),
+    hierarchical_delegation: Boolean(current?.hierarchical_delegation),
+    peer_delegation: Boolean(current?.peer_delegation),
+    strict_review_gate: Boolean(current?.strict_review_gate),
+    persistent_run: Boolean(current?.persistent_run),
+    max_parallel_workers: current?.max_parallel_workers ?? null,
+    max_worker_turns: current?.max_worker_turns ?? null,
   }
 }
 
@@ -1378,6 +1452,26 @@ function submitAddNode(): void {
               />
               <span>{{ t(opt.labelKey) }}</span>
             </label>
+          </div>
+          <div class="drawer-inline-limits">
+            <div class="drawer-field">
+              <UiLabel>{{ t('commandPanel.maxParallelWorkers') }}</UiLabel>
+              <UiSelectField
+                v-model="selectedModeParallelWorkers"
+                :options="PARALLEL_WORKER_OPTIONS"
+                :disabled="readonly"
+                data-testid="mode-default-opt-max_parallel_workers"
+              />
+            </div>
+            <div class="drawer-field">
+              <UiLabel>{{ t('commandPanel.maxWorkerTurns') }}</UiLabel>
+              <UiSelectField
+                v-model="selectedModeWorkerTurns"
+                :options="WORKER_TURN_OPTIONS"
+                :disabled="readonly"
+                data-testid="mode-default-opt-max_worker_turns"
+              />
+            </div>
           </div>
         </div>
 

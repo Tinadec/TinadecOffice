@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch, type Component } from 'vue'
-import { ArrowLeft, Bot, Check, ChevronRight, FileCode2, FileText, GitBranch, Image, Layers, ListChecks, MessageSquare, Network, Search, Settings, SlidersHorizontal, Sparkles, Users, Workflow, X } from '@lucide/vue'
+import { ArrowLeft, Bot, Boxes, Check, ChevronRight, Cpu, Crown, FileCode2, FileText, Gauge, GitBranch, Image, Infinity as InfinityIcon, Layers, Lightbulb, ListChecks, MessageSquare, Network, Repeat, Search, Settings, ShieldCheck, SlidersHorizontal, Sparkles, Users, Workflow, X } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import { api as baseApi, type AgentModeTopologyDto, type ApprovalPolicySummaryDto, type SpaceOptionsDto } from '@/api'
 import { selectedStorage } from '@/lib/storageScope'
@@ -283,6 +283,9 @@ const title = computed(() => {
   if (page.value === 'model-agent') return modelAgent.value?.display_name || modelAgent.value?.slug || t('commandPanel.modelAgents')
   if (page.value === 'context-strategy') return t('commandPanel.contextStrategy')
   if (page.value === 'mode-overrides') return t('commandPanel.modeOverrides')
+  if (page.value === 'advisor-model') return t('commandPanel.advisorModel')
+  if (page.value === 'max-parallel-workers') return t('commandPanel.maxParallelWorkers')
+  if (page.value === 'max-worker-turns') return t('commandPanel.maxWorkerTurns')
   return t(`commandPanel.${page.value}`)
 })
 const activeQuery = computed(() => page.value === 'root' && props.slashQuery != null ? props.slashQuery : query.value)
@@ -315,6 +318,15 @@ const icons: Record<string, Component> = {
   workflow: Workflow,
   bulletin: MessageSquare,
   worktree: GitBranch,
+  advisor: Lightbulb,
+  'advisor-model': Cpu,
+  'swarm-board': Boxes,
+  'hierarchical-delegation': Crown,
+  'peer-delegation': Network,
+  'strict-review-gate': ShieldCheck,
+  'persistent-run': InfinityIcon,
+  'max-parallel-workers': Gauge,
+  'max-worker-turns': Repeat,
 }
 function focusActivePage() {
   if (page.value === 'context-strategy') {
@@ -451,18 +463,90 @@ function otherAgentRows(): Row[] {
     run: () => { modelAgentId.value = agent.id; selectPage('model-agent') },
   }))
 }
+const PARALLEL_WORKER_CHOICES: ReadonlyArray<number | null> = [null, 2, 4, 6, 8, 12]
+const WORKER_TURN_CHOICES: ReadonlyArray<number | null> = [null, 24, 48, 64, 96, 120]
+
+const advisorModelLabel = computed(() => {
+  const sel = space.value.advisor_model
+  if (!sel?.provider_instance_id && !sel?.model) return t('commandPanel.advisorModelAuto')
+  const matched = props.defaultModel?.models.value.find(
+    m => m.provider_instance_id === sel.provider_instance_id && m.model_id === sel.model,
+  )
+  return matched?.display_name || sel.model || props.defaultModel?.providerName(sel.provider_instance_id ?? '') || t('commandPanel.advisorModelAuto')
+})
+
+function advisorModelRows(): Row[] {
+  const current = space.value.advisor_model
+  const isAuto = !current?.provider_instance_id && !current?.model
+  const rows: Row[] = [
+    {
+      id: 'advisor-model-auto',
+      label: t('commandPanel.advisorModelAuto'),
+      hint: t('commandPanel.advisorModelAutoHint'),
+      icon: Sparkles,
+      checked: isAuto,
+      disabled: props.settingsSaving,
+      run: () => emit('update:spaceOptions', { ...copySpaceOptions(space.value), advisor_model: null }),
+    },
+  ]
+  for (const row of props.defaultModel?.models.value ?? []) {
+    rows.push({
+      id: `advisor:${row.provider_instance_id}:${row.model_id}`,
+      label: row.display_name || row.model_id,
+      hint: row.provider_display_name ?? undefined,
+      keywords: `${row.model_id} ${row.provider_display_name ?? ''}`,
+      icon: Cpu,
+      checked: current?.provider_instance_id === row.provider_instance_id && current?.model === row.model_id,
+      disabled: props.settingsSaving,
+      run: () => emit('update:spaceOptions', {
+        ...copySpaceOptions(space.value),
+        advisor_enabled: true,
+        advisor_model: { provider_instance_id: row.provider_instance_id, model: row.model_id },
+      }),
+    })
+  }
+  return rows
+}
+
+function parallelWorkersRows(): Row[] {
+  const current = space.value.max_parallel_workers ?? null
+  return PARALLEL_WORKER_CHOICES.map(val => ({
+    id: val === null ? 'parallel-default' : `parallel-${val}`,
+    label: val === null ? t('commandPanel.limitDefault') : String(val),
+    icon: Gauge,
+    checked: current === val,
+    disabled: props.settingsSaving,
+    run: () => emit('update:spaceOptions', { ...copySpaceOptions(space.value), max_parallel_workers: val }),
+  }))
+}
+
+function workerTurnsRows(): Row[] {
+  const current = space.value.max_worker_turns ?? null
+  return WORKER_TURN_CHOICES.map(val => ({
+    id: val === null ? 'turns-default' : `turns-${val}`,
+    label: val === null ? t('commandPanel.limitDefault') : String(val),
+    icon: Repeat,
+    checked: current === val,
+    disabled: props.settingsSaving,
+    run: () => emit('update:spaceOptions', { ...copySpaceOptions(space.value), max_worker_turns: val }),
+  }))
+}
+
 const modeOverrideEntries = computed(() =>
   composerSettings.filter(setting => setting.group === 'mode-override' && (!('surface' in setting) || setting.surface !== 'space' || props.spatial)),
 )
-const activeModeOverrideCount = computed(() => {
-  if (!props.spaceOptions) return 0
-  if (props.modeVersionId && !selectedMode.value) return 0
-  const baseline = modeDefaults.value
+const activeEnabledFeatureCount = computed(() => {
   let count = 0
   for (const setting of modeOverrideEntries.value) {
-    if ('toggle' in setting && Boolean(space.value[setting.toggle]) !== Boolean(baseline[setting.toggle])) {
+    if ('toggle' in setting && Boolean(space.value[setting.toggle])) {
       count += 1
-    } else if (setting.id === 'workflow' && (space.value.workflow_mode_version_id ?? null) !== (baseline.workflow_mode_version_id ?? null)) {
+    } else if (setting.id === 'workflow' && Boolean(space.value.workflow_mode_version_id)) {
+      count += 1
+    } else if (setting.id === 'advisor-model' && Boolean(space.value.advisor_model?.provider_instance_id || space.value.advisor_model?.model)) {
+      count += 1
+    } else if (setting.id === 'max-parallel-workers' && space.value.max_parallel_workers != null) {
+      count += 1
+    } else if (setting.id === 'max-worker-turns' && space.value.max_worker_turns != null) {
       count += 1
     }
   }
@@ -480,12 +564,18 @@ function settingRowFromEntry(setting: (typeof composerSettings)[number]): Row {
         : setting.id === 'context-strategy'
           ? contextStrategyLabel.value
           : setting.id === 'mode-overrides'
-            ? (activeModeOverrideCount.value > 0
-              ? t('commandPanel.modeOverridesCount', { count: activeModeOverrideCount.value })
+            ? (activeEnabledFeatureCount.value > 0
+              ? t('commandPanel.modeOverridesCount', { count: activeEnabledFeatureCount.value })
               : t('commandPanel.modeOverridesDefault'))
             : setting.id === 'workflow'
               ? workflowName.value ?? (space.value.workflow_mode_version_id ? t('commandPanel.unavailableSelection') : t('commandPanel.off'))
-              : undefined
+              : setting.id === 'advisor-model'
+                ? advisorModelLabel.value
+                : setting.id === 'max-parallel-workers'
+                  ? (space.value.max_parallel_workers != null ? String(space.value.max_parallel_workers) : t('commandPanel.limitDefault'))
+                  : setting.id === 'max-worker-turns'
+                    ? (space.value.max_worker_turns != null ? String(space.value.max_worker_turns) : t('commandPanel.limitDefault'))
+                    : undefined
   return {
     id: setting.id, label: t(setting.label), hint: t(setting.hint),
     keywords: t(setting.keywords),
@@ -507,6 +597,9 @@ const allRows = computed<Row[]>(() => {
   }))
   if (page.value === 'mode' || page.value === 'workflow') return modeRows(page.value === 'workflow')
   if (page.value === 'mode-overrides') return modeOverrideEntries.value.map(settingRowFromEntry)
+  if (page.value === 'advisor-model') return advisorModelRows()
+  if (page.value === 'max-parallel-workers') return parallelWorkersRows()
+  if (page.value === 'max-worker-turns') return workerTurnsRows()
   if (page.value === 'model') return modelPageRows()
   if (page.value === 'model-agents') return otherAgentRows()
   if (page.value === 'model-agent') {

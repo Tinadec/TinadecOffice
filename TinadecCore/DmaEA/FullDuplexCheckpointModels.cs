@@ -240,6 +240,14 @@ internal sealed class DurableTaskNode
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int ConsecutiveEmptyResponses { get; set; }
 
+    /// <summary>Number of automatic persistent-run continuations triggered for unfinished plan steps.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int PersistentContinuationCount { get; set; }
+
+    /// <summary>Last observed plan-status fingerprint used as a stagnation guard for persistent-run auto-continuation.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LastPersistentPlanFingerprint { get; set; }
+
     /// <summary>Set once a budget or loop-guard trigger stopped tool use.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool CloseoutRequested { get; set; }
