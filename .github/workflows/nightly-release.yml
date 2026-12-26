@@ -2,8 +2,8 @@ name: Nightly release
 
 on:
   schedule:
-    # 02:00 UTC+8 (18:00 UTC) daily Nightly check on main.
-    - cron: '0 18 * * *'
+    # 02:17 UTC+8 (18:17 UTC) daily Nightly check on main; off-hour minute avoids the 00-minute cron spike.
+    - cron: '17 18 * * *'
   workflow_dispatch:
     inputs:
       force_release:
@@ -138,10 +138,10 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Check out main
+      - name: Check out built Nightly commit
         uses: actions/checkout@v7
         with:
-          ref: main
+          ref: ${{ needs.prepare.outputs.full_sha }}
           fetch-depth: 0
 
       - uses: actions/setup-node@v7
@@ -190,7 +190,7 @@ jobs:
             and (([.products[].releases[0].artifacts | length] | min) >= 3)
             and ((([.products[].releases[0].artifacts[].platform] | unique)) | contains(["linux", "macos", "windows"]))' office-channel/catalog.json >/dev/null
 
-      - name: Create annotated Nightly tag
+      - name: Ensure annotated Nightly tag points to built commit
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
@@ -200,14 +200,19 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release delete "$RELEASE_TAG" --cleanup-tag --yes
+          current_sha=""
+          if git ls-remote --exit-code --refs origin "refs/tags/$RELEASE_TAG" >/dev/null 2>&1; then
+            git fetch --no-tags origin "refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG"
+            current_sha="$(git rev-parse "${RELEASE_TAG}^{commit}" 2>/dev/null || true)"
           fi
-          git push origin ":refs/tags/$RELEASE_TAG" 2>/dev/null || true
+          if [[ "$current_sha" == "$FULL_SHA" ]]; then
+            echo "Tag $RELEASE_TAG already points to $FULL_SHA."
+            exit 0
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git tag --force --annotate "$RELEASE_TAG" "$FULL_SHA" --message "TinadecOffice Nightly ($SHORT_SHA)"
-          git push origin "refs/tags/$RELEASE_TAG"
+          git push --force origin "refs/tags/$RELEASE_TAG"
 
       - name: Compose Nightly release notes
         env:
@@ -232,7 +237,7 @@ jobs:
           args+=(--out "$RUNNER_TEMP/release-body.md")
           node scripts/release-body.mjs "${args[@]}"
 
-      - name: Create GitHub Nightly Prerelease
+      - name: Create or update GitHub Nightly Prerelease
         working-directory: release-artifacts
         env:
           GH_REPO: ${{ github.repository }}
@@ -240,14 +245,26 @@ jobs:
           RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
           SHORT_SHA: ${{ needs.prepare.outputs.short_sha }}
         shell: bash
-        run: >-
-          gh release create "$RELEASE_TAG" SHA256SUMS
-          $(find . -type f ! -name 'SHA256SUMS' -print | sort)
-          --verify-tag
-          --prerelease
-          --latest=false
-          --notes-file "$RUNNER_TEMP/release-body.md"
-          --title "TinadecOffice Nightly ($SHORT_SHA)"
+        run: |
+          set -euo pipefail
+          mapfile -t assets < <(find . -type f ! -name 'SHA256SUMS' -print | sort)
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Updating existing Nightly release $RELEASE_TAG in place."
+            gh release upload "$RELEASE_TAG" SHA256SUMS "${assets[@]}" --clobber
+            gh release edit "$RELEASE_TAG" \
+              --verify-tag \
+              --prerelease \
+              --latest=false \
+              --notes-file "$RUNNER_TEMP/release-body.md" \
+              --title "TinadecOffice Nightly ($SHORT_SHA)"
+          else
+            gh release create "$RELEASE_TAG" SHA256SUMS "${assets[@]}" \
+              --verify-tag \
+              --prerelease \
+              --latest=false \
+              --notes-file "$RUNNER_TEMP/release-body.md" \
+              --title "TinadecOffice Nightly ($SHORT_SHA)"
+          fi
 
       - name: Prune old Nightly releases (retain newest 7)
         env:
