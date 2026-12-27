@@ -5,6 +5,7 @@ package store
 import (
 	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
 
 	"github.com/egoist/mygo"
@@ -188,7 +189,7 @@ func LoadRelayPolicy(sec SecretStore) peer.RelayPolicy {
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return peer.DefaultRelayPolicy()
 	}
-	if p.OfficialURL == "" {
+	if p.OfficialURL == "" || strings.HasSuffix(strings.TrimRight(p.OfficialURL, "/"), ".tinadec.dev") {
 		p.OfficialURL = peer.DefaultOfficialRelayURL
 	}
 	if p.Mode != "custom" {

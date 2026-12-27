@@ -51,6 +51,10 @@ export const PEER_ERROR_CODES = [
   'device_offline',
   'submission_uncertain',
   'unsupported_transport',
+  'relay_ticket_rejected',
+  'relay_concurrency_limit',
+  'relay_node_unavailable',
+  'web_e2ee_handshake_failed',
 ] as const;
 
 export type PeerErrorCode = (typeof PEER_ERROR_CODES)[number];
@@ -68,15 +72,20 @@ export function peerErrorHttpStatus(code: PeerErrorCode): number {
     case 'pairing_code_expired':
     case 'fingerprint_mismatch':
     case 'policy_denied':
+    case 'web_e2ee_handshake_failed':
       return 403;
     case 'unauthorized':
+    case 'relay_ticket_rejected':
       return 401;
+    case 'relay_concurrency_limit':
+      return 429;
     case 'unsupported_transport':
       return 400;
     case 'protocol_major_mismatch':
       return 409;
     case 'encryption_unavailable':
     case 'device_offline':
+    case 'relay_node_unavailable':
       return 503;
     case 'timeout':
     case 'submission_uncertain':

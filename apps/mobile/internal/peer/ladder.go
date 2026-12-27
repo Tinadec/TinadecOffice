@@ -19,8 +19,9 @@ const (
 	RouteP2PICE        RouteKind = "p2p_ice"
 	RouteTailscale     RouteKind = "tailscale"
 	RouteTunnel        RouteKind = "tunnel"
-	RouteRelayOfficial RouteKind = "relay_official"
-	RouteRelayCustom   RouteKind = "relay_custom"
+	RouteRelayOfficial  RouteKind = "relay_official"
+	RouteRelayCustom    RouteKind = "relay_custom"
+	RouteRelayCommunity RouteKind = "relay_community"
 )
 
 // DefaultOfficialRelayURL is the default official blind-forwarding relay endpoint (zero-trust TLS ciphertext only).
@@ -28,11 +29,12 @@ const DefaultOfficialRelayURL = "relay+https://relay.lincube.top"
 
 // RelayPolicy controls L3 blind-forwarding relay fallback after L1 P2P & L2 private mesh.
 type RelayPolicy struct {
-	Enabled     bool   `json:"enabled"`
-	Mode        string `json:"mode"` // official | custom
-	OfficialURL string `json:"official_url"`
-	CustomURL   string `json:"custom_url"`
-	PreferP2P   bool   `json:"prefer_p2p"`
+	Enabled        bool   `json:"enabled"`
+	Mode           string `json:"mode"` // official | custom
+	OfficialURL    string `json:"official_url"`
+	CustomURL      string `json:"custom_url"`
+	PreferP2P      bool   `json:"prefer_p2p"`
+	AllowCommunity bool   `json:"allow_community"`
 }
 
 // DefaultRelayPolicy enables P2P-first dialing with Official Relay fallback ready out of the box.
@@ -76,7 +78,10 @@ func RankCandidates(in []EndpointCandidate, policy RelayPolicy) []EndpointCandid
 		if strings.TrimSpace(c.Address) == "" {
 			continue
 		}
-		if (c.Kind == RouteRelayOfficial || c.Kind == RouteRelayCustom) && !policy.Enabled {
+		if (c.Kind == RouteRelayOfficial || c.Kind == RouteRelayCustom || c.Kind == RouteRelayCommunity) && !policy.Enabled {
+			continue
+		}
+		if c.Kind == RouteRelayCommunity && !policy.AllowCommunity {
 			continue
 		}
 		out = append(out, c)
@@ -111,10 +116,12 @@ func routePriority(k RouteKind, preferP2P bool) int {
 		return 3
 	case RouteTunnel:
 		return 4
-	case RouteRelayOfficial:
-		return 5
 	case RouteRelayCustom:
+		return 5
+	case RouteRelayOfficial:
 		return 6
+	case RouteRelayCommunity:
+		return 7
 	default:
 		return 9
 	}
@@ -150,6 +157,11 @@ func RouteLabel(k RouteKind, zh bool) string {
 			return "自定义中继 (E2EE)"
 		}
 		return "Custom Relay"
+	case RouteRelayCommunity:
+		if zh {
+			return "社区中继 (E2EE)"
+		}
+		return "Community Relay"
 	default:
 		if zh {
 			return "未知链路"

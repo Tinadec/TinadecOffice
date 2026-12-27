@@ -35,3 +35,27 @@ func TestAuthorizeAndCallbackURL(t *testing.T) {
 		t.Fatal("expected error for missing subject/token callback")
 	}
 }
+
+func TestBuildLogtoPKCEAuthorizeURL(t *testing.T) {
+	pkce := GeneratePKCE()
+	if len(pkce.Verifier) < 32 || len(pkce.Challenge) < 32 {
+		t.Fatalf("invalid pkce pair: %+v", pkce)
+	}
+	u, err := BuildLogtoPKCEAuthorizeURL("", "", "st_123", pkce.Challenge)
+	if err != nil {
+		t.Fatalf("BuildLogtoPKCEAuthorizeURL: %v", err)
+	}
+	if !strings.HasPrefix(u, "https://auth.lincube.top/oidc/auth?") {
+		t.Fatalf("expected https://auth.lincube.top/oidc/auth, got %q", u)
+	}
+	for _, want := range []string{
+		"client_id=" + DefaultMobileLogtoClientID,
+		"code_challenge_method=S256",
+		"resource=https%3A%2F%2Fdenv.lincube.top%2Fapi",
+		"redirect_uri=tinadec%3A%2F%2Fauth%2Fcallback",
+	} {
+		if !strings.Contains(u, want) {
+			t.Fatalf("missing %q in authorize URL %q", want, u)
+		}
+	}
+}

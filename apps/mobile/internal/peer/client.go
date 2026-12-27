@@ -16,9 +16,11 @@ import (
 	"time"
 )
 
-// DialOptions configures an mTLS connection to a paired TinadecOffice desktop host.
+// DialOptions configures an mTLS connection to a paired TinadecOffice desktop host
+// over either direct LAN/Tailscale TCP or a v2 zero-trust blind-forwarding WSS relay.
 type DialOptions struct {
 	Address                   string
+	RelayTicket               string // Signed Ed25519 v2 link ticket when Address is relay+https://...
 	Identity                  *Identity
 	LocalDeviceID             string
 	LocalDeviceName           string
@@ -95,10 +97,23 @@ func Dial(ctx context.Context, opts DialOptions) (*Client, error) {
 	if opts.HandshakeTimeout <= 0 {
 		opts.HandshakeTimeout = 10 * time.Second
 	}
-	dialer := &net.Dialer{Timeout: opts.DialTimeout}
-	rawConn, err := dialer.DialContext(ctx, "tcp", opts.Address)
-	if err != nil {
-		return nil, NewProtocolError(ErrUnreachable, err.Error())
+	var rawConn net.Conn
+	var err error
+	if IsRelayAddress(opts.Address) {
+		httpBase, _, normErr := NormalizeRelayHTTPBase(opts.Address)
+		if normErr != nil {
+			return nil, NewProtocolError(ErrUnsupportedTransport, normErr.Error())
+		}
+		rawConn, _, err = DialRelayV2(ctx, httpBase, opts.RelayTicket, "initiator", opts.DialTimeout)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		dialer := &net.Dialer{Timeout: opts.DialTimeout}
+		rawConn, err = dialer.DialContext(ctx, "tcp", opts.Address)
+		if err != nil {
+			return nil, NewProtocolError(ErrUnreachable, err.Error())
+		}
 	}
 	tlsConn := tls.Client(rawConn, &tls.Config{
 		Certificates:       []tls.Certificate{opts.Identity.Certificate},
