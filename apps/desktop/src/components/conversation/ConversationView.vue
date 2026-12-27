@@ -4,7 +4,7 @@ import { computed, onBeforeUnmount, toRef } from 'vue'
 import { usePreferredReducedMotion } from '@vueuse/core'
 import { useDelayedLoading } from '@/composables/useDelayedLoading'
 import { useI18n } from 'vue-i18n'
-import type { ApprovalDto, MessageDto } from '@/api'
+import type { ApprovalDto, MessageDto, SpaceOptionsDto } from '@/api'
 import type { ConversationFeed } from '@/composables/useConversationFeed'
 import { usePeerDevices } from '@/composables/usePeerDevices'
 import { onPeerSubmissionAccepted, usePeerSubmissionReconcile } from '@/lib/peerSubmissionReconcile'
@@ -31,6 +31,7 @@ const props = defineProps<{
   streamingReplies?: Readonly<Record<string, string>>
   approvals?: readonly ApprovalDto[]
   workspaceRoot?: string | null
+  spaceOptions?: SpaceOptionsDto | null
   /** The transcript is still loading: after 200ms a skeleton stands in, for at least 500ms. */
   loading?: boolean
 }>()
@@ -126,6 +127,7 @@ const dayBreaks = computed(() => {
               :revision="feed.revision.value"
               :approvals="approvals ?? []"
               :workspace-root="workspaceRoot"
+              :space-options="spaceOptions"
               :last="index === turns.length - 1 && uncertainRecords.length === 0"
               @edit="emit('edit', $event)"
             />

@@ -3,7 +3,7 @@ import { ListChecks, PenLine, RotateCcw } from '@lucide/vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { approvalSummary } from '@/userToolAction'
-import type { ApprovalDto } from '@/api'
+import type { ApprovalDto, SpaceOptionsDto } from '@/api'
 import type { SupervisionDecisionOption, SupervisionReview, SupervisionReviewBrief } from '@/lib/conversation/supervision'
 import { groupRun, isCompactAnswer, type GroupedRun } from '@/lib/conversation/grouping'
 import type { RunActivity, ToolEntry } from '@/lib/conversation/reducer'
@@ -18,6 +18,7 @@ import TurnMarker from './TurnMarker.vue'
 import SupervisionGate from './SupervisionGate.vue'
 import CorrectionQuestionGate from './CorrectionQuestionGate.vue'
 import CorrectionFeedback from './CorrectionFeedback.vue'
+import ModeLaunchCards from './ModeLaunchCards.vue'
 import type { CorrectionQuestion, CorrectionTrace } from '@/lib/conversation/correction'
 import { openDocument } from '@/lib/documentWorkspace'
 import type { DocumentRef } from '@/lib/documentPath'
@@ -33,6 +34,7 @@ const props = defineProps<{
   approvals: readonly ApprovalDto[]
   supervisionReviews?: Readonly<Record<string, SupervisionReview | null | undefined>>
   workspaceRoot?: string | null
+  spaceOptions?: SpaceOptionsDto | null
   last?: boolean
 }>()
 const emit = defineEmits<{ edit: [payload: { id: string; content: string }] }>()
@@ -169,7 +171,15 @@ const toolCount = computed(() => {
     <UserMessage v-if="turn.user" :message="turn.user" @edit="emit('edit', $event)" />
     <p v-if="turn.phase === 'sending'" class="conversation-sending" role="status">{{ t('conversation.turn.sending') }}</p>
 
-    <template v-for="run in runs" :key="run.id">
+    <template v-for="(run, runIndex) in runs" :key="run.id">
+      <ModeLaunchCards
+        :run-id="run.id"
+        :run-status="run.status"
+        :activity="run.activity"
+        :space-options="spaceOptions"
+        :is-latest-turn="Boolean(last && runIndex === runs.length - 1)"
+        :revision="revision"
+      />
       <TurnWork
         v-if="run.activity && run.grouped?.nodes.length"
         :activity="run.activity"

@@ -29,6 +29,8 @@ const storageId = computed<string | undefined>(() => {
       :runs="c.runs.value"
       :active-run-id="activeRunId"
       :storage-id="storageId"
+      :space-options="c.currentSession.value?.space_options ?? null"
+      :feed="c.conversationFeed"
     />
   </div>
 </template>

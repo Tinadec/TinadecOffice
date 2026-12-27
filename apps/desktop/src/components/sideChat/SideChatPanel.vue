@@ -3,6 +3,7 @@ import {
   ArrowUpRight,
   Bot,
   CornerUpLeft,
+  GraduationCap,
   HelpCircle,
   Loader2,
   MessageSquarePlus,
@@ -35,8 +36,10 @@ import {
   type SideQuestionItemDto,
 } from '@/lib/sideQuestionApi'
 import { sessionStorageId } from '@/lib/storageScope'
+import { activeDockFocus, type SideChatDockTab } from '@/lib/homeDockSync'
+import type { AdvisorConsultationRecord } from '@/lib/conversation/reducer'
 
-type SideChatTab = 'companion' | 'btw'
+type SideChatTab = SideChatDockTab
 
 const { t, te } = useI18n()
 const router = useRouter()
@@ -330,12 +333,67 @@ watch(
   { immediate: true },
 )
 
+const advisorSpaceOptions = computed(() => homeController.currentSession.value?.space_options ?? null)
+
+const advisorConsultations = computed<AdvisorConsultationRecord[]>(() => {
+  const feed = homeController.conversationFeed
+  if (!feed) return []
+  void feed.revision.value
+  const list: AdvisorConsultationRecord[] = []
+  for (const runActivity of feed.state.value.runs.values()) {
+    list.push(...runActivity.advisorConsultations)
+  }
+  return list.sort((a, b) => b.seq - a.seq)
+})
+
+const configuredAdvisorModel = computed<string | null>(
+  () => advisorSpaceOptions.value?.advisor_model?.model?.trim() || null,
+)
+
+function advisorSourceLabel(source: string | null): string {
+  switch (source) {
+    case 'advisor_model':
+      return tr('sideChat.advisorSourceExplicit', '指定模型')
+    case 'advisor_route':
+      return tr('sideChat.advisorSourceRoute', '顾问路由')
+    case 'chat_fallback':
+      return tr('sideChat.advisorSourceFallback', '默认回退')
+    default:
+      return source || tr('sideChat.advisorSourceRoute', '顾问路由')
+  }
+}
+
+function onFocusSideChatEvent(event: Event): void {
+  const detail = (event as CustomEvent<{ tab?: SideChatDockTab | null }>).detail
+  if (detail?.tab) {
+    activeTab.value = detail.tab
+  }
+}
+
+watch(
+  () => activeDockFocus.value?.nonce,
+  () => {
+    const focus = activeDockFocus.value
+    if (!focus || focus.card !== 'side-chat') return
+    if (focus.sideChatTab) {
+      activeTab.value = focus.sideChatTab
+    }
+  },
+  { immediate: true },
+)
+
 onMounted(() => {
   void companionCenter.refresh()
+  if (typeof window !== 'undefined') {
+    window.addEventListener('tinadec:focus-side-chat', onFocusSideChatEvent as EventListener)
+  }
 })
 
 onBeforeUnmount(() => {
   stopBtwPolling()
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('tinadec:focus-side-chat', onFocusSideChatEvent as EventListener)
+  }
 })
 </script>
 
@@ -368,6 +426,19 @@ onBeforeUnmount(() => {
           <HelpCircle :size="12" aria-hidden="true" />
           <span>/btw</span>
           <span v-if="btwItems.length > 0" class="side-chat__badge">{{ btwItems.length }}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="side-chat__tab"
+          :class="{ 'is-active': activeTab === 'advisor' }"
+          :aria-selected="activeTab === 'advisor'"
+          data-testid="side-chat-tab-advisor"
+          @click="activeTab = 'advisor'"
+        >
+          <GraduationCap :size="12" aria-hidden="true" />
+          <span>{{ t('sideChat.tabAdvisor') }}</span>
+          <span v-if="advisorConsultations.length > 0" class="side-chat__badge">{{ advisorConsultations.length }}</span>
         </button>
       </div>
 
@@ -441,7 +512,7 @@ onBeforeUnmount(() => {
     </template>
 
     <!-- TAB 2: Isolated Read-Only /btw Side Questions (Backed by SideQuestionService) -->
-    <template v-else>
+    <template v-else-if="activeTab === 'btw'">
       <div class="side-chat__btw-body" data-testid="side-chat-btw-list">
         <div v-if="!latestRunId" class="side-chat__empty" data-testid="side-chat-btw-no-run">
           <HelpCircle :size="20" aria-hidden="true" />
@@ -524,6 +595,50 @@ onBeforeUnmount(() => {
           <Send v-else :size="13" aria-hidden="true" />
           <span>{{ tr('teammateControl.send', '发送') }}</span>
         </button>
+      </div>
+    </template>
+
+    <!-- TAB 3: Assistant Advisor Consultations (consult_advisor timeline) -->
+    <template v-else>
+      <div class="side-chat__advisor-pane" data-testid="side-chat-advisor-pane">
+        <div class="side-chat__advisor-status">
+          <GraduationCap :size="13" aria-hidden="true" />
+          <span class="side-chat__advisor-model">
+            {{
+              configuredAdvisorModel
+                ? t('sideChat.advisorModelNamed', { model: configuredAdvisorModel })
+                : advisorSpaceOptions?.advisor_enabled
+                  ? t('sideChat.advisorRouteDefault')
+                  : t('sideChat.advisorDisabled')
+            }}
+          </span>
+        </div>
+
+        <div v-if="advisorConsultations.length === 0" class="side-chat__advisor-empty">
+          {{ t('sideChat.advisorEmpty') }}
+        </div>
+
+        <div v-else class="side-chat__advisor-list">
+          <article
+            v-for="item in advisorConsultations"
+            :key="item.id"
+            class="side-chat__advisor-card"
+            data-testid="side-chat-advisor-card"
+          >
+            <div class="side-chat__advisor-card-head">
+              <strong class="side-chat__advisor-card-model">{{ item.model || 'advisor' }}</strong>
+              <span class="side-chat__advisor-source">{{ advisorSourceLabel(item.source) }}</span>
+            </div>
+            <div v-if="item.question" class="side-chat__advisor-block">
+              <span class="side-chat__advisor-label">{{ t('sideChat.advisorQuestion') }}</span>
+              <p class="side-chat__advisor-text">{{ item.question }}</p>
+            </div>
+            <div v-if="item.advicePreview" class="side-chat__advisor-block is-advice">
+              <span class="side-chat__advisor-label">{{ t('sideChat.advisorAdvice') }}</span>
+              <p class="side-chat__advisor-text">{{ item.advicePreview }}</p>
+            </div>
+          </article>
+        </div>
       </div>
     </template>
   </section>
@@ -799,6 +914,94 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
 }
 .side-chat__btw-send:disabled { opacity: 0.5; cursor: not-allowed; }
+.side-chat__advisor-pane {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.side-chat__advisor-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-secondary);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.side-chat__advisor-model {
+  font-weight: 500;
+  color: var(--text-primary);
+}
+.side-chat__advisor-empty {
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px dashed var(--border-subtle);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+.side-chat__advisor-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.side-chat__advisor-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-secondary);
+}
+.side-chat__advisor-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.side-chat__advisor-card-model {
+  font-size: 12px;
+  color: var(--text-primary);
+}
+.side-chat__advisor-source {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, #a371f7 16%, transparent);
+  color: #a371f7;
+  font-weight: 600;
+}
+.side-chat__advisor-block {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--bg-primary);
+}
+.side-chat__advisor-block.is-advice {
+  border-left: 2px solid #a371f7;
+}
+.side-chat__advisor-label {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.side-chat__advisor-text {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
 .is-spin { animation: side-chat-spin 1s linear infinite; }
 @keyframes side-chat-spin { to { transform: rotate(360deg); } }
 </style>

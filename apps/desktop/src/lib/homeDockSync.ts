@@ -6,6 +6,7 @@ import { selectSubAgent } from '@/lib/conversation/selection'
 export type HomeDockCardId =
   | 'live-digest'
   | 'trajectory'
+  | 'swarm'
   | 'agent'
   | 'git'
   | 'orchestration'
@@ -19,7 +20,10 @@ export type HomeDockCardId =
   | 'doctor'
   | 'events'
   | 'side-chat'
-export type DockSyncReason = 'digest' | 'trajectory' | 'dispatch' | 'worktree' | 'approval' | 'worker' | 'code' | 'side-chat' | 'command'
+export type DockSyncReason = 'digest' | 'trajectory' | 'dispatch' | 'worktree' | 'approval' | 'worker' | 'code' | 'side-chat' | 'command' | 'mode-launch'
+export type SwarmDockTab = 'overview' | 'board' | 'workers'
+export type SideChatDockTab = 'companion' | 'btw' | 'advisor'
+export type OrchestrationDockSection = 'topology' | 'plan' | 'review'
 export type TrajectoryDockTab = 'path' | 'context' | 'eval' | 'code'
 export type GitDockTab = 'changes' | 'history' | 'branches' | 'stash'
 export type GitDockSubView = 'diff' | 'file_history' | 'blame'
@@ -46,6 +50,9 @@ export interface DockFocusTarget {
   trajectoryTurnNo?: number | null
   trajectoryNodeId?: string | null
   trajectoryCategory?: string | null
+  swarmTab?: SwarmDockTab | null
+  sideChatTab?: SideChatDockTab | null
+  orchestrationSection?: OrchestrationDockSection | null
   nonce: number
   requestedAt: number
 }
@@ -216,6 +223,35 @@ export function focusDockCard(
           taskKey: target.taskKey ?? null,
           handle: target.workerHandle ?? null,
           agentSlug: target.agentSlug ?? null,
+        },
+      }))
+    }
+    if (target.card === 'side-chat' || target.sideChatTab) {
+      window.dispatchEvent(new CustomEvent('tinadec:focus-side-chat', {
+        detail: {
+          tab: target.sideChatTab ?? null,
+          runId: target.runId ?? null,
+          nonce: target.nonce,
+        },
+      }))
+    }
+    if (target.card === 'swarm' || target.swarmTab) {
+      window.dispatchEvent(new CustomEvent('tinadec:focus-swarm', {
+        detail: {
+          tab: target.swarmTab ?? null,
+          runId: target.runId ?? null,
+          workerHandle: target.workerHandle ?? null,
+          taskId: target.taskId ?? null,
+          nonce: target.nonce,
+        },
+      }))
+    }
+    if (target.card === 'orchestration' && target.orchestrationSection) {
+      window.dispatchEvent(new CustomEvent('tinadec:focus-orchestration-section', {
+        detail: {
+          section: target.orchestrationSection,
+          runId: target.runId ?? null,
+          nonce: target.nonce,
         },
       }))
     }

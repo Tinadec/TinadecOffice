@@ -8,6 +8,8 @@ import {
   Check,
   CornerDownLeft,
   FileDiff,
+  Infinity as InfinityIcon,
+  ListChecks,
   Minimize2,
   Radio,
   RefreshCw,
@@ -26,6 +28,10 @@ import { useObservabilityRunSelection } from '@/composables/useObservabilityRunS
 import ObservabilityTurnBar from '@/components/observability/ObservabilityTurnBar.vue'
 import { focusDockCard } from '@/lib/homeDockSync'
 import { UiTransition } from '@/components/ui/ui-transition'
+import type { SpaceOptionsDto } from '@/api'
+import type { ConversationFeed } from '@/composables/useConversationFeed'
+import SessionPlanPanel from '@/components/plan/SessionPlanPanel.vue'
+import { useSessionPlan } from '@/components/plan/useSessionPlan'
 import type { TeammateSteerAnchorRect } from '@/components/teammate/TeammateSteerPopover.vue'
 import LiveDigestChapterItem from './LiveDigestChapterItem.vue'
 import LiveDigestTeammatesStrip from './LiveDigestTeammatesStrip.vue'
@@ -45,6 +51,10 @@ const props = withDefaults(defineProps<{
   dispatchComposerEvent?: boolean
   /** Optional storage scope id for multi-storage runs. */
   storageId?: string
+  /** Active session space_options for persistent-run endurance display. */
+  spaceOptions?: SpaceOptionsDto | null
+  /** Optional conversation feed for durable persistent.auto_continue events. */
+  feed?: ConversationFeed | null
 }>(), {
   runId: null,
   sessionId: null,
@@ -55,6 +65,8 @@ const props = withDefaults(defineProps<{
   embedded: false,
   dispatchComposerEvent: true,
   storageId: undefined,
+  spaceOptions: null,
+  feed: null,
 })
 
 const emit = defineEmits<{
@@ -120,6 +132,34 @@ const governanceSignals = computed<LiveDigestGovernanceSignalDto[]>(() => snapsh
 const sentinelAlerts = computed<LiveDigestSentinelAlertDto[]>(() => snapshot.value?.sentinel_alerts ?? [])
 const touchedFiles = computed(() => snapshot.value?.touched_files ?? [])
 const waterline = computed(() => snapshot.value?.context_waterline ?? null)
+
+const endurancePlanExpanded = ref(false)
+const enduranceSessionId = computed<string | null>(
+  () => props.sessionId ?? snapshot.value?.session_id ?? null,
+)
+const {
+  progress: endurancePlanProgress,
+  progressPercent: endurancePlanPercent,
+  hasPlan: hasEndurancePlan,
+} = useSessionPlan(enduranceSessionId)
+
+const persistentContinuations = computed(() => {
+  if (!props.feed) return []
+  void props.feed.revision.value
+  const runId = effectiveRunId.value
+  if (runId) {
+    return props.feed.state.value.runs.get(runId)?.persistentContinuations ?? []
+  }
+  const all = []
+  for (const act of props.feed.state.value.runs.values()) {
+    all.push(...act.persistentContinuations)
+  }
+  return all
+})
+
+const showPersistentEnduranceStrip = computed(() =>
+  Boolean(props.spaceOptions?.persistent_run) || persistentContinuations.value.length > 0,
+)
 
 const waterlineJumpTitle = computed(() =>
   tr(
@@ -575,6 +615,42 @@ defineExpose({
           <span v-if="selectedCompaction.summary" class="ld-compaction-summary">
             {{ selectedCompaction.summary }}
           </span>
+        </div>
+      </div>
+
+      <!-- Persistent Endurance Strip (Reuses LiveDigest for Persistent mode) -->
+      <div
+        v-if="showPersistentEnduranceStrip"
+        class="ld-endurance-strip"
+        data-testid="live-digest-endurance-strip"
+      >
+        <div class="ld-endurance-head">
+          <span class="ld-endurance-badge">
+            <InfinityIcon :size="11" aria-hidden="true" />
+            <span>{{ t('modeLaunch.persistentTitle') }}</span>
+          </span>
+          <span v-if="hasEndurancePlan" class="ld-endurance-meta">
+            {{ t('modeLaunch.stepProgress', { done: endurancePlanProgress.completed_steps, total: endurancePlanProgress.total_steps }) }}
+          </span>
+          <span v-if="persistentContinuations.length > 0" class="ld-endurance-cont" data-testid="live-digest-auto-continue-count">
+            {{ t('modeLaunch.autoContinueBadge', { count: persistentContinuations.length }) }}
+          </span>
+          <button
+            v-if="enduranceSessionId"
+            type="button"
+            class="ld-endurance-plan-btn"
+            data-testid="live-digest-endurance-plan-toggle"
+            @click="endurancePlanExpanded = !endurancePlanExpanded"
+          >
+            <ListChecks :size="11" aria-hidden="true" />
+            <span>{{ t('sessionPlan.title') }}</span>
+          </button>
+        </div>
+        <div v-if="hasEndurancePlan" class="ld-endurance-track">
+          <div class="ld-endurance-fill" :style="{ width: `${endurancePlanPercent}%` }" />
+        </div>
+        <div v-if="endurancePlanExpanded && enduranceSessionId" class="ld-endurance-plan-wrap">
+          <SessionPlanPanel :session-id="enduranceSessionId" compact />
         </div>
       </div>
 
@@ -1479,6 +1555,85 @@ defineExpose({
   height: 6px;
   border-radius: 999px;
   background: var(--obs-status-ok, var(--accent-success));
+}
+
+.ld-endurance-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, #3fb950 28%, var(--border-subtle));
+  background: color-mix(in srgb, #3fb950 6%, var(--bg-secondary));
+}
+
+.ld-endurance-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.ld-endurance-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+  color: #3fb950;
+}
+
+.ld-endurance-meta {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.ld-endurance-cont {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, #58a6ff 16%, transparent);
+  color: #58a6ff;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.ld-endurance-plan-btn {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-primary);
+  color: var(--text-secondary);
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.ld-endurance-plan-btn:hover {
+  color: var(--text-primary);
+}
+
+.ld-endurance-track {
+  height: 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-primary) 10%, transparent);
+  overflow: hidden;
+}
+
+.ld-endurance-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #3fb950;
+  transition: width 0.25s ease;
+}
+
+.ld-endurance-plan-wrap {
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  overflow: hidden;
+  background: var(--bg-primary);
 }
 
 .is-spinning {

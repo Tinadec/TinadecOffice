@@ -10,12 +10,14 @@ import {
   ListChecks,
   MessageSquare,
   Network,
+  ShieldCheck,
   X,
 } from '@lucide/vue'
 import {
   api,
   type ModelInvocationDto,
   type OrchestrationSnapshotDto,
+  type SpaceOptionsDto,
   type SupervisionFindingDto,
   type ToolDescriptorDto,
   type ToolExecutionTimelineItemDto,
@@ -25,7 +27,7 @@ import { useStatusLabels } from '../lib/statusLabels'
 import { useAgentDirectory } from '../composables/useAgentDirectory'
 import { useObservabilityRunSelection } from '@/composables/useObservabilityRunSelection'
 import ObservabilityTurnBar from '@/components/observability/ObservabilityTurnBar.vue'
-import { focusDockCard } from '@/lib/homeDockSync'
+import { activeDockFocus, focusDockCard } from '@/lib/homeDockSync'
 import type { ExportOfflineHtmlResult } from '../lib/offlineDiagnosticReport'
 import DeclaredGraphCanvas from './canvas/DeclaredGraphCanvas.vue'
 import OrchestrationMiniGraph, {
@@ -59,6 +61,7 @@ const props = withDefaults(defineProps<{
   topologyRun?: TopologyRunDto | null
   modelInvocations?: ModelInvocationDto[]
   focusedTarget?: string | OrchestrationFocusTarget | null
+  spaceOptions?: SpaceOptionsDto | null
 }>(), {
   tools: undefined,
   sessionId: null,
@@ -68,6 +71,7 @@ const props = withDefaults(defineProps<{
   topologyRun: undefined,
   modelInvocations: undefined,
   focusedTarget: null,
+  spaceOptions: null,
 })
 
 const emit = defineEmits<{
@@ -514,6 +518,63 @@ const supervisionFindings = computed<SupervisionFindingDto[]>(
   () => effectiveSnapshot.value?.supervision_findings ?? [],
 )
 
+const commandHierarchySummary = computed(() => {
+  const instances = activeTopologyRun.value?.instances ?? []
+  const tasks = activeTopologyRun.value?.tasks ?? []
+  const maxDepth = instances.reduce((max, inst) => Math.max(max, inst.depth ?? 0), 0)
+  const writableCount = tasks.filter((task) => Array.isArray(task.write_scope) && task.write_scope.length > 0).length
+  const readOnlyCount = Math.max(0, tasks.length - writableCount)
+  const latestFinding = supervisionFindings.value[supervisionFindings.value.length - 1] ?? null
+  const rawDecision = latestFinding
+    ? String((latestFinding as unknown as { decision?: string; status?: string; severity?: string }).decision
+      ?? (latestFinding as unknown as { status?: string }).status
+      ?? latestFinding.severity
+      ?? 'reviewed').toLowerCase()
+    : null
+  return {
+    hierarchical: Boolean(props.spaceOptions?.hierarchical_delegation),
+    strictReviewGate: Boolean(props.spaceOptions?.strict_review_gate),
+    maxDepth,
+    instanceCount: instances.length,
+    taskCount: tasks.length,
+    writableCount,
+    readOnlyCount,
+    findingCount: supervisionFindings.value.length,
+    latestDecision: rawDecision,
+  }
+})
+
+const showCommandStrip = computed(() =>
+  commandHierarchySummary.value.hierarchical
+  || commandHierarchySummary.value.strictReviewGate
+  || commandHierarchySummary.value.maxDepth >= 2
+  || commandHierarchySummary.value.findingCount > 0,
+)
+
+watch(
+  () => [commandHierarchySummary.value.strictReviewGate, supervisionFindings.value.length],
+  ([strict, count]) => {
+    if (strict && Number(count) > 0) {
+      supervisionExpanded.value = true
+    }
+  },
+  { immediate: true },
+)
+
+watch(
+  () => activeDockFocus.value?.nonce,
+  () => {
+    const focus = activeDockFocus.value
+    if (!focus || focus.card !== 'orchestration') return
+    if (focus.orchestrationSection === 'review') {
+      supervisionExpanded.value = true
+    } else if (focus.orchestrationSection === 'plan') {
+      planExpanded.value = true
+    }
+  },
+  { immediate: true },
+)
+
 // Localized labels with safe bilingual fallbacks (zero raw CJK in <template>)
 const tabTopologyLabel = computed(() =>
   tr('orchestrationPanel.viewLiveTopology', isZh.value ? '实时协作图' : 'Live graph'),
@@ -530,6 +591,26 @@ const planToggleLabel = computed(() =>
 const jumpNodeTrajectoryLabel = computed(() =>
   tr('orchestrationPanel.viewNodeTrajectory', isZh.value ? '查看该节点轨迹 ↗' : 'View node trajectory ↗'),
 )
+const hierarchyDepthLabel = computed(() =>
+  tr(
+    'orchestrationPanel.hierarchyDepth',
+    isZh.value ? '委派深度 L{depth}' : 'Depth L{depth}',
+    { depth: Math.max(commandHierarchySummary.value.maxDepth, commandHierarchySummary.value.hierarchical ? 2 : 1) },
+  ),
+)
+const boundarySplitLabel = computed(() =>
+  tr(
+    'orchestrationPanel.boundarySplit',
+    isZh.value ? '只读 {ro} · 可写 {rw}' : '{ro} RO · {rw} RW',
+    { ro: commandHierarchySummary.value.readOnlyCount, rw: commandHierarchySummary.value.writableCount },
+  ),
+)
+const reviewGatePillLabel = computed(() =>
+  commandHierarchySummary.value.findingCount > 0
+    ? `${t('modeLaunch.reviewGateShort')} · ${commandHierarchySummary.value.findingCount}`
+    : t('modeLaunch.reviewGateShort'),
+)
+
 const noBlueprintLabel = computed(() =>
   tr(
     'orchestrationPanel.noModeBlueprint',
@@ -623,6 +704,34 @@ const noBlueprintLabel = computed(() =>
           <ListChecks :size="13" aria-hidden="true" />
         </button>
       </div>
+    </div>
+
+    <!-- Orchestrator Command & Review Gate Strip -->
+    <div
+      v-if="showCommandStrip"
+      class="orchestration-command-strip"
+      data-testid="orchestration-command-strip"
+    >
+      <div class="orchestration-command-strip__pills">
+        <span v-if="commandHierarchySummary.hierarchical || commandHierarchySummary.maxDepth >= 2" class="orchestration-cmd-pill">
+          <Network :size="11" aria-hidden="true" />
+          <span>{{ hierarchyDepthLabel }}</span>
+        </span>
+        <span v-if="commandHierarchySummary.taskCount > 0" class="orchestration-cmd-pill is-muted">
+          {{ boundarySplitLabel }}
+        </span>
+      </div>
+      <button
+        v-if="commandHierarchySummary.strictReviewGate || commandHierarchySummary.findingCount > 0"
+        type="button"
+        class="orchestration-review-pill"
+        :class="{ 'is-active': supervisionExpanded, 'has-findings': commandHierarchySummary.findingCount > 0 }"
+        data-testid="orchestration-review-gate-pill"
+        @click="supervisionExpanded = !supervisionExpanded"
+      >
+        <ShieldCheck :size="11" aria-hidden="true" />
+        <span>{{ reviewGatePillLabel }}</span>
+      </button>
     </div>
 
     <!-- Compact Collapsible Session Plan Drawer -->
@@ -831,6 +940,61 @@ const noBlueprintLabel = computed(() =>
 }
 
 /* ── Flat Geist Sub-Navigation & Plan Toggle ───────────────────── */
+.orchestration-command-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--obs-hairline, var(--border-muted));
+  background: color-mix(in srgb, var(--accent-primary, #a371f7) 6%, var(--surface-canvas, var(--bg-primary)));
+  flex-shrink: 0;
+}
+
+.orchestration-command-strip__pills {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.orchestration-cmd-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent);
+  color: var(--text-primary);
+}
+
+.orchestration-cmd-pill.is-muted {
+  color: var(--text-secondary);
+}
+
+.orchestration-review-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, #3fb950 40%, var(--border-subtle));
+  background: color-mix(in srgb, #3fb950 12%, transparent);
+  color: #3fb950;
+  cursor: pointer;
+}
+
+.orchestration-review-pill.has-findings {
+  border-color: color-mix(in srgb, #d29922 45%, var(--border-subtle));
+  background: color-mix(in srgb, #d29922 14%, transparent);
+  color: #d29922;
+}
+
 .orchestration-toolbar {
   display: flex;
   align-items: center;

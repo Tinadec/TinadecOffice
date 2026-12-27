@@ -94,6 +94,7 @@ onBeforeUnmount(() => {
       :runs="c.runs.value"
       :active-run-id="c.stoppableRunId?.value ?? null"
       :focused-target="focusedTarget"
+      :space-options="c.currentSession.value?.space_options ?? null"
       @execute-tool="c.executeCatalogTool($event)"
     />
   </CardScroll>

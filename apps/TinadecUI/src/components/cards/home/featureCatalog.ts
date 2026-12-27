@@ -7,6 +7,7 @@ import {
   GitBranch,
   GitCommitHorizontal,
   Globe,
+  Hexagon,
   Layers3,
   ListChecks,
   MessageSquareText,
@@ -57,6 +58,7 @@ export interface FeatureCatalogEntry {
 export const FEATURE_CATALOG: FeatureCatalogEntry[] = [
   { descriptorId: 'live-digest', titleKey: 'context.homeLiveDigest', descKey: 'context.homeLiveDigestDesc', icon: Radio, color: '#3fb950', group: 'gov' },
   { descriptorId: 'trajectory', titleKey: 'context.homeTrajectory', descKey: 'context.homeTrajectoryDesc', icon: GitCommitHorizontal, color: '#5b9fe8', group: 'gov' },
+  { descriptorId: 'swarm', titleKey: 'context.homeSwarm', descKey: 'context.homeSwarmDesc', icon: Hexagon, color: '#f59e0b', group: 'gov' },
   { descriptorId: 'side-chat', titleKey: 'context.homeSideChat', descKey: 'context.homeSideChatDesc', icon: MessageSquareText, color: '#a371f7', group: 'gov' },
   { descriptorId: 'codeEditor', titleKey: 'context.homeCodeEditor', descKey: 'context.homeCodeEditorDesc', icon: FileCode, color: '#746294', group: 'dev' },
   { descriptorId: 'terminal', titleKey: 'context.homeTerminal', descKey: 'context.homeTerminalDesc', icon: TerminalSquare, color: '#3fb950', group: 'dev' },

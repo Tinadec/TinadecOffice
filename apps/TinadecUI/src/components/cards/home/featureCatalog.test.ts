@@ -40,6 +40,16 @@ describe('FEATURE_CATALOG', () => {
     expect(featureIconFor('trajectory', Globe)).not.toBe(Globe)
   })
 
+  it('registers swarm right after trajectory as a first-class governance feature entry', () => {
+    expect(FEATURE_CATALOG[2]?.descriptorId).toBe('swarm')
+    const entry = FEATURE_CATALOG[2]
+    expect(entry).toBeTruthy()
+    expect(entry!.titleKey).toBe('context.homeSwarm')
+    expect(entry!.descKey).toBe('context.homeSwarmDesc')
+    expect(entry!.group).toBe('gov')
+    expect(featureIconFor('swarm', Globe)).not.toBe(Globe)
+  })
+
   it('keeps home workspace tiles scoped to the home page', () => {
     for (const entry of FEATURE_CATALOG) {
       expect(entry.pages ?? ['home']).toContain('home')

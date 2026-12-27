@@ -509,6 +509,7 @@ watch(hero, async () => {
           :streaming-replies="conversation.streamingReplies"
           :approvals="conversation.approvals"
           :workspace-root="conversation.workspaceRoot"
+          :space-options="composerSettings ? composerSettings.space_options : spaceOptions"
           :loading="loading"
           @edit="emit('edit-message', $event)"
         />

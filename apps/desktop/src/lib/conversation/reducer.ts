@@ -166,6 +166,32 @@ export interface SupervisionEntry {
   at: string
 }
 
+export interface AdvisorConsultationRecord {
+  id: string
+  seq: number
+  runId: string
+  taskId: string | null
+  taskKey: string | null
+  model: string | null
+  protocol: string | null
+  source: string | null
+  question: string
+  advicePreview: string
+  at: string
+}
+
+export interface PersistentContinuationRecord {
+  id: string
+  seq: number
+  runId: string
+  taskId: string | null
+  taskKey: string | null
+  continuationCount: number
+  pendingSteps: number
+  summary: string | null
+  at: string
+}
+
 export type FeedEntry = ToolEntry | ReasoningEntry | DispatchEntry | WaitEntry | PlanEntry | CorrectionEntry | MarkerEntry | SupervisionEntry
 
 export type SubAgentStatus = 'waiting' | 'running' | 'completed' | 'failed' | 'blocked' | 'cancelled'
@@ -204,6 +230,8 @@ export interface RunActivity {
    */
   review: { reasons: string[]; options: string[]; brief: SupervisionReviewBrief | null; at: string } | null
   correction: CorrectionTrace | null
+  advisorConsultations: AdvisorConsultationRecord[]
+  persistentContinuations: PersistentContinuationRecord[]
   /** Internal indexes. */
   byId: Map<string, FeedEntry>
   seen: Set<string>
@@ -233,6 +261,8 @@ function run(state: FeedState, runId: string): RunActivity {
       failure: null,
       review: null,
       correction: null,
+      advisorConsultations: [],
+      persistentContinuations: [],
       byId: new Map(),
       seen: new Set(),
       executionByApproval: new Map(),
@@ -805,6 +835,42 @@ function reduce(record: RunActivity, event: EventEnvelope, payload: Payload): bo
         { handle: handle ?? null, reason: str(payload, 'reason') },
         targetTaskId,
       )
+      return true
+    }
+    case 'advisor.consulted': {
+      const id = `advisor:${event.seq}`
+      if (record.advisorConsultations.some((item) => item.id === id)) return false
+      const question = str(payload, 'question') ?? ''
+      const advicePreview = str(payload, 'advice_preview') ?? str(payload, 'advice') ?? ''
+      record.advisorConsultations.push({
+        id,
+        seq: event.seq,
+        runId: record.runId,
+        taskId: str(payload, 'task_id'),
+        taskKey: str(payload, 'task_key'),
+        model: str(payload, 'model'),
+        protocol: str(payload, 'protocol'),
+        source: str(payload, 'source'),
+        question,
+        advicePreview,
+        at: event.ts,
+      })
+      return true
+    }
+    case 'persistent.auto_continue': {
+      const id = `persistent:${event.seq}`
+      if (record.persistentContinuations.some((item) => item.id === id)) return false
+      record.persistentContinuations.push({
+        id,
+        seq: event.seq,
+        runId: record.runId,
+        taskId: str(payload, 'task_id'),
+        taskKey: str(payload, 'task_key'),
+        continuationCount: num(payload, 'continuation_count') ?? (record.persistentContinuations.length + 1),
+        pendingSteps: num(payload, 'pending_steps') ?? 0,
+        summary: str(payload, 'summary'),
+        at: event.ts,
+      })
       return true
     }
     case 'team.teammate_resumed': {
