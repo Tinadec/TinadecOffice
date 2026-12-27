@@ -62,11 +62,11 @@ func TestMockPeerMTLSAndCompanionFlow(t *testing.T) {
 	if err != nil || len(companions) < 3 {
 		t.Fatalf("ListCompanions: len=%d err=%v", len(companions), err)
 	}
-	// Verify real companion avatar image syncs over the mTLS tunnel.
-	if companions[0].Avatar == nil || *companions[0].Avatar == "" {
-		t.Fatalf("expected seeded companion avatar value")
+	// Verify built-in TinadecOffice vector preset avatar is present AND custom img:<id> syncs over mTLS.
+	if companions[0].Avatar == nil || *companions[0].Avatar != "vector:whale:indigo" {
+		t.Fatalf("expected seeded built-in vector avatar for Tina, got %v", companions[0].Avatar)
 	}
-	avBytes, avCT, err := apiClient.FetchCompanionAvatarBytes(ctx, *companions[0].Avatar)
+	avBytes, avCT, err := apiClient.FetchCompanionAvatarBytes(ctx, "img:tina-avatar")
 	if err != nil || !strings.HasPrefix(avCT, "image/png") {
 		t.Fatalf("FetchCompanionAvatarBytes over mTLS failed: ct=%q err=%v", avCT, err)
 	}

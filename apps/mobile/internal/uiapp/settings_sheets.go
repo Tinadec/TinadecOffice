@@ -210,7 +210,7 @@ func renderAllSheets(a *store.AppState) {
 			ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1)).Children(func() {
 				ui.Column().Style(s.Padding(16), s.Gap(12)).Children(func() {
 					ui.Row().Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(10)).Children(func() {
-						avatarBadgeWithImage(pal, a.AvatarImageFor(chat.HostID, chat.Avatar), chat.Title, "running", 44, false)
+						companionAvatar(pal, a.AvatarImageFor(chat.HostID, chat.Avatar), chat.Avatar, chat.CompanionID, chat.Title, "running", 44, false)
 						ui.Column().Style(s.Grow(1)).Children(func() {
 							ui.Text(chat.Title).Style(s.FontSize(18), s.FontWeight(s.Bold), s.TextColor(pal.Text))
 							ui.Text(chat.HostName).Style(s.FontSize(12), s.TextColor(pal.Muted))

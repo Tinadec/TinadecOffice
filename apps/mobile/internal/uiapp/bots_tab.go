@@ -142,10 +142,10 @@ func renderBotListRow(a *store.AppState, pal MonetPalette, row store.BotRow) {
 				for _, av := range row.MemberAvatars {
 					imgs = append(imgs, a.AvatarImageFor(row.HostID, av))
 				}
-				faceStackWithImages(pal, imgs, row.MemberNames, 46)
+				companionFaceStack(pal, imgs, row.MemberAvatars, row.MemberNames, 46)
 			} else {
 				img := a.AvatarImageFor(row.HostID, row.Avatar)
-				avatarBadgeWithImage(pal, img, row.Title, row.Activity, 46, row.Offline)
+				companionAvatar(pal, img, row.Avatar, row.CompanionID, row.Title, row.Activity, 46, row.Offline)
 			}
 			ui.Column().Style(s.Grow(1), s.Gap(3)).Children(func() {
 				ui.Row().Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8)).Children(func() {

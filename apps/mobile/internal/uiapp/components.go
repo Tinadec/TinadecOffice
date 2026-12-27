@@ -130,13 +130,68 @@ func insetDivider(pal MonetPalette, left float32) {
 	)
 }
 
-// avatarBadge renders a clean circular monochrome initial badge.
+// avatarBadge renders a clean circular monochrome initial badge (used for human user accounts).
 func avatarBadge(pal MonetPalette, name, activity string, size float32, offline bool) {
 	avatarBadgeWithImage(pal, nil, name, activity, size, offline)
 }
 
-// avatarBadgeWithImage renders the companion's synced desktop avatar image as a clean circle
-// (matching Orca's MobileBotAvatar), falling back to a calm monochrome monogram when absent.
+// companionAvatar renders a Companion Bot using Desktop TinadecOffice's exact priority:
+//  1. Synced custom uploaded image (`img:<id>` / URL / data-URL fetched over mTLS)
+//  2. Built-in TinadecOffice vector character silhouette (`vector:<shape>:<color>` or
+//     deterministic FNV-1a default hashed from companionID/name — never ugly initial letters).
+func companionAvatar(pal MonetPalette, img ui.ImageSource, avatar, companionID, name, activity string, size float32, offline bool) {
+	dotSize := float32(11)
+	op := float32(1)
+	if offline {
+		op = 0.45
+	}
+	radius := size / 2
+	ui.Box().Style(
+		s.Width(size),
+		s.Height(size),
+		s.NoShrink(true),
+		s.Opacity(op),
+	).Children(func() {
+		stageBg := pal.Raised
+		if pal.Dark {
+			stageBg = s.Hex("#1E1E22")
+		} else {
+			stageBg = s.Hex("#F3F3F5")
+		}
+		ui.Box().Style(
+			s.Width(size),
+			s.Height(size),
+			s.Radius(radius),
+			s.Background(stageBg),
+			s.BorderWidth(1),
+			s.BorderColor(pal.Border),
+			s.Align(s.Center),
+			s.Justify(s.Center),
+			s.Overflow(s.Clip),
+		).Children(func() {
+			if img != nil {
+				src := img
+				ui.Image(func() ui.ImageSource { return src }).Fit(ui.Cover).Style(s.Width(size), s.Height(size))
+			} else {
+				look := ResolveCompanionVectorLook(avatar, companionID, name)
+				svg := companionVectorSVG(look.Shape, look.Color, pal.Dark)
+				inner := size * 0.74
+				ui.Image(svg).Fit(ui.Contain).Style(s.Width(inner), s.Height(inner))
+			}
+		})
+		if activity != "" {
+			ui.Box().Style(
+				s.Position(s.Absolute),
+				s.Right(0),
+				s.Bottom(0),
+			).Children(func() {
+				renderLiveStatusDot(pal, activity, offline, dotSize)
+			})
+		}
+	})
+}
+
+// avatarBadgeWithImage renders a circular photo or calm monochrome monogram (user account avatar).
 func avatarBadgeWithImage(pal MonetPalette, img ui.ImageSource, name, activity string, size float32, offline bool) {
 	dotSize := float32(11)
 	op := float32(1)
@@ -184,16 +239,16 @@ func avatarBadgeWithImage(pal MonetPalette, img ui.ImageSource, name, activity s
 	})
 }
 
-func faceStack(pal MonetPalette, names []string, size float32) {
-	faceStackWithImages(pal, nil, names, size)
-}
-
-func faceStackWithImages(pal MonetPalette, imgs []ui.ImageSource, names []string, size float32) {
+func companionFaceStack(pal MonetPalette, imgs []ui.ImageSource, avatars, names []string, size float32) {
 	if len(names) == 0 {
-		avatarBadge(pal, "G", "", size, false)
+		companionAvatar(pal, nil, "vector:star:indigo", "", "Group", "", size, false)
 		return
 	}
 	mini := size * 0.64
+	stageBg := s.Hex("#F3F3F5")
+	if pal.Dark {
+		stageBg = s.Hex("#1E1E22")
+	}
 	ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true)).Children(func() {
 		for i, n := range names {
 			if i >= 2 {
@@ -203,6 +258,10 @@ func faceStackWithImages(pal MonetPalette, imgs []ui.ImageSource, names []string
 			if i < len(imgs) {
 				img = imgs[i]
 			}
+			av := ""
+			if i < len(avatars) {
+				av = avatars[i]
+			}
 			offset := float32(i) * (size - mini)
 			ui.Box().Style(
 				s.Position(s.Absolute),
@@ -211,7 +270,7 @@ func faceStackWithImages(pal MonetPalette, imgs []ui.ImageSource, names []string
 				s.Width(mini),
 				s.Height(mini),
 				s.Radius(mini/2),
-				s.Background(pal.Raised),
+				s.Background(stageBg),
 				s.BorderWidth(2),
 				s.BorderColor(pal.CardSolid),
 				s.Align(s.Center),
@@ -222,7 +281,10 @@ func faceStackWithImages(pal MonetPalette, imgs []ui.ImageSource, names []string
 					src := img
 					ui.Image(func() ui.ImageSource { return src }).Fit(ui.Cover).Style(s.Width(mini), s.Height(mini))
 				} else {
-					ui.Text(initials(n)).Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(pal.Text))
+					look := ResolveCompanionVectorLook(av, "", n)
+					svg := companionVectorSVG(look.Shape, look.Color, pal.Dark)
+					inner := mini * 0.76
+					ui.Image(svg).Fit(ui.Contain).Style(s.Width(inner), s.Height(inner))
 				}
 			})
 		}

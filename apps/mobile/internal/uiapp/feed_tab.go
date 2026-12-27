@@ -263,9 +263,9 @@ func renderHomeBotStrip(a *store.AppState, pal MonetPalette, rows []store.BotRow
 						for _, av := range row.MemberAvatars {
 							imgs = append(imgs, a.AvatarImageFor(row.HostID, av))
 						}
-						faceStackWithImages(pal, imgs, row.MemberNames, 52)
+						companionFaceStack(pal, imgs, row.MemberAvatars, row.MemberNames, 52)
 					} else {
-						avatarBadgeWithImage(pal, a.AvatarImageFor(row.HostID, row.Avatar), row.Title, row.Activity, 54, row.Offline)
+						companionAvatar(pal, a.AvatarImageFor(row.HostID, row.Avatar), row.Avatar, row.CompanionID, row.Title, row.Activity, 54, row.Offline)
 					}
 					if row.NeedsYou > 0 {
 						ui.Box().Style(s.Position(s.Absolute), s.Right(-2), s.Top(-2)).Children(func() {

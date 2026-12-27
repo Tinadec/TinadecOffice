@@ -68,18 +68,10 @@ func TestFiveTabsAndCompanionFlow(t *testing.T) {
 		t.Fatalf("Feed missing companion/approval content: %v", tester.Texts())
 	}
 
-	// Verify real companion avatars synced asynchronously over mTLS from the host.
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		drainUI()
-		if len(state.AvatarImages.Peek()) >= 3 {
-			break
-		}
-		time.Sleep(25 * time.Millisecond)
-	}
-	drainUI()
-	if got := len(state.AvatarImages.Peek()); got < 3 {
-		t.Fatalf("expected >= 3 synced companion avatars over mTLS, got %d", got)
+	// Verify seeded companions carry TinadecOffice built-in vector presets (`vector:<shape>:<ink>`).
+	snap0 := state.Snapshot.Peek()
+	if len(snap0.BotRows) < 3 || snap0.BotRows[0].Avatar != "vector:whale:indigo" {
+		t.Fatalf("expected built-in TinadecOffice vector avatar on Tina, got %+v", snap0.BotRows)
 	}
 	tester.Frame()
 
@@ -297,5 +289,30 @@ func TestMonetPaletteEngine(t *testing.T) {
 	light := GenerateMonetPalette(ResolvePresetSeed("amber", color.NRGBA{}), false)
 	if light.Dark || light.Text.R > 40 {
 		t.Fatalf("expected dark ink on light Office surface, got %+v", light.Text)
+	}
+}
+
+func TestCompanionVectorCatalogMatchesDesktop(t *testing.T) {
+	if len(companionCharacters) != 20 {
+		t.Fatalf("expected 20 TinadecOffice built-in vector characters, got %d", len(companionCharacters))
+	}
+	if len(companionInks) != 13 {
+		t.Fatalf("expected 13 TinadecOffice curated inks, got %d", len(companionInks))
+	}
+	look := ResolveCompanionVectorLook("vector:whale:aurora", "cmp-tina", "Tina")
+	if look.Shape != "whale" || look.Color != "aurora" {
+		t.Fatalf("unexpected parsed vector look: %+v", look)
+	}
+	// Every built-in character and ink (including aurora gradient + whale belly paint + masks) must compile cleanly.
+	for _, ch := range companionCharacters {
+		for _, dark := range []bool{false, true} {
+			svg := companionVectorSVG(ch.ID, "indigo", dark)
+			if svg == nil || svg == iconBots {
+				t.Fatalf("failed to compile vector SVG for character %q dark=%v", ch.ID, dark)
+			}
+		}
+	}
+	if svg := companionVectorSVG("whale", "aurora", true); svg == nil || svg == iconBots {
+		t.Fatal("failed to compile aurora gradient whale vector SVG")
 	}
 }

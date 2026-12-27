@@ -26,7 +26,7 @@ func renderChatOverlay(a *store.AppState, pal MonetPalette, mat MaterialMode, ch
 					a.CloseChat()
 				})
 				if chat.Avatar != "" || chat.CompanionID != "" {
-					avatarBadgeWithImage(pal, a.AvatarImageFor(chat.HostID, chat.Avatar), chat.Title, "", 32, false)
+					companionAvatar(pal, a.AvatarImageFor(chat.HostID, chat.Avatar), chat.Avatar, chat.CompanionID, chat.Title, "", 32, false)
 				}
 				ui.Column().Style(s.Grow(1), s.Gap(1)).Children(func() {
 					title := chat.Title

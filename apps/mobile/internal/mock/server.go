@@ -102,7 +102,7 @@ func NewServer(pairingCode string) (*Server, error) {
 			CompanionSummary: api.CompanionSummary{
 				ID: "cmp-tina", Name: "Tina",
 				Tagline:         strPtr("主伙伴 · 架构与日常推进"),
-				Avatar:          strPtr("img:tina-avatar"),
+				Avatar:          strPtr("vector:whale:indigo"),
 				Status:          "active",
 				Role:            "autonomous",
 				RecruitmentMode: "require_approval",
@@ -123,7 +123,7 @@ func NewServer(pairingCode string) (*Server, error) {
 			CompanionSummary: api.CompanionSummary{
 				ID: "cmp-mika", Name: "Mika",
 				Tagline:         strPtr("代码审查与测试守门"),
-				Avatar:          strPtr("img:mika-avatar"),
+				Avatar:          strPtr("vector:kitty:emerald"),
 				Status:          "active",
 				Role:            "autonomous",
 				RecruitmentMode: "auto_notify",
@@ -144,7 +144,7 @@ func NewServer(pairingCode string) (*Server, error) {
 			CompanionSummary: api.CompanionSummary{
 				ID: "cmp-sora", Name: "Sora",
 				Tagline:         strPtr("夜间巡检与发布摘要"),
-				Avatar:          strPtr("img:sora-avatar"),
+				Avatar:          strPtr("vector:moon:amber"),
 				Status:          "paused",
 				Role:            "autonomous",
 				RecruitmentMode: "disabled",
