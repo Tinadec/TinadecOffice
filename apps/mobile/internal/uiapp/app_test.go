@@ -254,7 +254,7 @@ func TestFiveTabsAndCompanionFlow(t *testing.T) {
 
 	// Verify 2-step pairing fingerprint confirmation flow.
 	fp := strings.Repeat("1a", 32)
-	if err := state.PreparePairingInput("tinadec://pair?host=192.168.1.9&port=48735&code=654321&fp=" + fp + "&name=OfficePC&relay=relay%2Bhttps%3A%2F%2Frelay.tinadec.dev"); err != nil {
+	if err := state.PreparePairingInput("tinadec://pair?host=192.168.1.9&port=48735&code=654321&fp=" + fp + "&name=OfficePC&relay=relay%2Bhttps%3A%2F%2Frelay.lincube.top"); err != nil {
 		t.Fatalf("PreparePairingInput: %v", err)
 	}
 	drainUI()

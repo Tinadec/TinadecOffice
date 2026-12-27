@@ -24,7 +24,7 @@ const (
 )
 
 // DefaultOfficialRelayURL is the default official blind-forwarding relay endpoint (zero-trust TLS ciphertext only).
-const DefaultOfficialRelayURL = "relay+https://relay.tinadec.dev"
+const DefaultOfficialRelayURL = "relay+https://relay.lincube.top"
 
 // RelayPolicy controls L3 blind-forwarding relay fallback after L1 P2P & L2 private mesh.
 type RelayPolicy struct {

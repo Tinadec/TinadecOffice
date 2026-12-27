@@ -1,4 +1,4 @@
-export const DEFAULT_OFFICIAL_RELAY_URL = 'relay+https://relay.tinadec.dev'
+export const DEFAULT_OFFICIAL_RELAY_URL = 'relay+https://relay.lincube.top'
 
 export type MobileRelayMode = 'official' | 'custom' | 'off'
 

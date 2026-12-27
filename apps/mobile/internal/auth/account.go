@@ -12,7 +12,10 @@ import (
 )
 
 // DefaultOfficialAuthURL is the Lincube / Tinadec official account hub URL.
-const DefaultOfficialAuthURL = "https://office.tinadec.dev"
+const DefaultOfficialAuthURL = "https://auth.lincube.top"
+
+// DefaultOfficialDenvURL is the canonical TinadecDenv Official Cloud control-plane URL.
+const DefaultOfficialDenvURL = "https://denv.lincube.top"
 
 // AccountSession holds the authenticated Lincube / Logto user identity.
 // Persisted encrypted inside mygo.Secrets (Keychain / Android Keystore) — never plaintext.

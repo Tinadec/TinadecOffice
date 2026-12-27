@@ -545,7 +545,7 @@ describe('PeerDevicesSection unified Interconnect & Collaboration Network', () =
       expect.stringContaining('tinadec://pair?'),
     )
     const officialCopied = String(writeTextMock.mock.calls.at(-1)?.[0] ?? '')
-    expect(new URL(officialCopied).searchParams.get('relay')).toBe('relay+https://relay.tinadec.dev')
+    expect(new URL(officialCopied).searchParams.get('relay')).toBe('relay+https://relay.lincube.top')
     expect(new URL(officialCopied).searchParams.get('fp')).toBe(validFp)
 
     // Switch to Custom Relay

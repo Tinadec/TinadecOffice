@@ -98,7 +98,7 @@ public sealed class PeersTrustPolicyAndP2pTests
 
         var best = PeerP2pDataPlaneHelper.SelectBestCandidate(
         [
-            new PeerP2pEndpointCandidate(DenvP2pTransportHints.Relay, "relay.tinadec.dev:443", 3),
+            new PeerP2pEndpointCandidate(DenvP2pTransportHints.Relay, "relay.lincube.top:443", 3),
             new PeerP2pEndpointCandidate(DenvP2pTransportHints.Tailscale, "100.64.2.5:48731", 1),
             new PeerP2pEndpointCandidate(DenvP2pTransportHints.Lan, "192.168.1.42:48731", 0)
         ]);
