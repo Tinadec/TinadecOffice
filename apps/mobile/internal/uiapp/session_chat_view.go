@@ -16,14 +16,20 @@ import (
 //   - Editorial Markdown transcript (assistant replies full-width, user messages on right)
 //   - Floating composer bar posting directly to POST /api/v1/sessions/:id/messages
 func renderSessionChatOverlay(a *store.AppState, pal MonetPalette, mat MaterialMode, sess *store.OpenSessionChat) {
+	safe := ui.Current().SafeArea()
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(pal.ChatCanvas)).Children(func() {
-		// Clean Orca-style 52px top nav bar with hairline bottom divider.
+		// Clean Orca-style 52px top nav bar extending behind the top notch / status bar.
 		ui.Column().Style(s.Width(s.Fill), s.Background(pal.ChatCanvas)).Children(func() {
 			ui.Row().Style(
 				s.Direction(s.Horizontal),
 				s.Align(s.Center),
-				s.Height(52),
-				s.Padding(0, 12, 0, 6),
+				s.Dynamic(func() s.Attr {
+					in := safe.Get()
+					return s.Of(
+						s.MinHeight(52+in.Top),
+						s.Padding(in.Top, 12+in.Right, 0, 6+in.Left),
+					)
+				}),
 				s.Gap(6),
 			).Children(func() {
 				iconPillButton(pal, mat, iconBack, i18n.T("返回", "Back"), false, func() {
@@ -60,7 +66,14 @@ func renderSessionChatOverlay(a *store.AppState, pal MonetPalette, mat MaterialM
 		// Scrollable transcript + inline tool approval cards with floating Liquid Glass composer.
 		ui.Box().Style(s.Width(s.Fill), s.Grow(1)).Children(func() {
 			ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-				ui.Column().Style(s.Width(s.Fill), s.Padding(16, 16, 88, 16), s.Gap(16)).Children(func() {
+				ui.Column().Style(
+					s.Width(s.Fill),
+					s.Dynamic(func() s.Attr {
+						in := safe.Get()
+						return s.Padding(16, 16+in.Right, 92+in.Bottom, 16+in.Left)
+					}),
+					s.Gap(16),
+				).Children(func() {
 				// Pending tool approvals for this session.
 				for _, apr := range a.SessionApprovals.Get() {
 					if apr.Status != "pending" {
@@ -181,12 +194,18 @@ func renderSessionChatOverlay(a *store.AppState, pal MonetPalette, mat MaterialM
 			})
 		})
 
-			// Floating Liquid Glass / Acrylic / Solid composer capsule.
+			// Floating Liquid Glass / Acrylic / Solid composer capsule — clears the home indicator
+			// and automatically lifts right above the mobile soft keyboard when typing.
 			composer := ui.Row().Style(
 				s.Position(s.Absolute),
-				s.Left(12),
-				s.Right(12),
-				s.Bottom(12),
+				s.Dynamic(func() s.Attr {
+					in := safe.Get()
+					return s.Of(
+						s.Left(12+in.Left),
+						s.Right(12+in.Right),
+						s.Bottom(10+in.Bottom),
+					)
+				}),
 				s.Direction(s.Horizontal),
 				s.Align(s.Center),
 				s.Padding(6, 6, 6, 14),

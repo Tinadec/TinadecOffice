@@ -526,14 +526,25 @@ func emptyState(pal MonetPalette, mat MaterialMode, svg *ui.SVG, title, message,
 	})
 }
 
-// pageHeader matches Orca's MobileHomeTabHeader: crisp 48px single-row bar with 23pt Semibold title.
+// pageHeader matches Orca's MobileHomeTabHeader: crisp 52px single-row bar with 23pt Semibold title,
+// automatically clearing the top notch / Dynamic Island / punch-hole cutout and side safe areas.
 func pageHeader(pal MonetPalette, title string, trailing func()) {
+	safe := ui.Current().SafeArea()
 	ui.Row().Style(
 		s.Direction(s.Horizontal),
 		s.Align(s.Center),
 		s.Width(s.Fill),
-		s.Height(52),
-		s.Padding(6, 12, 6, 16),
+		s.Dynamic(func() s.Attr {
+			in := safe.Get()
+			topPad := in.Top + 6
+			if in.Top > 0 {
+				topPad = in.Top + 8
+			}
+			return s.Of(
+				s.MinHeight(52+in.Top),
+				s.Padding(topPad, 12+in.Right, 6, 16+in.Left),
+			)
+		}),
 		s.Gap(4),
 	).Children(func() {
 		ui.Text(title).Style(

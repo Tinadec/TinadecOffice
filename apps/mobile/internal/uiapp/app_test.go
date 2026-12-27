@@ -316,3 +316,106 @@ func TestCompanionVectorCatalogMatchesDesktop(t *testing.T) {
 		t.Fatal("failed to compile aurora gradient whale vector SVG")
 	}
 }
+
+func TestNotchAndSafeAreaEdgeToEdge(t *testing.T) {
+	i18n.SetLocale(i18n.ZhCN)
+	state := store.NewAppState(store.NewMemorySecrets())
+	defer state.Close()
+
+	uiQueue := make(chan func(), 256)
+	state.Post = func(fn func()) {
+		select {
+		case uiQueue <- fn:
+		default:
+		}
+	}
+	drainUI := func() {
+		for {
+			select {
+			case fn := <-uiQueue:
+				fn()
+			default:
+				return
+			}
+		}
+	}
+	if err := state.StartDemoHost(); err != nil {
+		t.Fatalf("StartDemoHost: %v", err)
+	}
+	drainUI()
+
+	tester := ui.NewTester(RootView(state), 430, 900)
+	defer tester.Close()
+	// Simulate modern notched / Dynamic Island / punch-hole phone: Top=54dp, Bottom=34dp.
+	tester.SetInsets(54, 0, 34, 0)
+	tester.Frame()
+
+	// 1. Settings button in Feed header MUST start completely below the 54dp top notch!
+	setBtn, ok := tester.Find("设置")
+	if !ok {
+		t.Fatal("missing Settings button")
+	}
+	if setBtn.Y < 54 {
+		t.Fatalf("Feed header button clipped into top notch: Y=%v (want >= 54)", setBtn.Y)
+	}
+
+	// 2. Floating tab bar MUST sit completely above the 34dp bottom gesture/home indicator!
+	feedTab, ok := tester.Find("动态")
+	if !ok {
+		t.Fatal("missing Feed tab")
+	}
+	if feedTab.Y+feedTab.H > 900-34 {
+		t.Fatalf("Floating tab bar overlaps bottom home indicator: bottom=%v (want <= %v)", feedTab.Y+feedTab.H, 900-34)
+	}
+
+	// 3. Light mode notch & bottom gesture areas MUST bleed #F5F5F5 edge-to-edge (ZERO black letterbox bars!).
+	state.DarkTheme.Set(false)
+	tester.Frame()
+	imgLight := tester.Image()
+	topPx := imgLight.RGBAAt(215, 10)
+	botPx := imgLight.RGBAAt(215, 890)
+	if topPx.R < 230 || topPx.G < 230 || topPx.B < 230 {
+		t.Fatalf("Light mode top notch pixel is dark/letterboxed: %+v (expected ~#F5F5F5)", topPx)
+	}
+	if botPx.R < 230 || botPx.G < 230 || botPx.B < 230 {
+		t.Fatalf("Light mode bottom gesture pixel is dark/letterboxed: %+v (expected ~#F5F5F5)", botPx)
+	}
+
+	// 4. Open interactive Agent Session Chat: Back button MUST clear the 54dp notch, and when soft
+	//    keyboard rises (Bottom=320dp), the Send button MUST lift above the keyboard!
+	snap := state.Snapshot.Peek()
+	if err := state.OpenAgentRow(snap.AgentRows[0]); err != nil {
+		t.Fatalf("OpenAgentRow: %v", err)
+	}
+	drainUI()
+	tester.Advance(500 * time.Millisecond)
+	backBtn, ok := tester.Find("返回")
+	if !ok || backBtn.Y < 54 {
+		t.Fatalf("Session Chat back button clipped into top notch: ok=%v box=%+v", ok, backBtn)
+	}
+	tester.SetInsets(54, 0, 320, 0) // mobile soft keyboard open
+	tester.Frame()
+	sendBtn, ok := tester.Find("发送")
+	if !ok || sendBtn.Y+sendBtn.H > 900-320 {
+		t.Fatalf("Session Chat composer covered by soft keyboard: ok=%v bottom=%v (want <= 580)", ok, sendBtn.Y+sendBtn.H)
+	}
+
+	// Optional visual audit dump when NOTCH_AUDIT_DIR is set.
+	if outDir := os.Getenv("NOTCH_AUDIT_DIR"); outDir != "" {
+		save := func(name string) {
+			var buf bytes.Buffer
+			_ = png.Encode(&buf, tester.Image())
+			_ = os.WriteFile(filepath.Join(outDir, name), buf.Bytes(), 0o600)
+		}
+		tester.SetInsets(54, 0, 34, 0)
+		tester.Frame()
+		save("notch_session_light.png")
+		state.CloseSessionChat()
+		drainUI()
+		tester.Advance(500 * time.Millisecond)
+		save("notch_feed_light.png")
+		state.DarkTheme.Set(true)
+		tester.Advance(500 * time.Millisecond)
+		save("notch_feed_dark.png")
+	}
+}

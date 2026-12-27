@@ -11,6 +11,7 @@ import (
 )
 
 func renderBotsTab(a *store.AppState, pal MonetPalette, mat MaterialMode) {
+	safe := ui.Current().SafeArea()
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		pageHeader(pal, i18n.T("伙伴", "Bots"), func() {
 			ui.Row().Style(s.Direction(s.Horizontal), s.Gap(2)).Children(func() {
@@ -23,7 +24,13 @@ func renderBotsTab(a *store.AppState, pal MonetPalette, mat MaterialMode) {
 			})
 		})
 
-		ui.Column().Style(s.Padding(2, 16, 10, 16), s.Gap(8)).Children(func() {
+		ui.Column().Style(
+			s.Dynamic(func() s.Attr {
+				in := safe.Get()
+				return s.Padding(2, 16+in.Right, 10, 16+in.Left)
+			}),
+			s.Gap(8),
+		).Children(func() {
 			ui.TextInput(a.BotsQuery).
 				Placeholder(i18n.T("搜索伙伴或群聊…", "Search bots or groups…")).
 				Search().
@@ -99,15 +106,22 @@ func renderBotsTab(a *store.AppState, pal MonetPalette, mat MaterialMode) {
 					return
 				}
 
-				cardGroup(pal, mat, 0, func() {
-					for i, row := range filtered {
-						if i > 0 {
-							rowDivider(pal)
+				ui.Column().Style(
+					s.Width(s.Fill),
+					s.Dynamic(func() s.Attr {
+						in := safe.Get()
+						return s.Padding(0, in.Right, 108+in.Bottom, in.Left)
+					}),
+				).Children(func() {
+					cardGroup(pal, mat, 0, func() {
+						for i, row := range filtered {
+							if i > 0 {
+								rowDivider(pal)
+							}
+							renderBotListRow(a, pal, row)
 						}
-						renderBotListRow(a, pal, row)
-					}
+					})
 				})
-				ui.Box().Style(s.Height(108))
 			})
 	})
 }

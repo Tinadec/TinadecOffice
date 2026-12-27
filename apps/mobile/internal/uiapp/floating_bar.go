@@ -40,10 +40,13 @@ func renderPersistentFloatingTabBar(a *store.AppState) {
 	// Subtle progressive blur behind the floating bar in Liquid Glass mode so scrolling cards
 	// and colorful companion avatars stay clearly visible and bend through the glass bezel
 	// instead of being washed out to flat solid canvas before reaching the lens.
+	safe := ui.Current().SafeArea()
 	ui.Box().Style(
 		s.Position(s.Absolute),
 		s.Left(0), s.Right(0), s.Bottom(0),
-		s.Height(76),
+		s.Dynamic(func() s.Attr {
+			return s.Height(76 + safe.Get().Bottom)
+		}),
 	).PassThrough(true).MaterialFunc(func() ui.Material {
 		pal := currentPalette(a)
 		mat := currentMaterial(a)
@@ -71,7 +74,6 @@ func renderPersistentFloatingTabBar(a *store.AppState) {
 	})
 
 	// Hide/retract bar smoothly downward when chat/session/Settings overlay is pushed or mobile soft keyboard is visible.
-	safe := ui.Current().SafeArea()
 	barHidden := func() bool {
 		return a.Chat.Get() != nil || a.SessionChat.Get() != nil || a.SettingsPage.Get() != "" || safe.Get().Bottom > 120
 	}
@@ -108,9 +110,6 @@ func renderPersistentFloatingTabBar(a *store.AppState) {
 
 	bar := ui.Row().Style(
 		s.Position(s.Absolute),
-		s.Left(14),
-		s.Right(14),
-		s.Bottom(14),
 		s.Height(barH),
 		s.Radius(barH/2),
 		s.Padding(barPadY, barPadX),
@@ -118,6 +117,17 @@ func renderPersistentFloatingTabBar(a *store.AppState) {
 		s.Direction(s.Horizontal),
 		s.Align(s.Center),
 		s.Dynamic(func() s.Attr {
+			in := safe.Get()
+			bottomOff := float32(14)
+			if in.Bottom > 0 && in.Bottom <= 120 {
+				// Float cleanly above the iOS Home Indicator / Android gesture bar without wasting height.
+				bottomOff = in.Bottom + 6
+			}
+			pos := s.Of(
+				s.Left(14+in.Left),
+				s.Right(14+in.Right),
+				s.Bottom(bottomOff),
+			)
 			pal := currentPalette(a)
 			mat := currentMaterial(a)
 			if mat == MaterialLiquidGlass {
@@ -127,10 +137,11 @@ func renderPersistentFloatingTabBar(a *store.AppState) {
 				if !pal.Dark {
 					shadowAlpha = 0.14
 				}
-				return s.Shadow(s.BoxShadow{Y: 8, Blur: 26, Color: s.RGBA(0, 0, 0, shadowAlpha)})
+				return s.Of(pos, s.Shadow(s.BoxShadow{Y: 8, Blur: 26, Color: s.RGBA(0, 0, 0, shadowAlpha)}))
 			}
 			if mat == MaterialAcrylic {
 				return s.Of(
+					pos,
 					s.Background(pal.AcrylicTint),
 					s.BorderWidth(1),
 					s.BorderColor(pal.Border),
@@ -138,6 +149,7 @@ func renderPersistentFloatingTabBar(a *store.AppState) {
 				)
 			}
 			return s.Of(
+				pos,
 				s.Background(pal.TabBarSolidBg),
 				s.BorderWidth(1),
 				s.BorderColor(pal.Border),

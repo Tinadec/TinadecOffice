@@ -17,14 +17,20 @@ import (
 // Orca's grouped settings navigation while powered by Tinadec's Lincube Account, Denv P2P
 // connectivity ladder, Official/Custom Relay fallback, OKLCH Monet, and Liquid Glass.
 func renderSettingsOverlay(a *store.AppState, pal MonetPalette, mat MaterialMode, page string) {
+	safe := ui.Current().SafeArea()
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(pal.Canvas)).Children(func() {
-		// Clean Orca 52px top nav bar with whisper bottom divider.
+		// Clean Orca 52px top nav bar extending behind the top notch / status bar.
 		ui.Column().Style(s.Width(s.Fill), s.Background(pal.Canvas)).Children(func() {
 			ui.Row().Style(
 				s.Direction(s.Horizontal),
 				s.Align(s.Center),
-				s.Height(52),
-				s.Padding(0, 12, 0, 6),
+				s.Dynamic(func() s.Attr {
+					in := safe.Get()
+					return s.Of(
+						s.MinHeight(52+in.Top),
+						s.Padding(in.Top, 12+in.Right, 0, 6+in.Left),
+					)
+				}),
 				s.Gap(6),
 			).Children(func() {
 				iconPillButton(pal, mat, iconBack, i18n.T("返回", "Back"), false, func() {
@@ -49,7 +55,13 @@ func renderSettingsOverlay(a *store.AppState, pal MonetPalette, mat MaterialMode
 		})
 
 		ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1)).Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Padding(12, 0, 44, 0)).Children(func() {
+			ui.Column().Style(
+				s.Width(s.Fill),
+				s.Dynamic(func() s.Attr {
+					in := safe.Get()
+					return s.Padding(12, in.Right, 44+in.Bottom, in.Left)
+				}),
+			).Children(func() {
 				switch page {
 				case "account":
 					renderSettingsAccountPage(a, pal, mat)

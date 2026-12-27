@@ -21,6 +21,7 @@ type projectSessionGroup struct {
 }
 
 func renderAgentsTab(a *store.AppState, pal MonetPalette, mat MaterialMode) {
+	safe := ui.Current().SafeArea()
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		pageHeader(pal, i18n.T("会话", "Sessions"), func() {
 			ui.Row().Style(s.Direction(s.Horizontal), s.Gap(2)).Children(func() {
@@ -33,7 +34,13 @@ func renderAgentsTab(a *store.AppState, pal MonetPalette, mat MaterialMode) {
 			})
 		})
 
-		ui.Column().Style(s.Padding(2, 16, 10, 16), s.Gap(8)).Children(func() {
+		ui.Column().Style(
+			s.Dynamic(func() s.Attr {
+				in := safe.Get()
+				return s.Padding(2, 16+in.Right, 10, 16+in.Left)
+			}),
+			s.Gap(8),
+		).Children(func() {
 			ui.TextInput(a.AgentsQuery).
 				Placeholder(i18n.T("搜索项目或会话…", "Search projects or sessions…")).
 				Search().
@@ -117,18 +124,25 @@ func renderAgentsTab(a *store.AppState, pal MonetPalette, mat MaterialMode) {
 				}
 
 				showHost := len(snap.Hosts) > 1
-				for gi, g := range groups {
-					renderProjectGroupHeader(pal, g, showHost, gi == 0)
-					cardGroup(pal, mat, gi, func() {
-						for i, r := range g.Rows {
-							if i > 0 {
-								insetDivider(pal, 34)
+				ui.Column().Style(
+					s.Width(s.Fill),
+					s.Dynamic(func() s.Attr {
+						in := safe.Get()
+						return s.Padding(0, in.Right, 108+in.Bottom, in.Left)
+					}),
+				).Children(func() {
+					for gi, g := range groups {
+						renderProjectGroupHeader(pal, g, showHost, gi == 0)
+						cardGroup(pal, mat, gi, func() {
+							for i, r := range g.Rows {
+								if i > 0 {
+									insetDivider(pal, 34)
+								}
+								renderAgentRow(a, pal, r, false)
 							}
-							renderAgentRow(a, pal, r, false)
-						}
-					})
-				}
-				ui.Box().Style(s.Height(108))
+						})
+					}
+				})
 			})
 	})
 }

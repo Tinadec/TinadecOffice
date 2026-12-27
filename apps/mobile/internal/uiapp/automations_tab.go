@@ -9,11 +9,18 @@ import (
 )
 
 func renderAutomationsTab(a *store.AppState, pal MonetPalette, mat MaterialMode) {
+	safe := ui.Current().SafeArea()
 	ui.ScrollView().
 		Style(s.Width(s.Fill), s.Height(s.Fill)).
 		PullToRefresh(a.Refreshing, func() { go a.RefreshAll() }).
 		Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Padding(0, 0, 114, 0)).Children(func() {
+			ui.Column().Style(
+				s.Width(s.Fill),
+				s.Dynamic(func() s.Attr {
+					in := safe.Get()
+					return s.Padding(0, in.Right, 114+in.Bottom, in.Left)
+				}),
+			).Children(func() {
 				pageHeader(pal, i18n.T("自动化", "Automations"), func() {
 					iconPillButton(pal, mat, iconRefresh, i18n.T("刷新", "Refresh"), false, func() { go a.RefreshAll() })
 				})

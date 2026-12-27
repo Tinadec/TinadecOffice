@@ -1,6 +1,8 @@
 package uiapp
 
 import (
+	"fmt"
+
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -16,8 +18,9 @@ import (
 //   - Native Android Back gesture (ui.KeyBack) support across sheets and overlays
 func RootView(a *store.AppState) func() {
 	return func() {
-		// Keep MyGo's native ui.Theme strictly synced with DarkTheme & Monet palette so
-		// plugins/glass (Liquid Glass shader) always uses true Light vs Dark optical curves.
+		// Keep MyGo's native ui.Theme & mobile system status/navigation bar icon colors
+		// strictly synced with DarkTheme & Monet palette so Liquid Glass uses true optical
+		// curves and status bar icons (clock/battery in the notch) always have crisp contrast.
 		ctx := ui.Current()
 		ui.Effect(func() {
 			pal := currentPalette(a)
@@ -35,6 +38,11 @@ func RootView(a *store.AppState) func() {
 			th.Border = pal.Border
 			th.Accent = pal.Primary
 			ctx.SetTheme(&th)
+			if pal.Dark {
+				mygo.SystemBars.SetStyle(mygo.BarStyleLight)
+			} else {
+				mygo.SystemBars.SetStyle(mygo.BarStyleDark)
+			}
 		})
 
 		ui.Shortcut(0, ui.KeyBack, func() {
@@ -66,9 +74,13 @@ func RootView(a *store.AppState) func() {
 			}
 		})
 
+		// Full-bleed edge-to-edge root container (direct Position Absolute child of engine root)
+		// so canvas, custom wallpaper, overlays, and scrolling lists extend seamlessly behind the
+		// notch / Dynamic Island / punch-hole cutout and bottom gesture bar with ZERO letterbox bars.
+		safe := ctx.SafeArea()
 		ui.Box().Style(
-			s.Width(s.Fill),
-			s.Height(s.Fill),
+			s.Position(s.Absolute),
+			s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
 			s.Overflow(s.Clip),
 			s.Dynamic(func() s.Attr {
 				return s.Background(currentPalette(a).Canvas)
@@ -112,6 +124,34 @@ func RootView(a *store.AppState) func() {
 				renderAnimatedTabLayer(a, store.TabUsage, renderUsageTab)
 				renderAnimatedTabLayer(a, store.TabAutomations, renderAutomationsTab)
 			})
+
+			// 2b. Clean top status-bar / notch fade so scrolling cards glide smoothly under the
+			// cutout & status clock while preserving pure pal.Canvas color inside the notch.
+			ui.Box().Style(
+				s.Position(s.Absolute),
+				s.Left(0), s.Top(0), s.Right(0),
+				s.Dynamic(func() s.Attr {
+					top := safe.Get().Top
+					if top <= 0 || anyOverlay() {
+						return s.Height(0)
+					}
+					pal := currentPalette(a)
+					topCol := pal.Canvas
+					if a.WallpaperImage.Get() != nil {
+						topCol = s.RGBA(pal.Canvas.R, pal.Canvas.G, pal.Canvas.B, 0.55)
+					}
+					return s.Of(
+						s.Height(top+8),
+						ui.GradientFill(ui.LinearGradient{
+							From:  topCol,
+							To:    s.RGBA(pal.Canvas.R, pal.Canvas.G, pal.Canvas.B, 0),
+							Angle: 180,
+							Start: 0.65,
+							End:   1.0,
+						}),
+					)
+				}),
+			).PassThrough(true)
 
 			// 3. Persistent floating Liquid Glass / Acrylic / Solid bottom tab bar.
 			renderPersistentFloatingTabBar(a)
@@ -245,9 +285,14 @@ func RootView(a *store.AppState) func() {
 				mat := currentMaterial(a)
 				pill := ui.Row().Style(
 					s.Position(s.Absolute),
-					s.Left(16),
-					s.Right(16),
-					s.Bottom(88),
+					s.Dynamic(func() s.Attr {
+						in := safe.Get()
+						return s.Of(
+							s.Left(16+in.Left),
+							s.Right(16+in.Right),
+							s.Bottom(84+in.Bottom),
+						)
+					}),
 					s.Padding(11, 14),
 					s.Radius(14),
 					s.Align(s.Center),
@@ -319,14 +364,23 @@ func Launch(a *store.AppState) {
 	if prefs := mygo.Theme.Preferences(); prefs.Accent.A != 0 {
 		a.SystemAccent.Set(prefs.Accent)
 	}
-	win := mygo.NewWindow(mygo.WindowOptions{
+	var win *mygo.Window
+	win = mygo.NewWindow(mygo.WindowOptions{
 		Title:           "TinadecOffice",
 		Width:           430,
 		Height:          900,
 		MinWidth:        360,
 		MinHeight:       640,
 		BackgroundColor: "#0A0A0A",
-		Content:         ui.View(RootView(a)),
+		Content: ui.View(func() {
+			ui.Effect(func() {
+				pal := currentPalette(a)
+				if win != nil {
+					_ = win.SetBackgroundColor(fmt.Sprintf("#%02X%02X%02X", pal.Canvas.R, pal.Canvas.G, pal.Canvas.B))
+				}
+			})
+			RootView(a)()
+		}),
 	})
 	a.Post = func(fn func()) { win.Update(fn) }
 	win.Show()

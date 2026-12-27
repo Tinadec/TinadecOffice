@@ -18,11 +18,18 @@ import (
 //   - Active workspace sessions ("活跃会话") — clean icon-less rows opening interactive Session Chat
 //   - Paired computers ("电脑") with "+ 配对一台电脑" action row at the bottom
 func renderFeedTab(a *store.AppState, pal MonetPalette, mat MaterialMode) {
+	safe := ui.Current().SafeArea()
 	ui.ScrollView().
 		Style(s.Width(s.Fill), s.Height(s.Fill)).
 		PullToRefresh(a.Refreshing, func() { go a.RefreshAll() }).
 		Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Padding(0, 0, 108, 0)).Children(func() {
+			ui.Column().Style(
+				s.Width(s.Fill),
+				s.Dynamic(func() s.Attr {
+					in := safe.Get()
+					return s.Padding(0, in.Right, 108+in.Bottom, in.Left)
+				}),
+			).Children(func() {
 				pageHeader(pal, i18n.T("动态", "Feed"), func() {
 					iconPillButton(pal, mat, iconSettings, i18n.T("设置", "Settings"), false, func() {
 						a.OpenSettings("root")
