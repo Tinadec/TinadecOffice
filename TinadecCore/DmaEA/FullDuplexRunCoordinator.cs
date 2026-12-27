@@ -386,35 +386,8 @@ internal sealed class FullDuplexRunCoordinator : IFullDuplexRunCoordinator, IDis
                     "TinadecTools manifest v2 is required for autonomous runs.");
             }
 
-            // Finish the spawnable tool ceilings against the frozen manifest: an
-            // explicit tool id the live manifest does not carry is a misconfiguration
-            // and fails closed at admission; a wildcard ceiling stays as-is (it is
-            // bounded by the frozen manifest at dispatch time).
             var manifestIds = snapshot.AuthorizedTools.Select(entry => entry.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            FrozenSpawnableTemplate[] frozenSpawnable;
-            if (spawnable.Count == 0)
-            {
-                frozenSpawnable = [];
-            }
-            else
-            {
-                frozenSpawnable = new FrozenSpawnableTemplate[spawnable.Count];
-                for (var index = 0; index < spawnable.Count; index++)
-                {
-                    var template = spawnable[index];
-                    if (template.ToolCeiling.Contains("*", StringComparer.Ordinal))
-                    {
-                        frozenSpawnable[index] = template;
-                        continue;
-                    }
-                    var ceiling = template.ToolCeiling.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-                    var unauthorized = ceiling.Where(id => !manifestIds.Contains(id)).ToArray();
-                    if (unauthorized.Length > 0)
-                        throw new RunAdmissionException("spawnable_template_tools_unauthorized",
-                            $"Spawnable template '{template.Slug}' declares tools the frozen manifest does not authorize: {string.Join(", ", unauthorized)}.");
-                    frozenSpawnable[index] = template with { ToolCeiling = ceiling };
-                }
-            }
+            var frozenSpawnable = FreezeSpawnableTemplates(spawnable, manifestIds);
 
             var finalized = configuration with
             {
@@ -431,6 +404,44 @@ internal sealed class FullDuplexRunCoordinator : IFullDuplexRunCoordinator, IDis
         {
             throw new RunAdmissionException(ex.Code, ex.Message);
         }
+    }
+
+    /// <summary>
+    /// Intersect each spawnable template's tool ceiling with the frozen manifest.
+    /// In projectless free-conversation sessions (no TinadecTools child process) or
+    /// hosts whose live manifest omits optional tools (e.g. browser_* on a code-only
+    /// manifest), unavailable tools are trimmed fail-closed rather than rejecting the
+    /// entire run at admission — matching ToolManifestSnapshotResolver's handling of
+    /// formal-mode roster agents. Wildcard ceilings stay as-is and remain bounded by
+    /// the frozen manifest at dispatch time.
+    /// </summary>
+    internal static FrozenSpawnableTemplate[] FreezeSpawnableTemplates(
+        IReadOnlyList<FrozenSpawnableTemplate> spawnable,
+        IReadOnlySet<string> manifestIds)
+    {
+        if (spawnable.Count == 0)
+        {
+            return [];
+        }
+
+        var frozenSpawnable = new FrozenSpawnableTemplate[spawnable.Count];
+        for (var index = 0; index < spawnable.Count; index++)
+        {
+            var template = spawnable[index];
+            if (template.ToolCeiling.Contains("*", StringComparer.Ordinal))
+            {
+                frozenSpawnable[index] = template;
+                continue;
+            }
+
+            var ceiling = template.ToolCeiling
+                .Where(manifestIds.Contains)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            frozenSpawnable[index] = template with { ToolCeiling = ceiling };
+        }
+
+        return frozenSpawnable;
     }
 
     private async Task<RunSubmission> SubmitTargetRunInteractionAsync(

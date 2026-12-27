@@ -243,4 +243,39 @@ public sealed class ModeCapabilitiesTests
         var configTools = DeferredToolGroups.Apply(tools, configCheckpoint);
         Assert.Contains(configTools, t => t.ToolId == "tinadec_mode_apply");
     }
+
+    [Fact]
+    public void FreezeSpawnableTemplates_trims_unavailable_workspace_and_browser_tools_fail_closed()
+    {
+        var template = new FrozenSpawnableTemplate(
+            "global_engineering",
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            "hash-eng",
+            "task_executor",
+            ["read_file", "write_file", "browser_click", "git_commit", "create_workspace", "consult_advisor"],
+            ["task.dispatch"]);
+
+        // Free-chat projectless manifest only authorizes Core virtual tools.
+        var projectlessManifest = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "create_workspace",
+            "consult_advisor"
+        };
+
+        var frozenProjectless = FullDuplexRunCoordinator.FreezeSpawnableTemplates([template], projectlessManifest);
+        Assert.Single(frozenProjectless);
+        Assert.Equal(["create_workspace", "consult_advisor"], frozenProjectless[0].ToolCeiling);
+
+        // Code-only workspace manifest without browser_* trims browser_click fail-closed.
+        var codeOnlyManifest = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "read_file",
+            "write_file",
+            "git_commit"
+        };
+
+        var frozenCodeOnly = FullDuplexRunCoordinator.FreezeSpawnableTemplates([template], codeOnlyManifest);
+        Assert.Equal(["read_file", "write_file", "git_commit"], frozenCodeOnly[0].ToolCeiling);
+    }
 }

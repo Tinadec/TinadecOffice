@@ -156,6 +156,29 @@ public sealed class GitTopologyTests
             Task.FromResult<ProjectReference?>(project is not null && project.ProjectId == projectId ? project : null);
     }
 
+    [Fact]
+    public async Task ProjectlessSessionFreezesDeclaredConsultAdvisorVirtualTool()
+    {
+        var sessionId = Guid.NewGuid();
+        var tenantId = Guid.NewGuid();
+        var workspaceId = Guid.NewGuid();
+        var sessions = new StubSessionLocator(new SessionReference(sessionId, null, tenantId, workspaceId), null);
+        var provider = new StubToolProvider(new ToolManifestDto { ProtocolVersion = 2, ManifestHash = string.Empty, Tools = [] });
+        var resolver = new ToolManifestSnapshotResolver(sessions, provider);
+
+        var snapshot = await resolver.ResolveAsync(
+            new ToolManifestSnapshotRequest(sessionId, ["create_workspace", "read_file", "browser_click"], AllowAllTools: false)
+            {
+                SpaceOptions = new SpaceRunOptions(AdvisorEnabled: true)
+            });
+
+        Assert.Equal(2, snapshot.ProtocolVersion);
+        Assert.Contains(snapshot.AuthorizedTools, t => t.Id == "create_workspace");
+        Assert.Contains(snapshot.AuthorizedTools, t => t.Id == "consult_advisor");
+        Assert.DoesNotContain(snapshot.AuthorizedTools, t => t.Id == "read_file");
+        Assert.DoesNotContain(snapshot.AuthorizedTools, t => t.Id == "browser_click");
+    }
+
     private sealed class StubToolProvider(ToolManifestDto manifest) : IToolProvider
     {
         public Task<ToolManifestDto> EnsureStartedAsync(string workspaceRoot, CancellationToken cancellationToken = default) => Task.FromResult(manifest);

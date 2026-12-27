@@ -54,7 +54,13 @@ public sealed class ToolManifestSnapshotResolver : IToolManifestSnapshotResolver
             // Any other Core-owned virtual tool the run declared must be frozen in here too.
             // Free conversation is the common shape for a chatroom handoff session, and dropping
             // a declared tool would leave the agent holding a declaration it can never see.
-            foreach (var id in (request.AllowedToolIds ?? [])
+            IEnumerable<string> projectlessVirtualIds = (request.AllowedToolIds ?? [])
+                .Concat(request.CompositionToolIds ?? []);
+            if (request.SpaceOptions is { SpecEnabled: true })
+                projectlessVirtualIds = projectlessVirtualIds.Append(CoreVirtualToolPolicy.SpecProposeToolId);
+            if (request.SpaceOptions is { AdvisorEnabled: true })
+                projectlessVirtualIds = projectlessVirtualIds.Append(CoreVirtualToolPolicy.ConsultAdvisorToolId);
+            foreach (var id in projectlessVirtualIds
                          .Where(CoreVirtualToolPolicy.IsCoreVirtual)
                          .Where(id => !CoreVirtualToolPolicy.IsCreateWorkspace(id))
                          .Distinct(StringComparer.OrdinalIgnoreCase))
@@ -254,6 +260,7 @@ public sealed class ToolManifestSnapshotResolver : IToolManifestSnapshotResolver
         : CoreVirtualToolPolicy.IsLoadSkill(toolId) ? CoreSkillLoadTool.ManifestEntry()
         : CoreVirtualToolPolicy.IsTinadecConfig(toolId) ? CoreTinadecConfigTools.ManifestEntry(toolId)
         : CoreVirtualToolPolicy.IsCanvasTool(toolId) ? CoreSpatialCanvasTools.ManifestEntry(toolId)
+        : CoreVirtualToolPolicy.IsConsultAdvisor(toolId) ? TeamToolCatalog.ConsultAdvisorManifestEntry()
         : TinaChatVirtualTools.ManifestEntry(toolId)
         ?? TeamVirtualTools.ManifestEntry(toolId)
         ?? OrganizationVirtualTools.ManifestEntry(toolId)

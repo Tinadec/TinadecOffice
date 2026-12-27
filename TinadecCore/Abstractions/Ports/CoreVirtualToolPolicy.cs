@@ -409,6 +409,7 @@ public static class CoreVirtualToolPolicy
         LoadSkillToolId,
         .. TinadecConfigToolIds,
         .. CanvasToolIds,
+        ConsultAdvisorToolId,
     ];
 
     public static readonly IReadOnlySet<string> CoreVirtualSet =
