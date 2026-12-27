@@ -32,7 +32,7 @@ var floatingTabs = []floatingTabMeta{
 //   - elastic badge pop-in/out
 //   - smooth downward retract when the full-screen companion chat slides in
 func renderPersistentFloatingTabBar(a *store.AppState) {
-	const barH = float32(60)
+	const barH = float32(62)
 	const barPadX = float32(5)
 	const barPadY = float32(5)
 	const gap = float32(2)
@@ -165,16 +165,26 @@ func renderPersistentFloatingTabBar(a *store.AppState) {
 		mat := currentMaterial(a)
 		switch mat {
 		case MaterialLiquidGlass:
-			// True Apple macOS/iOS 26 Liquid Glass: untinted crystal glass in neutral mode,
-			// or a whisper 10% Monet hue tint when a chromatic preset is chosen.
 			var tint s.Color
+			var lensTint s.Color
 			if pal.PresetID != "" && pal.PresetID != "neutral" {
-				tint = s.RGBA(pal.Primary.R, pal.Primary.G, pal.Primary.B, 0.10)
+				tint = s.RGBA(pal.Primary.R, pal.Primary.G, pal.Primary.B, 0.08)
+				lensTint = s.RGBA(pal.Primary.R, pal.Primary.G, pal.Primary.B, 0.20)
 			}
-			return glass.Glass{
-				Style:       glass.Regular,
-				Tint:        tint,
-				Interactive: true,
+			return &liquidGlassMaterial{
+				dark:     pal.Dark,
+				tint:     tint,
+				hasLens:  true,
+				lensTint: lensTint,
+				lensRect: func() (float32, float32, float32, float32) {
+					totalW := barWidth.Peek() - barPadX*2
+					if totalW <= 0 {
+						totalW = 390
+					}
+					n := float32(len(floatingTabs))
+					cellW := (totalW - gap*(n-1)) / n
+					return barPadX + pillX.Peek(), barPadY, cellW, barH - barPadY*2
+				},
 			}
 		case MaterialAcrylic:
 			return glass.Blur{Radius: 18}
@@ -189,11 +199,17 @@ func renderPersistentFloatingTabBar(a *store.AppState) {
 			barWidth.Set(w)
 		}
 	})
+	// Drive unified GPU liquid droplet lens repaints at full frame rate while pillX springs across tabs.
+	ui.Effect(func() {
+		_ = pillX.Get()
+		_ = barWidth.Get()
+		bar.Repaint()
+	})
 
 	bar.Children(func() {
-		// ONE single sliding Liquid Glass optical lens gliding between tabs!
-		// In Liquid Glass mode it uses glass.Glass{Style: glass.Clear} with zero manual border
-		// so it refracts the outer bar and casts its own luminous curved specular rim.
+		// In Acrylic and Solid modes, render the standard flat sliding pill.
+		// In Liquid Glass mode, the unified optical GPU shader above renders both the outer
+		// crystal capsule and the sliding droplet lens in one pass with contact shadow & refraction!
 		ui.Box().Style(
 			s.Position(s.Absolute),
 			s.Left(barPadX),
@@ -203,15 +219,15 @@ func renderPersistentFloatingTabBar(a *store.AppState) {
 			s.Dynamic(func() s.Attr {
 				pal := currentPalette(a)
 				mat := currentMaterial(a)
+				if mat == MaterialLiquidGlass {
+					return s.Of(s.Width(0), s.Opacity(0))
+				}
 				totalW := barWidth.Get() - barPadX*2
 				if totalW <= 0 {
 					totalW = 390
 				}
 				n := float32(len(floatingTabs))
 				cellW := (totalW - gap*(n-1)) / n
-				if mat == MaterialLiquidGlass {
-					return s.Width(cellW)
-				}
 				if pal.Dark {
 					return s.Of(
 						s.Width(cellW),
@@ -228,27 +244,7 @@ func renderPersistentFloatingTabBar(a *store.AppState) {
 				)
 			}),
 			ui.LivePose(ui.AnimatedPose{X: pillX, Scale: pillScale}),
-		).PassThrough(true).MaterialFunc(func() ui.Material {
-			if currentMaterial(a) != MaterialLiquidGlass {
-				return nil
-			}
-			pal := currentPalette(a)
-			var lensTint s.Color
-			if pal.PresetID != "" && pal.PresetID != "neutral" {
-				lensTint = s.RGBA(pal.Primary.R, pal.Primary.G, pal.Primary.B, 0.18)
-			} else if pal.Dark {
-				lensTint = s.RGBA(255, 255, 255, 0.10)
-			} else {
-				// Subtle pearl-smoke glass tint in Light mode so the active lens reads cleanly
-				// over bright white iOS 26 Liquid Glass while preserving curved refraction & rim.
-				lensTint = s.RGBA(15, 23, 42, 0.065)
-			}
-			return glass.Glass{
-				Style:       glass.Clear,
-				Tint:        lensTint,
-				Interactive: true,
-			}
-		})
+		).PassThrough(true)
 
 		// The 5 persistent tab destinations sitting cleanly over the sliding lens.
 		for _, it := range floatingTabs {
