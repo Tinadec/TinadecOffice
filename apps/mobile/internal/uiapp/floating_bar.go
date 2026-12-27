@@ -37,21 +37,36 @@ func renderPersistentFloatingTabBar(a *store.AppState) {
 	const barPadY = float32(5)
 	const gap = float32(2)
 
-	// Scroll edge layer fades content under the floating pill.
+	// Subtle progressive blur behind the floating bar in Liquid Glass mode so scrolling cards
+	// and colorful companion avatars stay clearly visible and bend through the glass bezel
+	// instead of being washed out to flat solid canvas before reaching the lens.
 	ui.Box().Style(
 		s.Position(s.Absolute),
 		s.Left(0), s.Right(0), s.Bottom(0),
-		s.Height(104),
+		s.Height(76),
 	).PassThrough(true).MaterialFunc(func() ui.Material {
 		pal := currentPalette(a)
 		mat := currentMaterial(a)
-		if mat == MaterialSolid {
+		switch mat {
+		case MaterialLiquidGlass:
+			return glass.Blur{
+				Radius: 4,
+				Mask: &ui.LinearGradient{
+					From:  s.Transparent,
+					To:    s.RGB(0, 0, 0),
+					Angle: 180,
+					Start: 0.15,
+					End:   1.0,
+				},
+			}
+		case MaterialAcrylic:
+			return glass.ScrollEdge{
+				Bottom:     true,
+				Hard:       true,
+				Background: pal.Canvas,
+			}
+		default:
 			return nil
-		}
-		return glass.ScrollEdge{
-			Bottom:     true,
-			Hard:       mat == MaterialAcrylic,
-			Background: pal.Canvas,
 		}
 	})
 
@@ -102,25 +117,32 @@ func renderPersistentFloatingTabBar(a *store.AppState) {
 		s.Gap(gap),
 		s.Direction(s.Horizontal),
 		s.Align(s.Center),
-		s.Shadow(s.BoxShadow{Y: 6, Blur: 20, Color: s.RGBA(0, 0, 0, 0.22)}),
 		s.Dynamic(func() s.Attr {
 			pal := currentPalette(a)
 			mat := currentMaterial(a)
 			if mat == MaterialLiquidGlass {
+				// Pure Liquid Glass: NO manual Background and NO flat BorderWidth so the GPU
+				// shader's curved optical bezel refraction and physical specular rim shine cleanly!
+				shadowAlpha := float32(0.32)
 				if !pal.Dark {
-					return s.Of(
-						s.Background(s.RGBA(255, 255, 255, 0.86)),
-						s.BorderWidth(1),
-						s.BorderColor(s.RGBA(10, 10, 10, 0.08)),
-						s.Shadow(s.BoxShadow{Y: 6, Blur: 22, Color: s.RGBA(0, 0, 0, 0.10)}),
-					)
+					shadowAlpha = 0.14
 				}
-				return s.Of(s.BorderWidth(1), s.BorderColor(s.RGBA(255, 255, 255, 0.10)))
+				return s.Shadow(s.BoxShadow{Y: 8, Blur: 26, Color: s.RGBA(0, 0, 0, shadowAlpha)})
 			}
 			if mat == MaterialAcrylic {
-				return s.Of(s.Background(pal.AcrylicTint), s.BorderWidth(1), s.BorderColor(pal.Border))
+				return s.Of(
+					s.Background(pal.AcrylicTint),
+					s.BorderWidth(1),
+					s.BorderColor(pal.Border),
+					s.Shadow(s.BoxShadow{Y: 6, Blur: 20, Color: s.RGBA(0, 0, 0, 0.18)}),
+				)
 			}
-			return s.Of(s.Background(pal.TabBarSolidBg), s.BorderWidth(1), s.BorderColor(pal.Border))
+			return s.Of(
+				s.Background(pal.TabBarSolidBg),
+				s.BorderWidth(1),
+				s.BorderColor(pal.Border),
+				s.Shadow(s.BoxShadow{Y: 6, Blur: 20, Color: s.RGBA(0, 0, 0, 0.20)}),
+			)
 		}),
 		ui.LivePose(ui.AnimatedPose{Y: barY}),
 		ui.LiveOpacity(barOpacity),
@@ -131,14 +153,16 @@ func renderPersistentFloatingTabBar(a *store.AppState) {
 		mat := currentMaterial(a)
 		switch mat {
 		case MaterialLiquidGlass:
-			if !pal.Dark {
-				return glass.Blur{Radius: 22}
+			// True Apple macOS/iOS 26 Liquid Glass: untinted crystal glass in neutral mode,
+			// or a whisper 10% Monet hue tint when a chromatic preset is chosen.
+			var tint s.Color
+			if pal.PresetID != "" && pal.PresetID != "neutral" {
+				tint = s.RGBA(pal.Primary.R, pal.Primary.G, pal.Primary.B, 0.10)
 			}
 			return glass.Glass{
 				Style:       glass.Regular,
-				Tint:        pal.GlassTint,
+				Tint:        tint,
 				Interactive: true,
-				Clarity:     0.35,
 			}
 		case MaterialAcrylic:
 			return glass.Blur{Radius: 18}
@@ -155,7 +179,9 @@ func renderPersistentFloatingTabBar(a *store.AppState) {
 	})
 
 	bar.Children(func() {
-		// ONE single sliding Liquid Glass / Monet capsule lens gliding between tabs!
+		// ONE single sliding Liquid Glass optical lens gliding between tabs!
+		// In Liquid Glass mode it uses glass.Glass{Style: glass.Clear} with zero manual border
+		// so it refracts the outer bar and casts its own luminous curved specular rim.
 		ui.Box().Style(
 			s.Position(s.Absolute),
 			s.Left(barPadX),
@@ -164,12 +190,16 @@ func renderPersistentFloatingTabBar(a *store.AppState) {
 			s.Radius((barH-barPadY*2)/2),
 			s.Dynamic(func() s.Attr {
 				pal := currentPalette(a)
+				mat := currentMaterial(a)
 				totalW := barWidth.Get() - barPadX*2
 				if totalW <= 0 {
 					totalW = 390
 				}
 				n := float32(len(floatingTabs))
 				cellW := (totalW - gap*(n-1)) / n
+				if mat == MaterialLiquidGlass {
+					return s.Width(cellW)
+				}
 				if pal.Dark {
 					return s.Of(
 						s.Width(cellW),
@@ -186,7 +216,27 @@ func renderPersistentFloatingTabBar(a *store.AppState) {
 				)
 			}),
 			ui.LivePose(ui.AnimatedPose{X: pillX, Scale: pillScale}),
-		).PassThrough(true)
+		).PassThrough(true).MaterialFunc(func() ui.Material {
+			if currentMaterial(a) != MaterialLiquidGlass {
+				return nil
+			}
+			pal := currentPalette(a)
+			var lensTint s.Color
+			if pal.PresetID != "" && pal.PresetID != "neutral" {
+				lensTint = s.RGBA(pal.Primary.R, pal.Primary.G, pal.Primary.B, 0.18)
+			} else if pal.Dark {
+				lensTint = s.RGBA(255, 255, 255, 0.10)
+			} else {
+				// Subtle pearl-smoke glass tint in Light mode so the active lens reads cleanly
+				// over bright white iOS 26 Liquid Glass while preserving curved refraction & rim.
+				lensTint = s.RGBA(15, 23, 42, 0.065)
+			}
+			return glass.Glass{
+				Style:       glass.Clear,
+				Tint:        lensTint,
+				Interactive: true,
+			}
+		})
 
 		// The 5 persistent tab destinations sitting cleanly over the sliding lens.
 		for _, it := range floatingTabs {

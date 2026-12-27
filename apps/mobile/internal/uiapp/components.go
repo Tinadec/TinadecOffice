@@ -356,13 +356,22 @@ func tagChip(pal MonetPalette, label string, active bool, onClick func()) {
 func applyChromeMaterial(el ui.Element, pal MonetPalette, mat MaterialMode, tint s.Color, interactive bool) {
 	switch mat {
 	case MaterialLiquidGlass:
+		// Pure Apple Liquid Glass: untinted unless chromatic accent is explicitly passed,
+		// with no flat manual BorderWidth painting over the shader's physical specular rim.
+		var glassTint s.Color
+		if pal.PresetID != "" && pal.PresetID != "neutral" && tint.A > 0 {
+			glassTint = s.RGBA(pal.Primary.R, pal.Primary.G, pal.Primary.B, 0.10)
+		}
 		el.Material(glass.Glass{
 			Style:       glass.Regular,
-			Tint:        tint,
+			Tint:        glassTint,
 			Interactive: interactive,
-			Clarity:     0.32,
 		})
-		el.Style(s.BorderWidth(1), s.BorderColor(pal.BorderHighlight))
+		shadowA := float32(0.28)
+		if !pal.Dark {
+			shadowA = 0.12
+		}
+		el.Style(s.Shadow(s.BoxShadow{Y: 6, Blur: 22, Color: s.RGBA(0, 0, 0, shadowA)}))
 	case MaterialAcrylic:
 		el.Material(glass.Blur{Radius: 16})
 		el.Style(

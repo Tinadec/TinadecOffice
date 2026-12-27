@@ -16,6 +16,27 @@ import (
 //   - Native Android Back gesture (ui.KeyBack) support across sheets and overlays
 func RootView(a *store.AppState) func() {
 	return func() {
+		// Keep MyGo's native ui.Theme strictly synced with DarkTheme & Monet palette so
+		// plugins/glass (Liquid Glass shader) always uses true Light vs Dark optical curves.
+		ctx := ui.Current()
+		ui.Effect(func() {
+			pal := currentPalette(a)
+			var th ui.Theme
+			if pal.Dark {
+				th = *ui.DarkTheme()
+			} else {
+				th = *ui.LightTheme()
+			}
+			th.Dark = pal.Dark
+			th.Background = pal.Canvas
+			th.Surface = pal.CardSolid
+			th.Text = pal.Text
+			th.TextMuted = pal.Muted
+			th.Border = pal.Border
+			th.Accent = pal.Primary
+			ctx.SetTheme(&th)
+		})
+
 		ui.Shortcut(0, ui.KeyBack, func() {
 			switch {
 			case a.PairSheetOpen.Peek():

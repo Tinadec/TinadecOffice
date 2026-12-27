@@ -57,9 +57,10 @@ func renderSessionChatOverlay(a *store.AppState, pal MonetPalette, mat MaterialM
 			ui.Box().Style(s.Height(1), s.Width(s.Fill), s.Background(pal.Border))
 		})
 
-		// Scrollable transcript + inline tool approval cards.
-		ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1)).Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Padding(16, 16, 20, 16), s.Gap(16)).Children(func() {
+		// Scrollable transcript + inline tool approval cards with floating Liquid Glass composer.
+		ui.Box().Style(s.Width(s.Fill), s.Grow(1)).Children(func() {
+			ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Padding(16, 16, 88, 16), s.Gap(16)).Children(func() {
 				// Pending tool approvals for this session.
 				for _, apr := range a.SessionApprovals.Get() {
 					if apr.Status != "pending" {
@@ -180,40 +181,43 @@ func renderSessionChatOverlay(a *store.AppState, pal MonetPalette, mat MaterialM
 			})
 		})
 
-		// Floating Orca-style composer bar.
-		ui.Row().Style(
-			s.Direction(s.Horizontal),
-			s.Align(s.Center),
-			s.Margin(4, 12, 12, 12),
-			s.Padding(6, 6, 6, 14),
-			s.Gap(8),
-			s.Radius(24),
-			s.Background(pal.ComposerBg),
-			s.BorderWidth(1),
-			s.BorderColor(pal.AnswerCardBorder),
-		).Children(func() {
-			send := func() {
-				draft := a.SessionDraft.Peek()
-				if draft == "" {
-					return
+			// Floating Liquid Glass / Acrylic / Solid composer capsule.
+			composer := ui.Row().Style(
+				s.Position(s.Absolute),
+				s.Left(12),
+				s.Right(12),
+				s.Bottom(12),
+				s.Direction(s.Horizontal),
+				s.Align(s.Center),
+				s.Padding(6, 6, 6, 14),
+				s.Gap(8),
+				s.Radius(26),
+			)
+			applyChromeMaterial(composer, pal, mat, s.Color{}, true)
+			composer.Children(func() {
+				send := func() {
+					draft := a.SessionDraft.Peek()
+					if draft == "" {
+						return
+					}
+					if a.HapticsEnabled.Peek() {
+						mygo.Haptics.Light()
+					}
+					go func() { _ = a.SendSessionMessage(draft) }()
 				}
-				if a.HapticsEnabled.Peek() {
-					mygo.Haptics.Light()
-				}
-				go func() { _ = a.SendSessionMessage(draft) }()
-			}
-			ui.TextInput(a.SessionDraft).
-				Placeholder(i18n.T("给会话发消息…", "Message session…")).
-				OnSubmit(send).
-				Style(
-					s.Grow(1),
-					s.Padding(8, 4),
-					s.Background(s.Transparent),
-					s.BorderWidth(0),
-					s.TextColor(pal.Text),
-					s.FontSize(15),
-				)
-			iconPillButton(pal, mat, iconSend, i18n.T("发送", "Send"), true, send)
+				ui.TextInput(a.SessionDraft).
+					Placeholder(i18n.T("给会话发消息…", "Message session…")).
+					OnSubmit(send).
+					Style(
+						s.Grow(1),
+						s.Padding(8, 4),
+						s.Background(s.Transparent),
+						s.BorderWidth(0),
+						s.TextColor(pal.Text),
+						s.FontSize(15),
+					)
+				iconPillButton(pal, mat, iconSend, i18n.T("发送", "Send"), true, send)
+			})
 		})
 	})
 }
