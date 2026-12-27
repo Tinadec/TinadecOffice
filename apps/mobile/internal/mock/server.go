@@ -302,7 +302,7 @@ func NewServer(pairingCode string) (*Server, error) {
 	s.sessions = []api.AgentSession{
 		{ID: "sess-1", Title: "实现 peerPolicyGuard companion ACL", ProjectID: strPtr("proj-office"), ProjectName: "TinadecOffice", Status: "waiting_approval", PendingApproval: strPtr("确认执行 bun test 回归校验"), Model: "claude-sonnet", LastMessage: "已补齐 companion_mode 与 SSE 过滤", UpdatedAt: &t5m},
 		{ID: "sess-2", Title: "搭好 apps/mobile 5 Tab 骨架", ProjectID: strPtr("proj-office"), ProjectName: "TinadecOffice", Status: "running", Model: "gemini-pro", LastMessage: "正在组装 Feed / Bots / Agents / Usage / Automations", UpdatedAt: &t5m},
-		{ID: "sess-3", Title: "整理 Desktop v0.6.4 发布说明", ProjectID: strPtr("proj-release"), ProjectName: "发布与文档", Status: "completed", Model: "gpt-5-mini", LastMessage: "已完成中英文版本日志", UpdatedAt: &t1h},
+		{ID: "sess-3", Title: "整理 Desktop v0.6.7 发布说明", ProjectID: strPtr("proj-release"), ProjectName: "发布与文档", Status: "completed", Model: "gpt-5-mini", LastMessage: "已完成中英文版本日志", UpdatedAt: &t1h},
 	}
 	s.sessMessages["sess-1"] = []api.SessionMessage{
 		{ID: "sm-1", SessionID: "sess-1", Role: "user", Content: "请检查 TinadecGateway 的 companion_mode 权限拦截，确保移动端可以正常读取伙伴头像和 SSE。", CreatedAt: t12m},
@@ -313,7 +313,7 @@ func NewServer(pairingCode string) (*Server, error) {
 		{ID: "sm-4", SessionID: "sess-2", Role: "assistant", Model: "gemini-pro", Content: "正在对接 `/api/v1/sessions/:id/messages` 与 `/api/v1/approvals/:id/decision`，接入完成后你点进任意会话就能直接收发消息与审批。", CreatedAt: t5m},
 	}
 	s.sessMessages["sess-3"] = []api.SessionMessage{
-		{ID: "sm-5", SessionID: "sess-3", Role: "user", Content: "整理一下 v0.6.4 的中英文发布日志。", CreatedAt: t1h},
+		{ID: "sm-5", SessionID: "sess-3", Role: "user", Content: "整理一下 v0.6.7 的中英文发布日志。", CreatedAt: t1h},
 		{ID: "sm-6", SessionID: "sess-3", Role: "assistant", Model: "gpt-5-mini", Content: "已完成中英文版本日志，包含桌面端二维码配对、中继切换和手机端跟随发版说明。", CreatedAt: t1h},
 	}
 	s.approvals = []api.SessionApproval{

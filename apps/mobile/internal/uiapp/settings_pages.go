@@ -3,6 +3,7 @@ package uiapp
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
@@ -232,7 +233,7 @@ func renderSettingsRootMenu(a *store.AppState, pal MonetPalette, mat MaterialMod
 			a.OpenSettings("diagnostics")
 		})
 		insetDivider(pal, 48)
-		renderSettingsMenuRow(pal, iconInfo, i18n.T("关于 TinadecOffice", "About"), "v0.6.4", func() {
+		renderSettingsMenuRow(pal, iconInfo, i18n.T("关于 TinadecOffice", "About"), appVersionLabel(), func() {
 			a.OpenSettings("about")
 		})
 	})
@@ -665,12 +666,21 @@ func renderSettingsDiagnosticsPage(a *store.AppState, pal MonetPalette, mat Mate
 	})
 }
 
+func appVersionLabel() string {
+	v := strings.TrimSpace(strings.TrimPrefix(mygo.App.Version(), "v"))
+	if v == "" || v == "0.0.0" || v == "dev" {
+		v = "0.6.7"
+	}
+	return "v" + v
+}
+
 func renderSettingsAboutPage(a *store.AppState, pal MonetPalette, mat MaterialMode) {
 	cardGroup(pal, mat, 0, func() {
 		ui.Column().Style(s.Padding(18), s.Gap(8)).Children(func() {
 			ui.Text("TinadecOffice Mobile").Style(s.FontSize(20), s.FontWeight(s.Bold), s.TextColor(pal.Text))
-			ui.Text(fmt.Sprintf("%s v0.6.4 · %s v%d.%d (%s)",
+			ui.Text(fmt.Sprintf("%s %s · %s v%d.%d (%s)",
 				i18n.T("版本", "Version"),
+				appVersionLabel(),
 				i18n.T("互联协议", "Protocol"),
 				peer.ProtocolMajor, peer.ProtocolMinor, peer.ALPNHTTP,
 			)).Style(s.FontSize(13), s.TextColor(pal.Muted))
