@@ -105,6 +105,13 @@ export function buildTurns({ messages, runs, feed, streaming }: BuildTurnsInput)
 
   const runTime = (run: TurnRunInput) => (run.created_at ? time(run.created_at) : Number.POSITIVE_INFINITY)
   for (const run of [...runs].sort((a, b) => runTime(a) - runTime(b))) {
+    // A run with an explicit trigger_message_id whose message is absent from the
+    // visible transcript belongs to a reverted history branch. Never graft it onto
+    // an earlier completed turn (which would overwrite that turn's status and cause
+    // cascading rollbacks when the user clicks Retry).
+    if (run.trigger_message_id && !byUserMessage.has(run.trigger_message_id)) {
+      continue
+    }
     // A run admitted moments ago is known only by id until the run list reloads: it
     // belongs to the newest turn, not before everything as a missing time would sort it.
     const at = run.created_at ? time(run.created_at) : Number.POSITIVE_INFINITY

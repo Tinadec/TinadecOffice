@@ -195,6 +195,60 @@ public sealed class ModelInvocationFailureTests
         Assert.Equal("The model provider rejected the request.", ex.Message);
     }
 
+    [Fact]
+    public void WrappedIoExceptionAndTruncatedSseJson_AreClassifiedAsRetryableConnectionFailures()
+    {
+        var wrappedIo = new InvalidOperationException("wrapper", new IOException("connection reset by peer"));
+        var ioFailure = ModelInvocationFailure.Classify(wrappedIo, CancellationToken.None);
+        Assert.True(ioFailure.CanFallback);
+        Assert.Equal("connection_failed", ioFailure.Category);
+
+        var truncatedSse = new InvalidOperationException("stream ended", new System.Text.Json.JsonException("Unexpected end of JSON input"));
+        var jsonFailure = ModelInvocationFailure.Classify(truncatedSse, CancellationToken.None);
+        Assert.True(jsonFailure.CanFallback);
+        Assert.Equal("connection_failed", jsonFailure.Category);
+
+        var timeout408 = new HttpRequestException("Request Timeout", inner: null, statusCode: HttpStatusCode.RequestTimeout);
+        var timeoutFailure = ModelInvocationFailure.Classify(timeout408, CancellationToken.None);
+        Assert.True(timeoutFailure.CanFallback);
+        Assert.Equal("timeout", timeoutFailure.Category);
+    }
+
+    [Fact]
+    public async Task TruncatedSseMidStream_RetriesSameCandidateAndRecovers()
+    {
+        var attempts = 0;
+        var (factory, resolver) = FactoryWithClient(
+            [Resolution(true)],
+            new TruncatedSseOnceClient(() => ++attempts),
+            (frame, _) => Task.CompletedTask);
+
+        var response = await CallAsync(factory);
+
+        Assert.Equal(2, attempts);
+        Assert.Equal("Recovered answer", response.Text);
+        Assert.Single(resolver.CompletedCategories, category => category == "connection_failed");
+    }
+
+    private sealed class TruncatedSseOnceClient(Func<int> nextAttempt) : IChatClient
+    {
+        public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages,
+            ChatOptions? options = null, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            await Task.Yield();
+            if (nextAttempt() == 1)
+            {
+                yield return new ChatResponseUpdate(ChatRole.Assistant, "half...");
+                throw new InvalidOperationException("SSE stream interrupted", new System.Text.Json.JsonException("truncated frame"));
+            }
+            yield return new ChatResponseUpdate(ChatRole.Assistant, "Recovered answer");
+        }
+        public object? GetService(Type serviceType, object? serviceKey = null) => null;
+        public void Dispose() { }
+    }
+
     private static async Task<ChatResponse> CallAsync(IAgentChatClientFactory factory)
     {
         var resolution = await factory.ResolveChatAsync("chat");

@@ -5727,7 +5727,7 @@ agentAvatarSaveFailed: 'Could not save the avatar',
     },
     turn: {
       workedFor: 'Worked for {duration}', toolCount: '{count} tool | {count} tools', sending: 'Sending…', edits: '{count} edit | {count} edits', commands: '{count} command | {count} commands',
-      loading: 'Loading conversation…', retry: 'Retry', retryHint: 'Put this message back in the composer', newTurns: '{count} new', foldedEarlier: '{count} earlier step | {count} earlier steps',
+      loading: 'Loading conversation…', retry: 'Retry', retryHint: 'Re-run this request without rolling back history', continue: 'Continue', continueHint: 'Resume from completed steps without rolling back', continuePrompt: 'Continue completing the previous task based on the completed steps and current workspace state, avoiding repeating finished work.', newTurns: '{count} new', foldedEarlier: '{count} earlier step | {count} earlier steps',
       awaiting: { awaiting_user: 'Waiting for your decision', awaiting_approval: 'Waiting for your approval', awaiting_delegate: 'Waiting for you to delegate', generic: 'Waiting for you' },
     },
     tool: {

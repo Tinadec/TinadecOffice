@@ -272,11 +272,17 @@ internal sealed partial class FullDuplexRunEngine
         var activeActors = new Dictionary<Guid, Task<ActorCompletion>>();
         var parkedOnExternalDecision = new Dictionary<Guid, long>();
 
+        var lastHeartbeatAt = DateTimeOffset.MinValue;
         try
         {
             while (!cancellationToken.IsCancellationRequested)
             {
-                await HeartbeatAsync(runId, cancellationToken).ConfigureAwait(false);
+                var nowUtc = DateTimeOffset.UtcNow;
+                if (nowUtc - lastHeartbeatAt >= ActorLoopHeartbeatInterval)
+                {
+                    await HeartbeatAsync(runId, cancellationToken).ConfigureAwait(false);
+                    lastHeartbeatAt = nowUtc;
+                }
                 var liveRunState = await _lifecycle.GetRunStateAsync(run.RunId, cancellationToken).ConfigureAwait(false);
                 if (liveRunState.Status is RunStatus.Cancelled or RunStatus.Paused || IsTerminal(liveRunState.Status))
                 {
@@ -1421,53 +1427,77 @@ internal sealed partial class FullDuplexRunEngine
                 task);
         }
 
+        var lastObserveStateCheckAt = DateTimeOffset.MinValue;
+        var lastObservedRunAlive = true;
         return new ModelInvocationChatFactory(effectiveResolver, _chatClients, effectivePlan, new ModelInvocationContext(
             checkpoint.SessionId, checkpoint.RunId, checkpoint.TurnId, instanceId, parentInstanceId,
             definitionId, versionId, modeVersionId, effectivePlan.StrategySource), observeOutput ? async (frame, ct) =>
             {
-                var state = await _lifecycle.GetRunStateAsync(checkpoint.RunId.ToString(), ct).ConfigureAwait(false);
-                var epoch = LeaseEpochFor(checkpoint.RunId);
-                if (IsTerminal(state.Status) || state.Status == RunStatus.Paused
-                    || epoch is null || state.LeaseOwner != epoch.OwnerId || state.RecoveryCount != epoch.RecoveryCount)
-                    return;
-                if (frame.Kind != "delta" || frame.Channel == "reasoning" || task is not null)
+                // Streaming observation is strictly best-effort telemetry/projection:
+                // a transient SQLite lock or event-append hiccup must NEVER abort an
+                // active model generation or turn a healthy turn into a fatal crash.
+                try
                 {
-                    string? badgeSnapshot = null;
-                    if (task?.TeammateHandle is { } tmHandle)
+                    var now = DateTimeOffset.UtcNow;
+                    if (frame.Kind != "delta" || now - lastObserveStateCheckAt >= TimeSpan.FromSeconds(1))
                     {
-                        try
-                        {
-                            badgeSnapshot = checkpoint.Teammates.ToArray()
-                                .FirstOrDefault(t => string.Equals(t.Handle, tmHandle, StringComparison.OrdinalIgnoreCase))?.RuntimeBadge;
-                        }
-                        catch { /* Concurrent list resize during streaming observation is non-fatal. */ }
+                        var state = await _lifecycle.GetRunStateAsync(checkpoint.RunId.ToString(), ct).ConfigureAwait(false);
+                        var epoch = LeaseEpochFor(checkpoint.RunId);
+                        lastObservedRunAlive = !IsTerminal(state.Status) && state.Status != RunStatus.Paused
+                            && epoch is not null && state.LeaseOwner == epoch.OwnerId && state.RecoveryCount == epoch.RecoveryCount;
+                        lastObserveStateCheckAt = now;
                     }
-                    await AppendEventAsync(checkpoint.RunId, $"model.output.{frame.Kind}",
-                        "Model output update.", new
+                    if (!lastObservedRunAlive)
+                        return;
+                    if (frame.Kind != "delta" || frame.Channel == "reasoning" || task is not null)
+                    {
+                        string? badgeSnapshot = null;
+                        if (task?.TeammateHandle is { } tmHandle)
                         {
-                            run_id = checkpoint.RunId,
-                            turn_id = checkpoint.TurnId,
-                            response_id = frame.ResponseId,
-                            agent_name = definition.Id,
-                            instance_id = instanceId,
-                            task_id = task?.TaskId,
-                            handle = task?.TeammateHandle ?? task?.WorkerHandle,
-                            runtime_badge = badgeSnapshot,
-                            channel = frame.Channel,
-                            delta = frame.Delta
-                        }, ct).ConfigureAwait(false);
+                            try
+                            {
+                                badgeSnapshot = checkpoint.Teammates.ToArray()
+                                    .FirstOrDefault(t => string.Equals(t.Handle, tmHandle, StringComparison.OrdinalIgnoreCase))?.RuntimeBadge;
+                            }
+                            catch { /* Concurrent list resize during streaming observation is non-fatal. */ }
+                        }
+                        await AppendEventAsync(checkpoint.RunId, $"model.output.{frame.Kind}",
+                            "Model output update.", new
+                            {
+                                run_id = checkpoint.RunId,
+                                turn_id = checkpoint.TurnId,
+                                response_id = frame.ResponseId,
+                                agent_name = definition.Id,
+                                instance_id = instanceId,
+                                task_id = task?.TaskId,
+                                handle = task?.TeammateHandle ?? task?.WorkerHandle,
+                                runtime_badge = badgeSnapshot,
+                                channel = frame.Channel,
+                                delta = frame.Delta
+                            }, ct).ConfigureAwait(false);
+                    }
+                    var draft = streaming == AnswerStreaming.AnswerLayer
+                        ? _answerDrafts.GetOrAdd(checkpoint.RunId, _ => new AnswerDraft())
+                        : null;
+                    var delta = frame.Kind == "delta" && frame.Channel == "text"
+                        ? draft?.Append(frame.Delta ?? string.Empty)
+                        : null;
+                    if (streaming == AnswerStreaming.AnswerLayer && (frame.Kind is "started" or "failed" or "interrupted" || frame.Channel == "text"))
+                    {
+                        await PublishRunStreamAsync(checkpoint.RunId.ToString(), new DurableRunStreamAppend(
+                            checkpoint.TurnId, frame.Kind == "interrupted" ? "answer.failed" : $"answer.{frame.Kind}", Delta: delta ?? frame.Delta), ct).ConfigureAwait(false);
+                        if (frame.Kind == "delta" && frame.Channel == "text") draft?.MarkPublished();
+                    }
                 }
-                var draft = streaming == AnswerStreaming.AnswerLayer
-                    ? _answerDrafts.GetOrAdd(checkpoint.RunId, _ => new AnswerDraft())
-                    : null;
-                var delta = frame.Kind == "delta" && frame.Channel == "text"
-                    ? draft?.Append(frame.Delta ?? string.Empty)
-                    : null;
-                if (streaming == AnswerStreaming.AnswerLayer && (frame.Kind is "started" or "failed" or "interrupted" || frame.Channel == "text"))
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {
-                    await PublishRunStreamAsync(checkpoint.RunId.ToString(), new DurableRunStreamAppend(
-                        checkpoint.TurnId, frame.Kind == "interrupted" ? "answer.failed" : $"answer.{frame.Kind}", Delta: delta ?? frame.Delta), ct).ConfigureAwait(false);
-                    if (frame.Kind == "delta" && frame.Channel == "text") draft?.MarkPublished();
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    _logger.TryLogWarning(ex,
+                        "Best-effort model output observation ({Kind}) failed for run {RunId}; continuing model stream.",
+                        frame.Kind, checkpoint.RunId);
                 }
             } : null,
             interruptible ? Interrupts : null);

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Extensions.AI;
 using TinadecCore.Abstractions.Ports;
 using TinadecCore.AgentConfiguration;
 using TinadecCore.DmaEA;
@@ -277,5 +278,96 @@ public sealed class ModeCapabilitiesTests
 
         var frozenCodeOnly = FullDuplexRunCoordinator.FreezeSpawnableTemplates([template], codeOnlyManifest);
         Assert.Equal(["read_file", "write_file", "git_commit"], frozenCodeOnly[0].ToolCeiling);
+    }
+
+    [Fact]
+    public async Task ExecutionAgent_DisambiguatesDuplicateAndMissingCallIds_AndMarksMalformedCallRecoverable()
+    {
+        var duplicateBatchResponse = new ChatResponse(new ChatMessage(ChatRole.Assistant,
+        [
+            new FunctionCallContent("call_0", "read_file", new Dictionary<string, object?> { ["path"] = "a.ts" }),
+            new FunctionCallContent("call_0", "read_file", new Dictionary<string, object?> { ["path"] = "b.ts" }),
+            new FunctionCallContent("", "stat", new Dictionary<string, object?> { ["path"] = "c.ts" })
+        ]));
+        var agent = new ExecutionAgent(new SingleResponseFactory(duplicateBatchResponse));
+        var ctx = new DmaeaRunContext
+        {
+            SessionId = Guid.NewGuid(),
+            TenantId = Guid.NewGuid(),
+            WorkspaceId = Guid.NewGuid(),
+            UserGoal = "Inspect files",
+            TriggerMessageId = Guid.NewGuid(),
+            RunId = Guid.NewGuid()
+        };
+        var def = new AgentDefinition { Id = Guid.NewGuid(), Name = "meeting", Layer = "operation", AgentType = "meeting", Enabled = true };
+        var task = new PlannedTask { TaskKey = "solo", Title = "Inspect files" };
+
+        var turn = await agent.GetNextTurnAsync(ctx, def, task, [], [], null, 24, CancellationToken.None);
+        Assert.True(turn.IsAvailable);
+        Assert.Null(turn.Error);
+        Assert.False(turn.RecoverableFormatError);
+        Assert.Equal(3, turn.Calls.Count);
+        Assert.Equal(3, turn.Calls.Select(c => c.CallId).Distinct(StringComparer.Ordinal).Count());
+
+        var malformedCall = new FunctionCallContent("call_bad", "write_file")
+        {
+            Exception = new JsonException("Unexpected end of JSON in tool arguments")
+        };
+        var malformedAgent = new ExecutionAgent(new SingleResponseFactory(
+            new ChatResponse(new ChatMessage(ChatRole.Assistant, [malformedCall]))));
+        var malformedTurn = await malformedAgent.GetNextTurnAsync(ctx, def, task, [], [], null, 24, CancellationToken.None);
+        Assert.True(malformedTurn.IsAvailable);
+        Assert.True(malformedTurn.RecoverableFormatError);
+        Assert.Contains("write_file", malformedTurn.Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SoloMaster_CompletesNaturallyWithoutSyntheticCriterionEcho_WhileHonoringExplicitBlockedAndToolFailures()
+    {
+        var workerId = Guid.NewGuid();
+        var soloTask = new DurableTaskNode
+        {
+            TaskId = Guid.NewGuid(),
+            TaskKey = "solo",
+            Title = "修复登录页校验 bug",
+            WorkerAssignmentReason = "solo_master",
+            SuccessCriteria = [FullDuplexRunEngine.DefaultTopLevelSuccessCriterion]
+        };
+
+        var natural = FullDuplexRunEngine.BuildWorkerStepResult(soloTask, workerId, "已修复登录页校验问题，并通过全部单元测试。");
+        Assert.Equal("completed", natural.Status);
+        Assert.Single(natural.CriterionVerdicts);
+        Assert.True(natural.CriterionVerdicts[0].Satisfied);
+
+        var blocked = FullDuplexRunEngine.BuildWorkerStepResult(soloTask, workerId, "缺少数据库连接串。\nTASK_OUTCOME: blocked");
+        Assert.Equal("blocked", blocked.Status);
+
+        soloTask.ToolTurns.Add(new WorkerToolTurn { CallId = "c1", ToolId = "shell", ToolSuccess = false, ResultJson = "{\"success\":false}" });
+        var unresolved = FullDuplexRunEngine.BuildWorkerStepResult(soloTask, workerId, "已经修好了。\nTASK_OUTCOME: completed");
+        Assert.Equal("failed", unresolved.Status);
+    }
+
+    private sealed class SingleResponseFactory(ChatResponse response) : IAgentChatClientFactory
+    {
+        public Task<ChatResolution> ResolveChatAsync(string routePurpose, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new ChatResolution { IsAvailable = true, Model = "fake", Protocol = "openai-chat" });
+
+        public Task<IChatClient> CreateAsync(ChatResolution resolution, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IChatClient>(new SingleResponseClient(response));
+
+        private sealed class SingleResponseClient(ChatResponse response) : IChatClient
+        {
+            public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
+                Task.FromResult(response);
+
+            public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
+            {
+                await Task.Yield();
+                yield return new ChatResponseUpdate(ChatRole.Assistant, response.Text ?? string.Empty);
+            }
+
+            public object? GetService(Type serviceType, object? serviceKey = null) => null;
+            public void Dispose() { }
+        }
     }
 }

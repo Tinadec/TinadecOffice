@@ -1,6 +1,8 @@
 using System.Net;
+using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Text.Json;
 using Microsoft.Extensions.AI;
 using TinadecCore.Abstractions.Ports;
 
@@ -393,23 +395,64 @@ internal sealed record ModelInvocationFailure(bool CanFallback, bool Cancelled, 
 {
     public static ModelInvocationFailure Classify(Exception exception, CancellationToken callerToken)
     {
-        if (exception is OperationCanceledException && callerToken.IsCancellationRequested)
+        if (callerToken.IsCancellationRequested && ContainsException<OperationCanceledException>(exception))
             return new(false, true, "cancelled", "The model call was cancelled.");
-        if (exception is TimeoutException or TaskCanceledException)
-            return new(true, false, "timeout", "The model provider timed out.");
-        if (exception is HttpRequestException http)
-            return FromStatus(http.StatusCode, "connection_failed", "The model provider connection failed.");
-        if (exception is IOException)
-            return new(true, false, "connection_failed", "The model provider connection failed.");
 
         var status = TryReadStatus(exception);
-        if (status is not null) return FromStatus(status, "provider_error", "The model provider rejected the call.");
+        if (status is { } httpCode && (int)httpCode >= 400)
+            return FromStatus(httpCode, "provider_error", "The model provider rejected the call.");
+
+        if (ContainsException<TimeoutException>(exception)
+            || (!callerToken.IsCancellationRequested && ContainsException<TaskCanceledException>(exception)))
+            return new(true, false, "timeout", "The model provider timed out.");
+
+        if (ContainsException<HttpRequestException>(exception)
+            || ContainsException<IOException>(exception)
+            || ContainsException<SocketException>(exception))
+            return new(true, false, "connection_failed", "The model provider connection failed.");
+
+        if (ContainsException<JsonException>(exception))
+            return new(true, false, "connection_failed", "The model stream ended with an incomplete response.");
+
+        if (status is not null)
+            return FromStatus(status, "provider_error", "The model provider rejected the call.");
+
         return new(false, false, "request_error", "The model request failed before a retryable provider response was received.");
+    }
+
+    private static bool ContainsException<T>(Exception root) where T : Exception
+    {
+        foreach (var current in EnumerateExceptions(root))
+        {
+            if (current is T) return true;
+        }
+        return false;
+    }
+
+    private static IEnumerable<Exception> EnumerateExceptions(Exception root)
+    {
+        var stack = new Stack<Exception>();
+        stack.Push(root);
+        while (stack.Count > 0)
+        {
+            var current = stack.Pop();
+            yield return current;
+            if (current is AggregateException aggregate)
+            {
+                foreach (var inner in aggregate.InnerExceptions)
+                    if (inner is not null) stack.Push(inner);
+            }
+            else if (current.InnerException is not null)
+            {
+                stack.Push(current.InnerException);
+            }
+        }
     }
 
     private static ModelInvocationFailure FromStatus(HttpStatusCode? status, string fallbackCategory, string fallbackMessage)
     {
         var value = status is null ? 0 : (int)status.Value;
+        if (value == 408) return new(true, false, "timeout", "The model provider timed out.");
         if (value is 401 or 403) return new(false, false, "authentication_or_authorization", "The model provider rejected authentication or authorization.");
         if (value == 429) return new(true, false, "rate_limited", "The model provider rate limit was reached.");
         if (value >= 500) return new(true, false, "provider_server_error", "The model provider returned a server error.");
@@ -419,12 +462,17 @@ internal sealed record ModelInvocationFailure(bool CanFallback, bool Cancelled, 
 
     private static HttpStatusCode? TryReadStatus(Exception exception)
     {
-        foreach (var name in new[] { "Status", "StatusCode" })
+        foreach (var current in EnumerateExceptions(exception))
         {
-            var value = exception.GetType().GetProperty(name)?.GetValue(exception);
-            if (value is HttpStatusCode status) return status;
-            if (value is int number && number is >= 100 and <= 599) return (HttpStatusCode)number;
+            if (current is HttpRequestException { StatusCode: { } httpStatus })
+                return httpStatus;
+            foreach (var name in new[] { "Status", "StatusCode" })
+            {
+                var value = current.GetType().GetProperty(name)?.GetValue(current);
+                if (value is HttpStatusCode status) return status;
+                if (value is int number && number is >= 100 and <= 599) return (HttpStatusCode)number;
+            }
         }
-        return exception.InnerException is null ? null : TryReadStatus(exception.InnerException);
+        return null;
     }
 }

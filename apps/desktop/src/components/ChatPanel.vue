@@ -85,6 +85,7 @@ const emit = defineEmits<{
   'create-project': []
   'select-project': [id: string | null]
   'edit-message': [payload: { id: string; content: string }]
+  'retry-turn': [payload: { id: string; content: string; mode: 'retry' | 'continue' }]
   'stop': []
 }>()
 
@@ -512,6 +513,7 @@ watch(hero, async () => {
           :space-options="composerSettings ? composerSettings.space_options : spaceOptions"
           :loading="loading"
           @edit="emit('edit-message', $event)"
+          @retry="emit('retry-turn', $event)"
         />
       </div>
     </Transition>

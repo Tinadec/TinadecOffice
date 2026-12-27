@@ -144,31 +144,46 @@ public sealed class ExecutionAgent
             ? response.Messages.ToList()
             : [new ChatMessage(ChatRole.Assistant, response.Text ?? string.Empty)];
         var calls = new List<WorkerToolCall>();
+        var batchCallIds = new HashSet<string>(StringComparer.Ordinal);
+        var normalizedUsage = HarnessRuntimeAdapter.NormalizeUsage(response.Usage);
+        var callIndex = 0;
         foreach (var call in messages.SelectMany(message => message.Contents).OfType<FunctionCallContent>())
         {
             // Informational calls deliberately have no side effect.
             if (call.InformationalOnly) continue;
+            callIndex++;
             if (call.Exception is not null)
             {
                 // The framework surfaces an unmappable call as an Exception on the content instead of
-                // throwing. Without carrying it, the only trace left is "invalid mapping" and nobody can
-                // tell whether the model invented a tool or the host failed to declare one.
+                // throwing. Mark it as a recoverable format error so the run engine can feed a
+                // corrective hint back to the model instead of killing the entire run immediately.
                 var reason = call.Exception.Message.ReplaceLineEndings(" ");
                 if (reason.Length > 300) reason = string.Concat(reason.AsSpan(0, 300), "…");
                 return WorkerModelTurn.Invalid(
-                    $"The model returned an invalid tool call mapping for '{call.Name ?? "(unnamed)"}': {reason}");
+                    $"The model returned an invalid tool call mapping for '{call.Name ?? "(unnamed)"}': {reason}",
+                    normalizedUsage);
             }
-            if (string.IsNullOrWhiteSpace(call.CallId) || string.IsNullOrWhiteSpace(call.Name))
+            if (string.IsNullOrWhiteSpace(call.Name))
             {
-                return WorkerModelTurn.Invalid("The model returned a tool call without an id or name.");
+                return WorkerModelTurn.Invalid("The model returned a tool call without a name.", normalizedUsage);
             }
-            calls.Add(new WorkerToolCall(call.CallId, call.Name, SerializeArguments(call.Arguments)));
-        }
-
-        var duplicate = calls.GroupBy(call => call.CallId, StringComparer.Ordinal).FirstOrDefault(group => group.Count() != 1);
-        if (duplicate is not null)
-        {
-            return WorkerModelTurn.Invalid($"The model reused tool call id '{duplicate.Key}' in one response.");
+            var rawCallId = string.IsNullOrWhiteSpace(call.CallId)
+                ? $"call_{Guid.NewGuid():N}"[..17]
+                : call.CallId.Trim();
+            var effectiveCallId = rawCallId;
+            if (!batchCallIds.Add(effectiveCallId))
+            {
+                // Some OpenAI-compatible proxies emit identical ids (e.g. 'call_0') for
+                // parallel tool calls in a single response. Disambiguate cleanly so both
+                // calls can execute and replay with matched call/result ids.
+                var suffix = callIndex;
+                do
+                {
+                    effectiveCallId = $"{rawCallId}__b{suffix++}";
+                }
+                while (!batchCallIds.Add(effectiveCallId));
+            }
+            calls.Add(new WorkerToolCall(effectiveCallId, call.Name.Trim(), SerializeArguments(call.Arguments)));
         }
 
         // Reasoning models leak <think> blocks and orphan tags into content; strip them
@@ -182,7 +197,7 @@ public sealed class ExecutionAgent
                 .Select(message => ModelOutputText.AnswerText(message.Text))
                 .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value)) ?? string.Empty;
         }
-        return new WorkerModelTurn(true, text, calls, null, HarnessRuntimeAdapter.NormalizeUsage(response.Usage));
+        return new WorkerModelTurn(true, text, calls, null, normalizedUsage);
     }
 
     internal static async Task<IReadOnlyList<ChatMessage>> BuildConversationAsync(
@@ -319,7 +334,8 @@ public sealed class ExecutionAgent
     /// <summary>What the worker reads after a round the user cut off (hard insert, todo D2), or a live peer board message.</summary>
     internal static string InterruptionNote(WorkerInterruption interruption)
     {
-        if (interruption.Steering.StartsWith("[PERSISTENT_RUN AUTO-CONTINUE", StringComparison.Ordinal))
+        if (interruption.Steering.StartsWith("[PERSISTENT_RUN AUTO-CONTINUE", StringComparison.Ordinal)
+            || interruption.Steering.StartsWith("[TOOL CALL FORMAT ERROR", StringComparison.Ordinal))
         {
             return interruption.Steering;
         }
@@ -492,10 +508,12 @@ public sealed record WorkerModelTurn(
     string Text,
     IReadOnlyList<WorkerToolCall> Calls,
     string? Error,
-    ModelUsage? Usage = null)
+    ModelUsage? Usage = null,
+    bool RecoverableFormatError = false)
 {
     public static WorkerModelTurn Unavailable(string error) => new(false, string.Empty, [], error);
-    public static WorkerModelTurn Invalid(string error) => new(true, string.Empty, [], error);
+    public static WorkerModelTurn Invalid(string error, ModelUsage? usage = null) =>
+        new(true, string.Empty, [], error, usage, RecoverableFormatError: true);
 }
 
 /// <summary>

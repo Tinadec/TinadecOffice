@@ -251,6 +251,7 @@ const liveDigestStorageId = computed<string | undefined>(() => {
       @create-project="c.openProject()"
       @select-project="c.setSelectedProject($event)"
       @edit-message="c.editAndResend($event)"
+      @retry-turn="c.retryTurn($event)"
       @stop="c.stopRun()"
     />
   </div>

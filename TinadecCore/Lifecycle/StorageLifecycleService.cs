@@ -272,69 +272,78 @@ public sealed class StorageLifecycleService : IStorageMigrationParticipant, IRun
         return new RunStartResultRecord(run, Existing: false);
     }
 
-    public async Task<IReadOnlyList<RunRecord>> ListRunsAsync(Guid sessionId, CancellationToken cancellationToken = default)
-    {
-        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        var session = await _sessions.FindAsync(sessionId, cancellationToken).ConfigureAwait(false);
-        if (session is null) return [];
-        var runs = await db.Runs.AsNoTracking().Where(x => x.SessionId == sessionId && x.TenantId == session.TenantId && x.WorkspaceId == session.WorkspaceId).ToListAsync(cancellationToken).ConfigureAwait(false);
-        return runs.OrderByDescending(x => x.CreatedAt).ToList();
-    }
+    public Task<IReadOnlyList<RunRecord>> ListRunsAsync(Guid sessionId, CancellationToken cancellationToken = default) =>
+        SqliteTransientRetry.ReadAsync<IReadOnlyList<RunRecord>>(async ct =>
+        {
+            await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+            var session = await _sessions.FindAsync(sessionId, ct).ConfigureAwait(false);
+            if (session is null) return [];
+            var runs = await db.Runs.AsNoTracking().Where(x => x.SessionId == sessionId && x.TenantId == session.TenantId && x.WorkspaceId == session.WorkspaceId).ToListAsync(ct).ConfigureAwait(false);
+            return runs.OrderByDescending(x => x.CreatedAt).ToList();
+        }, cancellationToken);
 
-    public async Task<RunRecord?> FindRunAsync(Guid runId, CancellationToken cancellationToken = default)
-    {
-        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        return await db.Runs.SingleOrDefaultAsync(x => x.Id == runId, cancellationToken).ConfigureAwait(false);
-    }
+    public Task<RunRecord?> FindRunAsync(Guid runId, CancellationToken cancellationToken = default) =>
+        SqliteTransientRetry.ReadAsync(async ct =>
+        {
+            await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+            return await db.Runs.AsNoTracking().SingleOrDefaultAsync(x => x.Id == runId, ct).ConfigureAwait(false);
+        }, cancellationToken);
 
-    public async Task AdvanceRunContextRevisionAsync(Guid runId, long contextRevision, CancellationToken cancellationToken = default)
+    public Task AdvanceRunContextRevisionAsync(Guid runId, long contextRevision, CancellationToken cancellationToken = default)
     {
         if (contextRevision < 0) throw new ArgumentOutOfRangeException(nameof(contextRevision));
-        var now = DateTimeOffset.UtcNow;
-        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        await db.Runs.Where(item => item.Id == runId && item.ContextRevision < contextRevision)
-            .ExecuteUpdateAsync(setters => setters
-                .SetProperty(item => item.ContextRevision, contextRevision)
-                .SetProperty(item => item.UpdatedAt, now), cancellationToken).ConfigureAwait(false);
+        return SqliteTransientRetry.WriteInTransactionAsync(async ct =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+            await db.Runs.Where(item => item.Id == runId && item.ContextRevision < contextRevision)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(item => item.ContextRevision, contextRevision)
+                    .SetProperty(item => item.UpdatedAt, now), ct).ConfigureAwait(false);
+        }, cancellationToken);
     }
 
-    public async Task<RunRecord?> FindRunByTriggerMessageAsync(Guid sessionId, Guid triggerMessageId, CancellationToken cancellationToken = default)
-    {
-        var session = await _sessions.FindAsync(sessionId, cancellationToken).ConfigureAwait(false);
-        if (session is null) return null;
-        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        return await db.Runs.AsNoTracking().SingleOrDefaultAsync(x => x.TenantId == session.TenantId
-            && x.WorkspaceId == session.WorkspaceId
-            && x.SessionId == sessionId
-            && x.TriggerMessageId == triggerMessageId, cancellationToken).ConfigureAwait(false);
-    }
+    public Task<RunRecord?> FindRunByTriggerMessageAsync(Guid sessionId, Guid triggerMessageId, CancellationToken cancellationToken = default) =>
+        SqliteTransientRetry.ReadAsync(async ct =>
+        {
+            var session = await _sessions.FindAsync(sessionId, ct).ConfigureAwait(false);
+            if (session is null) return null;
+            await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+            return await db.Runs.AsNoTracking().SingleOrDefaultAsync(x => x.TenantId == session.TenantId
+                && x.WorkspaceId == session.WorkspaceId
+                && x.SessionId == sessionId
+                && x.TriggerMessageId == triggerMessageId, ct).ConfigureAwait(false);
+        }, cancellationToken);
 
     public async Task CompleteRunAsync(Guid runId, CancellationToken cancellationToken = default)
     {
-        var now = DateTimeOffset.UtcNow;
-        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        // First terminal fact wins at the database boundary. A tracked
-        // read/SaveChanges pair lets cancel/fail/complete all validate the same old
-        // status and then overwrite one another; the conditional update makes the
-        // terminal claim itself atomic across hosts and DbContext instances.
-        var updated = await db.Runs
-            .Where(x => x.Id == runId
-                && x.Status != "completed"
-                && x.Status != "failed"
-                && x.Status != "cancelled")
-            .ExecuteUpdateAsync(setters => setters
-                .SetProperty(x => x.Status, "completed")
-                .SetProperty(x => x.Summary, x => x.Summary == "Legacy approval decision committed; resuming run." || x.Summary == "Permission decision committed; run resumed." || (x.Summary != null && x.Summary.StartsWith("Awaiting decision for '")) ? "" : x.Summary)
-                .SetProperty(x => x.CompletedAt, x => x.CompletedAt ?? now)
-                .SetProperty(x => x.UpdatedAt, now), cancellationToken)
-            .ConfigureAwait(false);
+        var updated = await SqliteTransientRetry.WriteInTransactionAsync(async ct =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+            // First terminal fact wins at the database boundary. A tracked
+            // read/SaveChanges pair lets cancel/fail/complete all validate the same old
+            // status and then overwrite one another; the conditional update makes the
+            // terminal claim itself atomic across hosts and DbContext instances.
+            return await db.Runs
+                .Where(x => x.Id == runId
+                    && x.Status != "completed"
+                    && x.Status != "failed"
+                    && x.Status != "cancelled")
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(x => x.Status, "completed")
+                    .SetProperty(x => x.Summary, x => x.Summary == "Legacy approval decision committed; resuming run." || x.Summary == "Permission decision committed; run resumed." || (x.Summary != null && x.Summary.StartsWith("Awaiting decision for '")) ? "" : x.Summary)
+                    .SetProperty(x => x.CompletedAt, x => x.CompletedAt ?? now)
+                    .SetProperty(x => x.UpdatedAt, now), ct)
+                .ConfigureAwait(false);
+        }, cancellationToken).ConfigureAwait(false);
         if (updated > 0)
         {
             NotifyRunTerminalListeners(runId, RunStatus.Completed);
         }
     }
 
-    public async Task<bool> TryClaimRunCompletionAsync(
+    public Task<bool> TryClaimRunCompletionAsync(
         Guid runId,
         string expectedStatus,
         string? expectedLeaseOwner,
@@ -344,36 +353,40 @@ public sealed class StorageLifecycleService : IStorageMigrationParticipant, IRun
         var expected = expectedStatus?.Trim().ToLowerInvariant();
         if (expected is not ("executing" or "reviewing"))
             throw new ArgumentException("Successful completion may only be claimed from executing or reviewing.", nameof(expectedStatus));
-        var now = DateTimeOffset.UtcNow;
-        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        var claim = db.Runs.Where(x => x.Id == runId
-            && x.CompletedAt == null
-            && x.Status == expected);
-        if (!string.IsNullOrWhiteSpace(expectedLeaseOwner))
-            claim = claim.Where(x => x.LeaseOwner == expectedLeaseOwner);
-        if (expectedRecoveryCount is not null)
-            claim = claim.Where(x => x.RecoveryCount == expectedRecoveryCount.Value);
-        var updated = await claim
-            .ExecuteUpdateAsync(setters => setters
-                .SetProperty(x => x.CompletedAt, now)
-                .SetProperty(x => x.UpdatedAt, now), cancellationToken)
-            .ConfigureAwait(false);
-        if (updated == 1) return true;
-        if (!await db.Runs.AsNoTracking().AnyAsync(x => x.Id == runId, cancellationToken).ConfigureAwait(false))
-            throw new KeyNotFoundException("Run was not found.");
-        return false;
+        return SqliteTransientRetry.WriteInTransactionAsync(async ct =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+            var claim = db.Runs.Where(x => x.Id == runId
+                && x.CompletedAt == null
+                && x.Status == expected);
+            if (!string.IsNullOrWhiteSpace(expectedLeaseOwner))
+                claim = claim.Where(x => x.LeaseOwner == expectedLeaseOwner);
+            if (expectedRecoveryCount is not null)
+                claim = claim.Where(x => x.RecoveryCount == expectedRecoveryCount.Value);
+            var updated = await claim
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(x => x.CompletedAt, now)
+                    .SetProperty(x => x.UpdatedAt, now), ct)
+                .ConfigureAwait(false);
+            if (updated == 1) return true;
+            if (!await db.Runs.AsNoTracking().AnyAsync(x => x.Id == runId, ct).ConfigureAwait(false))
+                throw new KeyNotFoundException("Run was not found.");
+            return false;
+        }, cancellationToken);
     }
 
-    public async Task<int> CountActiveRunsAsync(Guid sessionId, CancellationToken cancellationToken = default)
-    {
-        var session = await _sessions.FindAsync(sessionId, cancellationToken).ConfigureAwait(false);
-        if (session is null) return 0;
-        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        // Runs parked on awaiting_user are waiting for a human decision, not
-        // consuming worker capacity, so they do not count against the session's
-        // active-run admission limit.
-        return await db.Runs.CountAsync(x => x.SessionId == sessionId && x.TenantId == session.TenantId && x.WorkspaceId == session.WorkspaceId && x.Status != "completed" && x.Status != "failed" && x.Status != "cancelled" && x.Status != "awaiting_user", cancellationToken).ConfigureAwait(false);
-    }
+    public Task<int> CountActiveRunsAsync(Guid sessionId, CancellationToken cancellationToken = default) =>
+        SqliteTransientRetry.ReadAsync(async ct =>
+        {
+            var session = await _sessions.FindAsync(sessionId, ct).ConfigureAwait(false);
+            if (session is null) return 0;
+            await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+            // Runs parked on awaiting_user are waiting for a human decision, not
+            // consuming worker capacity, so they do not count against the session's
+            // active-run admission limit.
+            return await db.Runs.CountAsync(x => x.SessionId == sessionId && x.TenantId == session.TenantId && x.WorkspaceId == session.WorkspaceId && x.Status != "completed" && x.Status != "failed" && x.Status != "cancelled" && x.Status != "awaiting_user", ct).ConfigureAwait(false);
+        }, cancellationToken);
 
     public Task SetRunStatusAsync(
         Guid runId,
@@ -433,60 +446,69 @@ public sealed class StorageLifecycleService : IStorageMigrationParticipant, IRun
         // competing terminal winner then fails CanTransition and remains final.
         for (var attempt = 0; attempt < 16; attempt++)
         {
-            await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-            var current = await db.Runs.AsNoTracking()
-                .Where(x => x.Id == runId)
-                .Select(x => new { x.Status, x.Summary, x.TerminalErrorCategory, x.CompletedAt, x.CheckpointRevision, x.RunKind })
-                .SingleOrDefaultAsync(cancellationToken)
-                .ConfigureAwait(false);
-            if (current is null) throw new KeyNotFoundException("Run was not found.");
-            if (current.CompletedAt is not null
-                && !RunStatusMachine.IsTerminal(current.Status)
-                && !string.Equals(target, "completed", StringComparison.OrdinalIgnoreCase))
+            var applied = await SqliteTransientRetry.WriteInTransactionAsync(async ct =>
             {
-                throw new InvalidOperationException("Run completion has already been claimed and is being durably finalized.");
-            }
-            if (!RunStatusMachine.CanTransition(current.Status, target))
-                throw new InvalidOperationException($"Run cannot transition from '{current.Status}' to '{target}'.");
+                await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+                var current = await db.Runs.AsNoTracking()
+                    .Where(x => x.Id == runId)
+                    .Select(x => new { x.Status, x.Summary, x.TerminalErrorCategory, x.CompletedAt, x.CheckpointRevision, x.RunKind })
+                    .SingleOrDefaultAsync(ct)
+                    .ConfigureAwait(false);
+                if (current is null) throw new KeyNotFoundException("Run was not found.");
+                if (current.CompletedAt is not null
+                    && !RunStatusMachine.IsTerminal(current.Status)
+                    && !string.Equals(target, "completed", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidOperationException("Run completion has already been claimed and is being durably finalized.");
+                }
+                if (!RunStatusMachine.CanTransition(current.Status, target))
+                    throw new InvalidOperationException($"Run cannot transition from '{current.Status}' to '{target}'.");
 
-            var now = DateTimeOffset.UtcNow;
-            var nextSummary = summary ?? current.Summary;
-            var query = db.Runs.Where(x => x.Id == runId
-                && x.Status == current.Status
-                && x.TerminalErrorCategory == current.TerminalErrorCategory
-                && x.CompletedAt == current.CompletedAt
-                && x.CheckpointRevision == current.CheckpointRevision);
-            if (!string.IsNullOrWhiteSpace(expectedLeaseOwner))
-                query = query.Where(x => x.LeaseOwner == expectedLeaseOwner);
-            if (expectedRecoveryCount is not null)
-                query = query.Where(x => x.RecoveryCount == expectedRecoveryCount.Value);
-            int updated;
-            if (RunStatusMachine.IsTerminal(target))
-            {
-                var completedAt = current.CompletedAt ?? now;
-                var nextTerminalErrorCategory = string.Equals(target, "failed", StringComparison.Ordinal)
-                    ? string.IsNullOrWhiteSpace(terminalErrorCategory)
-                        ? current.TerminalErrorCategory
-                        : terminalErrorCategory.Trim()
-                    : null;
-                updated = await query.ExecuteUpdateAsync(setters => setters
-                    .SetProperty(x => x.Status, target)
-                    .SetProperty(x => x.Summary, nextSummary)
-                    .SetProperty(x => x.TerminalErrorCategory, nextTerminalErrorCategory)
-                    .SetProperty(x => x.CompletedAt, completedAt)
-                    .SetProperty(x => x.UpdatedAt, now), cancellationToken).ConfigureAwait(false);
-            }
-            else
-            {
-                updated = await query.ExecuteUpdateAsync(setters => setters
-                    .SetProperty(x => x.Status, target)
-                    .SetProperty(x => x.Summary, nextSummary)
-                    .SetProperty(x => x.UpdatedAt, now), cancellationToken).ConfigureAwait(false);
-            }
+                var now = DateTimeOffset.UtcNow;
+                var nextSummary = summary ?? current.Summary;
+                var query = db.Runs.Where(x => x.Id == runId
+                    && x.Status == current.Status
+                    && x.TerminalErrorCategory == current.TerminalErrorCategory
+                    && x.CompletedAt == current.CompletedAt
+                    && x.CheckpointRevision == current.CheckpointRevision);
+                if (!string.IsNullOrWhiteSpace(expectedLeaseOwner))
+                    query = query.Where(x => x.LeaseOwner == expectedLeaseOwner);
+                if (expectedRecoveryCount is not null)
+                    query = query.Where(x => x.RecoveryCount == expectedRecoveryCount.Value);
+                int updated;
+                if (RunStatusMachine.IsTerminal(target))
+                {
+                    var completedAt = current.CompletedAt ?? now;
+                    var nextTerminalErrorCategory = string.Equals(target, "failed", StringComparison.Ordinal)
+                        ? string.IsNullOrWhiteSpace(terminalErrorCategory)
+                            ? current.TerminalErrorCategory
+                            : terminalErrorCategory.Trim()
+                        : null;
+                    updated = await query.ExecuteUpdateAsync(setters => setters
+                        .SetProperty(x => x.Status, target)
+                        .SetProperty(x => x.Summary, nextSummary)
+                        .SetProperty(x => x.TerminalErrorCategory, nextTerminalErrorCategory)
+                        .SetProperty(x => x.CompletedAt, completedAt)
+                        .SetProperty(x => x.UpdatedAt, now), ct).ConfigureAwait(false);
+                }
+                else
+                {
+                    updated = await query.ExecuteUpdateAsync(setters => setters
+                        .SetProperty(x => x.Status, target)
+                        .SetProperty(x => x.Summary, nextSummary)
+                        .SetProperty(x => x.UpdatedAt, now), ct).ConfigureAwait(false);
+                }
 
-            if (updated == 1)
+                if (updated == 1)
+                {
+                    await CascadeChildStatusAsync(db, runId, target, now, ct).ConfigureAwait(false);
+                    return true;
+                }
+                return false;
+            }, cancellationToken).ConfigureAwait(false);
+
+            if (applied)
             {
-                await CascadeChildStatusAsync(db, runId, target, now, cancellationToken).ConfigureAwait(false);
                 if (RunStatusMachine.IsTerminal(target))
                 {
                     var terminalStatus = target switch
@@ -1052,145 +1074,163 @@ public sealed class StorageLifecycleService : IStorageMigrationParticipant, IRun
         }, cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task<RunCheckpoint?> GetCurrentRunCheckpointAsync(Guid runId, CancellationToken cancellationToken = default)
-    {
-        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        var run = await db.Runs.AsNoTracking().SingleOrDefaultAsync(x => x.Id == runId, cancellationToken).ConfigureAwait(false);
-        if (run?.CurrentCheckpointId is not { } checkpointId) return null;
-        var checkpoint = await db.RunCheckpoints.AsNoTracking().SingleOrDefaultAsync(x => x.Id == checkpointId && x.RunId == runId, cancellationToken).ConfigureAwait(false);
-        return checkpoint is null ? null : await ReadCheckpointAsync(checkpoint, cancellationToken).ConfigureAwait(false);
-    }
+    public Task<RunCheckpoint?> GetCurrentRunCheckpointAsync(Guid runId, CancellationToken cancellationToken = default) =>
+        SqliteTransientRetry.ReadAsync(async ct =>
+        {
+            await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+            var run = await db.Runs.AsNoTracking().SingleOrDefaultAsync(x => x.Id == runId, ct).ConfigureAwait(false);
+            if (run?.CurrentCheckpointId is not { } checkpointId) return null;
+            var checkpoint = await db.RunCheckpoints.AsNoTracking().SingleOrDefaultAsync(x => x.Id == checkpointId && x.RunId == runId, ct).ConfigureAwait(false);
+            return checkpoint is null ? null : await ReadCheckpointAsync(checkpoint, ct).ConfigureAwait(false);
+        }, cancellationToken);
 
-    public async Task<IReadOnlyList<RunDirective>> ListPendingRunDirectivesAsync(Guid runId, CancellationToken cancellationToken = default)
-    {
-        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        var rows = await db.RunDirectives.AsNoTracking()
-            .Where(x => x.RunId == runId && x.Status == "pending")
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
-        return rows.OrderBy(x => x.CreatedAt).ThenBy(x => x.Id)
-            .Select(x => new RunDirective(x.Id, x.SessionId, x.Kind, x.PayloadJson, x.IdempotencyKey))
-            .ToList();
-    }
+    public Task<IReadOnlyList<RunDirective>> ListPendingRunDirectivesAsync(Guid runId, CancellationToken cancellationToken = default) =>
+        SqliteTransientRetry.ReadAsync<IReadOnlyList<RunDirective>>(async ct =>
+        {
+            await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+            var rows = await db.RunDirectives.AsNoTracking()
+                .Where(x => x.RunId == runId && x.Status == "pending")
+                .ToListAsync(ct).ConfigureAwait(false);
+            return rows.OrderBy(x => x.CreatedAt).ThenBy(x => x.Id)
+                .Select(x => new RunDirective(x.Id, x.SessionId, x.Kind, x.PayloadJson, x.IdempotencyKey))
+                .ToList();
+        }, cancellationToken);
 
-    public async Task<RunDirectiveDrainResult> DrainRunDirectivesAsync(Guid runId, IReadOnlyList<Guid> directiveIds, string drainedStatus, CancellationToken cancellationToken = default)
+    public Task<RunDirectiveDrainResult> DrainRunDirectivesAsync(Guid runId, IReadOnlyList<Guid> directiveIds, string drainedStatus, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(directiveIds);
-        if (directiveIds.Count == 0) return new RunDirectiveDrainResult(0);
-        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        var now = DateTimeOffset.UtcNow;
-        var updated = await db.RunDirectives
-            .Where(x => x.RunId == runId && directiveIds.Contains(x.Id) && x.Status == "pending")
-            .ExecuteUpdateAsync(setters => setters
-                .SetProperty(x => x.Status, drainedStatus)
-                .SetProperty(x => x.DrainedAt, now)
-                .SetProperty(x => x.UpdatedAt, now), cancellationToken).ConfigureAwait(false);
-        return new RunDirectiveDrainResult(updated);
+        if (directiveIds.Count == 0) return Task.FromResult(new RunDirectiveDrainResult(0));
+        return SqliteTransientRetry.WriteInTransactionAsync(async ct =>
+        {
+            await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+            var now = DateTimeOffset.UtcNow;
+            var updated = await db.RunDirectives
+                .Where(x => x.RunId == runId && directiveIds.Contains(x.Id) && x.Status == "pending")
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(x => x.Status, drainedStatus)
+                    .SetProperty(x => x.DrainedAt, now)
+                    .SetProperty(x => x.UpdatedAt, now), ct).ConfigureAwait(false);
+            return new RunDirectiveDrainResult(updated);
+        }, cancellationToken);
     }
 
-    public async Task<int> RequeueRunDirectivesAsync(Guid fromRunId, IReadOnlyList<Guid> directiveIds, Guid toRunId, CancellationToken cancellationToken = default)
+    public Task<int> RequeueRunDirectivesAsync(Guid fromRunId, IReadOnlyList<Guid> directiveIds, Guid toRunId, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(directiveIds);
-        if (directiveIds.Count == 0 || fromRunId == toRunId) return 0;
-        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        var target = await db.Runs.AsNoTracking().Where(x => x.Id == toRunId).Select(x => new { x.SessionId }).SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false)
-            ?? throw new KeyNotFoundException("Target run was not found.");
-        var now = DateTimeOffset.UtcNow;
-        // Only pending rows of the same session move; CreatedAt is untouched, so the order survives the move.
-        return await db.RunDirectives
-            .Where(x => x.RunId == fromRunId && directiveIds.Contains(x.Id) && x.Status == "pending" && x.SessionId == target.SessionId)
-            .ExecuteUpdateAsync(setters => setters
-                .SetProperty(x => x.RunId, toRunId)
-                .SetProperty(x => x.UpdatedAt, now), cancellationToken).ConfigureAwait(false);
+        if (directiveIds.Count == 0 || fromRunId == toRunId) return Task.FromResult(0);
+        return SqliteTransientRetry.WriteInTransactionAsync(async ct =>
+        {
+            await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+            var target = await db.Runs.AsNoTracking().Where(x => x.Id == toRunId).Select(x => new { x.SessionId }).SingleOrDefaultAsync(ct).ConfigureAwait(false)
+                ?? throw new KeyNotFoundException("Target run was not found.");
+            var now = DateTimeOffset.UtcNow;
+            // Only pending rows of the same session move; CreatedAt is untouched, so the order survives the move.
+            return await db.RunDirectives
+                .Where(x => x.RunId == fromRunId && directiveIds.Contains(x.Id) && x.Status == "pending" && x.SessionId == target.SessionId)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(x => x.RunId, toRunId)
+                    .SetProperty(x => x.UpdatedAt, now), ct).ConfigureAwait(false);
+        }, cancellationToken);
     }
 
-    public async Task<RunDirective> EnqueueRunDirectiveAsync(RunDirectiveWrite write, CancellationToken cancellationToken = default)
-    {
-        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        if (!string.IsNullOrWhiteSpace(write.IdempotencyKey))
+    public Task<RunDirective> EnqueueRunDirectiveAsync(RunDirectiveWrite write, CancellationToken cancellationToken = default) =>
+        SqliteTransientRetry.WriteInTransactionAsync(async ct =>
         {
-            var replay = await db.RunDirectives.AsNoTracking()
-                .FirstOrDefaultAsync(x => x.IdempotencyKey == write.IdempotencyKey, cancellationToken).ConfigureAwait(false);
-            if (replay is not null)
-                return new RunDirective(replay.Id, replay.SessionId, replay.Kind, replay.PayloadJson, replay.IdempotencyKey);
-        }
-        var run = await db.Runs.AsNoTracking().SingleOrDefaultAsync(x => x.Id == write.TargetRunId, cancellationToken).ConfigureAwait(false)
-            ?? throw new KeyNotFoundException("Target run was not found.");
-        var row = new RunDirectiveRecord
-        {
-            Id = Guid.NewGuid(),
-            TenantId = run.TenantId,
-            WorkspaceId = run.WorkspaceId,
-            SessionId = write.SessionId,
-            RunId = write.TargetRunId,
-            MessageId = write.MessageId,
-            Kind = write.Kind,
-            Status = "pending",
-            PayloadJson = write.PayloadJson,
-            IdempotencyKey = write.IdempotencyKey,
-            CreatedAt = DateTimeOffset.UtcNow,
-            UpdatedAt = DateTimeOffset.UtcNow
-        };
-        db.RunDirectives.Add(row);
-        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        return new RunDirective(row.Id, row.SessionId, row.Kind, row.PayloadJson, row.IdempotencyKey);
-    }
+            await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(write.IdempotencyKey))
+            {
+                var replay = await db.RunDirectives.AsNoTracking()
+                    .FirstOrDefaultAsync(x => x.IdempotencyKey == write.IdempotencyKey, ct).ConfigureAwait(false);
+                if (replay is not null)
+                    return new RunDirective(replay.Id, replay.SessionId, replay.Kind, replay.PayloadJson, replay.IdempotencyKey);
+            }
+            var run = await db.Runs.AsNoTracking().SingleOrDefaultAsync(x => x.Id == write.TargetRunId, ct).ConfigureAwait(false)
+                ?? throw new KeyNotFoundException("Target run was not found.");
+            var row = new RunDirectiveRecord
+            {
+                Id = Guid.NewGuid(),
+                TenantId = run.TenantId,
+                WorkspaceId = run.WorkspaceId,
+                SessionId = write.SessionId,
+                RunId = write.TargetRunId,
+                MessageId = write.MessageId,
+                Kind = write.Kind,
+                Status = "pending",
+                PayloadJson = write.PayloadJson,
+                IdempotencyKey = write.IdempotencyKey,
+                CreatedAt = DateTimeOffset.UtcNow,
+                UpdatedAt = DateTimeOffset.UtcNow
+            };
+            db.RunDirectives.Add(row);
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            return new RunDirective(row.Id, row.SessionId, row.Kind, row.PayloadJson, row.IdempotencyKey);
+        }, cancellationToken);
 
-    public async Task<RunLease> TryAcquireRunLeaseAsync(Guid runId, string ownerId, TimeSpan duration, CancellationToken cancellationToken = default)
+    public Task<RunLease> TryAcquireRunLeaseAsync(Guid runId, string ownerId, TimeSpan duration, CancellationToken cancellationToken = default)
     {
         var owner = NormalizeLeaseOwner(ownerId);
         var leaseDuration = NormalizeLeaseDuration(duration);
-        var now = DateTimeOffset.UtcNow;
-        var expires = now.Add(leaseDuration);
-        var nowUnixMilliseconds = now.ToUnixTimeMilliseconds();
-        var expiresUnixMilliseconds = expires.ToUnixTimeMilliseconds();
-        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        var updated = await db.Runs.Where(x => x.Id == runId
-                && x.Status != "completed" && x.Status != "failed" && x.Status != "cancelled"
-                && (x.LeaseOwner == null || x.LeaseExpiresUnixMilliseconds == null || x.LeaseExpiresUnixMilliseconds <= nowUnixMilliseconds || x.LeaseOwner == owner))
-            .ExecuteUpdateAsync(setters => setters
-                .SetProperty(x => x.LeaseOwner, owner)
-                .SetProperty(x => x.LeaseExpiresAt, expires)
-                .SetProperty(x => x.LeaseHeartbeatAt, now)
-                .SetProperty(x => x.LeaseExpiresUnixMilliseconds, expiresUnixMilliseconds)
-                .SetProperty(x => x.LeaseHeartbeatUnixMilliseconds, nowUnixMilliseconds)
-                .SetProperty(x => x.RecoveryCount, x => x.RecoveryCount + 1)
-                .SetProperty(x => x.UpdatedAt, now), cancellationToken).ConfigureAwait(false);
-        var current = await db.Runs.AsNoTracking().SingleOrDefaultAsync(x => x.Id == runId, cancellationToken).ConfigureAwait(false)
-            ?? throw new KeyNotFoundException("Run was not found.");
-        return new RunLease(runId.ToString(), owner, updated == 1, current.LeaseExpiresAt, current.LeaseHeartbeatAt, current.RecoveryCount);
+        return SqliteTransientRetry.WriteInTransactionAsync(async ct =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var expires = now.Add(leaseDuration);
+            var nowUnixMilliseconds = now.ToUnixTimeMilliseconds();
+            var expiresUnixMilliseconds = expires.ToUnixTimeMilliseconds();
+            await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+            var updated = await db.Runs.Where(x => x.Id == runId
+                    && x.Status != "completed" && x.Status != "failed" && x.Status != "cancelled"
+                    && (x.LeaseOwner == null || x.LeaseExpiresUnixMilliseconds == null || x.LeaseExpiresUnixMilliseconds <= nowUnixMilliseconds || x.LeaseOwner == owner))
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(x => x.LeaseOwner, owner)
+                    .SetProperty(x => x.LeaseExpiresAt, expires)
+                    .SetProperty(x => x.LeaseHeartbeatAt, now)
+                    .SetProperty(x => x.LeaseExpiresUnixMilliseconds, expiresUnixMilliseconds)
+                    .SetProperty(x => x.LeaseHeartbeatUnixMilliseconds, nowUnixMilliseconds)
+                    .SetProperty(x => x.RecoveryCount, x => x.RecoveryCount + 1)
+                    .SetProperty(x => x.UpdatedAt, now), ct).ConfigureAwait(false);
+            var current = await db.Runs.AsNoTracking().SingleOrDefaultAsync(x => x.Id == runId, ct).ConfigureAwait(false)
+                ?? throw new KeyNotFoundException("Run was not found.");
+            return new RunLease(runId.ToString(), owner, updated == 1, current.LeaseExpiresAt, current.LeaseHeartbeatAt, current.RecoveryCount);
+        }, cancellationToken);
     }
 
-    public async Task<bool> HeartbeatRunLeaseAsync(Guid runId, string ownerId, TimeSpan duration, CancellationToken cancellationToken = default)
+    public Task<bool> HeartbeatRunLeaseAsync(Guid runId, string ownerId, TimeSpan duration, CancellationToken cancellationToken = default)
     {
         var owner = NormalizeLeaseOwner(ownerId);
         var leaseDuration = NormalizeLeaseDuration(duration);
-        var now = DateTimeOffset.UtcNow;
-        var nowUnixMilliseconds = now.ToUnixTimeMilliseconds();
-        var expiresUnixMilliseconds = now.Add(leaseDuration).ToUnixTimeMilliseconds();
-        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        var updated = await db.Runs.Where(x => x.Id == runId && x.LeaseOwner == owner && x.LeaseExpiresUnixMilliseconds != null && x.LeaseExpiresUnixMilliseconds > nowUnixMilliseconds)
-            .ExecuteUpdateAsync(setters => setters
-                .SetProperty(x => x.LeaseExpiresAt, now.Add(leaseDuration))
-                .SetProperty(x => x.LeaseHeartbeatAt, now)
-                .SetProperty(x => x.LeaseExpiresUnixMilliseconds, expiresUnixMilliseconds)
-                .SetProperty(x => x.LeaseHeartbeatUnixMilliseconds, nowUnixMilliseconds)
-                .SetProperty(x => x.UpdatedAt, now), cancellationToken).ConfigureAwait(false);
-        return updated == 1;
+        return SqliteTransientRetry.WriteInTransactionAsync(async ct =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var nowUnixMilliseconds = now.ToUnixTimeMilliseconds();
+            var expiresUnixMilliseconds = now.Add(leaseDuration).ToUnixTimeMilliseconds();
+            await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+            var updated = await db.Runs.Where(x => x.Id == runId && x.LeaseOwner == owner && x.LeaseExpiresUnixMilliseconds != null && x.LeaseExpiresUnixMilliseconds > nowUnixMilliseconds)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(x => x.LeaseExpiresAt, now.Add(leaseDuration))
+                    .SetProperty(x => x.LeaseHeartbeatAt, now)
+                    .SetProperty(x => x.LeaseExpiresUnixMilliseconds, expiresUnixMilliseconds)
+                    .SetProperty(x => x.LeaseHeartbeatUnixMilliseconds, nowUnixMilliseconds)
+                    .SetProperty(x => x.UpdatedAt, now), ct).ConfigureAwait(false);
+            return updated == 1;
+        }, cancellationToken);
     }
 
-    public async Task ReleaseRunLeaseAsync(Guid runId, string ownerId, CancellationToken cancellationToken = default)
+    public Task ReleaseRunLeaseAsync(Guid runId, string ownerId, CancellationToken cancellationToken = default)
     {
         var owner = NormalizeLeaseOwner(ownerId);
-        var now = DateTimeOffset.UtcNow;
-        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        await db.Runs.Where(x => x.Id == runId && x.LeaseOwner == owner)
-            .ExecuteUpdateAsync(setters => setters
-                .SetProperty(x => x.LeaseOwner, (string?)null)
-                .SetProperty(x => x.LeaseExpiresAt, (DateTimeOffset?)null)
-                .SetProperty(x => x.LeaseHeartbeatAt, (DateTimeOffset?)null)
-                .SetProperty(x => x.LeaseExpiresUnixMilliseconds, (long?)null)
-                .SetProperty(x => x.LeaseHeartbeatUnixMilliseconds, (long?)null)
-                .SetProperty(x => x.UpdatedAt, now), cancellationToken).ConfigureAwait(false);
+        return SqliteTransientRetry.WriteInTransactionAsync(async ct =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+            await db.Runs.Where(x => x.Id == runId && x.LeaseOwner == owner)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(x => x.LeaseOwner, (string?)null)
+                    .SetProperty(x => x.LeaseExpiresAt, (DateTimeOffset?)null)
+                    .SetProperty(x => x.LeaseHeartbeatAt, (DateTimeOffset?)null)
+                    .SetProperty(x => x.LeaseExpiresUnixMilliseconds, (long?)null)
+                    .SetProperty(x => x.LeaseHeartbeatUnixMilliseconds, (long?)null)
+                    .SetProperty(x => x.UpdatedAt, now), ct).ConfigureAwait(false);
+        }, cancellationToken);
     }
 
     /// <summary>

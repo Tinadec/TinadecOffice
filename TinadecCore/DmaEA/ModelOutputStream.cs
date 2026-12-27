@@ -71,8 +71,15 @@ internal static class ModelOutputStream
         }
         catch
         {
-            // No raw exception text goes on this user-visible channel.
-            await publish(new(responseId, "failed"), CancellationToken.None).ConfigureAwait(false);
+            // No raw exception text goes on this user-visible channel, and a failure
+            // in the best-effort observer must never mask the primary model exception.
+            try
+            {
+                await publish(new(responseId, "failed"), CancellationToken.None).ConfigureAwait(false);
+            }
+            catch
+            {
+            }
             throw;
         }
     }

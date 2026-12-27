@@ -20,6 +20,12 @@ internal sealed partial class FullDuplexRunEngine
     /// <summary>Interruptions kept per task; the newest are the ones the worker must act on.</summary>
     private const int MaxTaskInterruptions = 5;
 
+    /// <summary>Consecutive malformed tool-call turns tolerated with corrective self-healing feedback.</summary>
+    internal const int MaxConsecutiveInvalidToolCallTurns = 3;
+
+    /// <summary>Synthetic default criterion injected on top-level Solo/Coordinator tasks.</summary>
+    internal const string DefaultTopLevelSuccessCriterion = "The goal is satisfied and the answer reports what actually happened.";
+
     /// <summary>Per-line cap, so one long result cannot dominate the digest.</summary>
     private const int MaxRunEvidenceLineLength = 240;
 
@@ -652,12 +658,39 @@ internal sealed partial class FullDuplexRunEngine
 
             ToolTaskExecutionResult? completedTurnResult = null;
             var shouldContinueLoop = false;
+            string? malformedToolCallWarning = null;
 
             await using (await EnterCheckpointGateAsync(runGuid, cancellationToken).ConfigureAwait(false))
             {
                 checkpoint.ModelUsage = HarnessRuntimeAdapter.AddUsage(checkpoint.ModelUsage, model.Usage);
                 AccumulateTaskTokens(task, model.Usage);
-                if (!model.IsAvailable || model.Error is not null)
+                if (model.RecoverableFormatError && model.Error is not null && !task.CloseoutRequested)
+                {
+                    task.ToolRounds++;
+                    task.ConsecutiveInvalidToolCallTurns++;
+                    if (task.ConsecutiveInvalidToolCallTurns < MaxConsecutiveInvalidToolCallTurns
+                        && (roundLimit <= 0 || task.ToolRounds <= roundLimit))
+                    {
+                        var interruptions = task.Interruptions ??= [];
+                        interruptions.Add(new WorkerInterruption(
+                            task.ToolTurns.Count,
+                            $"[TOOL CALL FORMAT ERROR #{task.ConsecutiveInvalidToolCallTurns}]: Your previous tool call could not be parsed ({model.Error}). "
+                            + "Re-emit a valid structured tool call with strictly valid JSON arguments (split large edits into smaller calls if needed), or answer directly in plain text without calling tools.",
+                            null,
+                            0,
+                            DateTimeOffset.UtcNow));
+                        if (interruptions.Count > MaxTaskInterruptions)
+                            interruptions.RemoveRange(0, interruptions.Count - MaxTaskInterruptions);
+                        checkpoint = await SaveCheckpointAsync(checkpoint, checkpoint.CheckpointRevision, "worker-invalid-tool-call", cancellationToken).ConfigureAwait(false);
+                        malformedToolCallWarning = model.Error;
+                        shouldContinueLoop = true;
+                    }
+                    else
+                    {
+                        completedTurnResult = FailedToolTask(checkpoint, task, worker, RunErrorTaxonomy.InvalidToolArguments, model.Error);
+                    }
+                }
+                else if (!model.IsAvailable || model.Error is not null)
                 {
                     completedTurnResult = FailedToolTask(checkpoint, task, worker, RunErrorTaxonomy.ModelUnavailable, model.Error ?? "Worker model is unavailable.");
                 }
@@ -668,6 +701,7 @@ internal sealed partial class FullDuplexRunEngine
                 else
                 {
                     task.ToolRounds++;
+                    task.ConsecutiveInvalidToolCallTurns = 0;
                     if (model.Calls.Count == 0 && string.IsNullOrWhiteSpace(model.Text))
                     {
                         task.ConsecutiveEmptyResponses++;
@@ -677,6 +711,23 @@ internal sealed partial class FullDuplexRunEngine
                         task.ConsecutiveEmptyResponses = 0;
                     }
                 }
+            }
+
+            if (malformedToolCallWarning is not null)
+            {
+                await AppendEventAsync(runGuid, "worker.tool_call_malformed",
+                    $"Model emitted a malformed tool call (attempt {task.ConsecutiveInvalidToolCallTurns}/{MaxConsecutiveInvalidToolCallTurns}); requesting self-correction.",
+                    new
+                    {
+                        run_id = run.RunId,
+                        task_id = task.TaskId,
+                        task_key = task.TaskKey,
+                        lane_key = LaneKeyOf(task),
+                        attempt = task.ConsecutiveInvalidToolCallTurns,
+                        limit = MaxConsecutiveInvalidToolCallTurns,
+                        message = malformedToolCallWarning
+                    }, cancellationToken, task.TaskId).ConfigureAwait(false);
+                continue;
             }
 
             if (completedTurnResult is not null)
@@ -823,14 +874,23 @@ internal sealed partial class FullDuplexRunEngine
                     var isFirstInBatch = true;
                     foreach (var call in model.Calls)
                     {
-                        if (!existingCallIds.Add(call.CallId))
+                        var effectiveCallId = call.CallId;
+                        if (!existingCallIds.Add(effectiveCallId))
                         {
-                            completedTurnResult = FailedToolTask(checkpoint, task, worker, RunErrorTaxonomy.DuplicateToolCall, $"The worker reused tool call id '{call.CallId}'.", call.ToolId);
-                            break;
+                            // Many OpenAI-compatible providers/proxies (DeepSeek, Gemini-compat, Qwen, vLLM, Ollama)
+                            // reset sequential tool call ids ('call_0', '0', 'fc_0') on every turn. Rewriting to a
+                            // unique call id preserves matched FunctionCall/FunctionResult replay and prevents
+                            // spurious round-2 task failures across all modes.
+                            var suffix = 2;
+                            do
+                            {
+                                effectiveCallId = $"{call.CallId}__r{task.ToolRounds}_{suffix++}";
+                            }
+                            while (!existingCallIds.Add(effectiveCallId));
                         }
                         task.ToolTurns.Add(new WorkerToolTurn
                         {
-                            CallId = call.CallId,
+                            CallId = effectiveCallId,
                             ToolId = call.ToolId,
                             ArgumentsJson = call.ArgumentsJson,
                             AssistantText = isFirstInBatch ? model.Text : null,
@@ -838,10 +898,7 @@ internal sealed partial class FullDuplexRunEngine
                         });
                         isFirstInBatch = false;
                     }
-                    if (completedTurnResult is null)
-                    {
-                        checkpoint = await SaveCheckpointAsync(checkpoint, checkpoint.CheckpointRevision, "tool-calls", cancellationToken).ConfigureAwait(false);
-                    }
+                    checkpoint = await SaveCheckpointAsync(checkpoint, checkpoint.CheckpointRevision, "tool-calls", cancellationToken).ConfigureAwait(false);
                 }
             }
 
@@ -2195,9 +2252,11 @@ internal sealed partial class FullDuplexRunEngine
         return collapsed.Length <= MaxRunEvidenceLineLength ? collapsed : collapsed[..MaxRunEvidenceLineLength] + "…";
     }
 
-    private static StepResult BuildWorkerStepResult(DurableTaskNode task, Guid workerId, string text)
+    internal static StepResult BuildWorkerStepResult(DurableTaskNode task, Guid workerId, string text)
     {
-        var requireExplicit = !task.IsCoordinatorTask && string.IsNullOrWhiteSpace(task.TeammateMode);
+        var isTopLevelMaster = task.IsCoordinatorTask
+            || string.Equals(task.WorkerAssignmentReason, "solo_master", StringComparison.Ordinal);
+        var requireExplicit = !isTopLevelMaster && string.IsNullOrWhiteSpace(task.TeammateMode);
         var outcome = WorkerOutcomeProtocol.Parse(text, requireExplicit: requireExplicit);
         var evaluation = EvaluateWorkerOutcome(task, outcome);
         var summary = ExtractContextPatch(outcome.Summary, out var patchSummary, out var patchContent);
@@ -2244,6 +2303,8 @@ internal sealed partial class FullDuplexRunEngine
         DurableTaskNode task,
         WorkerOutcomeProtocol.Parsed outcome)
     {
+        var isTopLevelMaster = task.IsCoordinatorTask
+            || string.Equals(task.WorkerAssignmentReason, "solo_master", StringComparison.Ordinal);
         var criteria = outcome.Criteria
             .Where(item => !string.IsNullOrWhiteSpace(item.Criterion) && !string.IsNullOrWhiteSpace(item.Evidence))
             .GroupBy(item => item.Criterion.Trim(), StringComparer.Ordinal)
@@ -2253,6 +2314,20 @@ internal sealed partial class FullDuplexRunEngine
             {
                 var normalized = criterion.Trim();
                 var found = criteria.TryGetValue(normalized, out var evidence);
+                // Top-level Solo / Coordinator tasks carry a synthetic default English criterion.
+                // Real models answering naturally (often in Chinese) frequently omit echoing that
+                // hidden literal string even when work succeeded cleanly. When the outcome is
+                // completed and carries a non-empty summary, treat the summary itself as the
+                // evidence for that synthetic default criterion instead of falsely blocking the run.
+                if (!found
+                    && isTopLevelMaster
+                    && string.Equals(outcome.Status, "completed", StringComparison.Ordinal)
+                    && string.Equals(normalized, DefaultTopLevelSuccessCriterion, StringComparison.Ordinal)
+                    && !string.IsNullOrWhiteSpace(outcome.Summary))
+                {
+                    found = true;
+                    evidence = BoundText(outcome.Summary, 400);
+                }
                 return new LaneCriterionVerdict(task.TaskKey, criterion, found, found ? evidence : null);
             })
             .ToArray();

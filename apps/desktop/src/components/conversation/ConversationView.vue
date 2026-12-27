@@ -35,7 +35,10 @@ const props = defineProps<{
   /** The transcript is still loading: after 200ms a skeleton stands in, for at least 500ms. */
   loading?: boolean
 }>()
-const emit = defineEmits<{ edit: [payload: { id: string; content: string }] }>()
+const emit = defineEmits<{
+  edit: [payload: { id: string; content: string }]
+  retry: [payload: { id: string; content: string; mode: 'retry' | 'continue' }]
+}>()
 const { t, locale } = useI18n()
 // Reduced motion is a second design, not a slower one: jumps are instant.
 const motion = usePreferredReducedMotion()
@@ -130,6 +133,7 @@ const dayBreaks = computed(() => {
               :space-options="spaceOptions"
               :last="index === turns.length - 1 && uncertainRecords.length === 0"
               @edit="emit('edit', $event)"
+              @retry="emit('retry', $event)"
             />
           </MessageScrollerItem>
           <MessageScrollerItem

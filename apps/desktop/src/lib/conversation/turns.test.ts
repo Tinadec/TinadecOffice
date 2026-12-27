@@ -35,16 +35,34 @@ describe('buildTurns', () => {
     expect(turns.map((t) => t.runs.map((r) => r.run.id))).toEqual([['r'], []])
   })
 
-  it('places a run without a visible trigger after the latest earlier turn, else alone', () => {
+  it('places a run without a trigger after the latest earlier turn, else alone', () => {
     const turns = buildTurns({
       messages: [msg('u1', 'user', '2026-10-13T09:00:00Z')],
       runs: [
         { id: 'early', status: 'completed', trigger_message_id: null, created_at: '2026-10-13T08:00:00Z' },
-        { id: 'late', status: 'completed', trigger_message_id: 'gone', created_at: '2026-10-13T09:01:00Z' },
+        { id: 'late', status: 'completed', trigger_message_id: null, created_at: '2026-10-13T09:01:00Z' },
       ],
       feed: createFeedState(),
     })
     expect(turns.map((t) => [t.user?.id ?? null, t.runs.map((r) => r.run.id)])).toEqual([[null, ['early']], ['u1', ['late']]])
+  })
+
+  it('never grafts a reverted message run onto the preceding completed turn', () => {
+    const turns = buildTurns({
+      messages: [
+        msg('u1', 'user', '2026-10-13T09:00:00Z'),
+        msg('a1', 'assistant', '2026-10-13T09:00:10Z', 'r1'),
+      ],
+      runs: [
+        { id: 'r1', status: 'completed', trigger_message_id: 'u1', created_at: '2026-10-13T09:00:01Z' },
+        { id: 'r2', status: 'cancelled', trigger_message_id: 'u2-reverted', created_at: '2026-10-13T09:05:00Z' },
+      ],
+      feed: createFeedState(),
+    })
+    expect(turns).toHaveLength(1)
+    expect(turns[0]!.user?.id).toBe('u1')
+    expect(turns[0]!.runs.map((r) => r.run.id)).toEqual(['r1'])
+    expect(turns[0]!.phase).toBe('settled')
   })
 
   it('puts a run known only by id (just admitted) into the newest turn', () => {

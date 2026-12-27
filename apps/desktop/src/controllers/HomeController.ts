@@ -1271,6 +1271,27 @@ async function editAndResend(payload: { id: string; content: string }) {
   await loadMessagesAndApprovals()
 }
 
+/**
+ * Non-destructive forward recovery for a failed or stopped turn.
+ * Never reverts or deletes conversation history:
+ * - 'continue' asks the agent to pick up from partial tool work and current workspace state.
+ * - 'retry' re-submits the original user prompt cleanly as a fresh run.
+ */
+async function retryTurn(payload: { id: string; content: string; mode: 'retry' | 'continue' }) {
+  const sessionId = selectedSessionId.value
+  if (!sessionId) return
+  if (stoppableRunId.value) {
+    invokeError.value = t('home.editBlockedByRun')
+    return
+  }
+  const outgoing = payload.mode === 'continue'
+    ? t('conversation.turn.continuePrompt')
+    : payload.content.trim()
+  if (!outgoing) return
+  invokeError.value = null
+  await handleSend(outgoing)
+}
+
 function forgetQueued(id: string) {
   queuedMessages.value = queuedMessages.value.filter((item) => item.id !== id)
 }
@@ -1861,6 +1882,7 @@ export const homeController = {
   },
   handleWelcomeSend: (payload: ComposerSubmitOptions & { content: string }) => handleSend(payload.content, payload),
   editAndResend,
+  retryTurn,
   requestShellApproval,
   loadApprovalPolicy,
   decideApproval,

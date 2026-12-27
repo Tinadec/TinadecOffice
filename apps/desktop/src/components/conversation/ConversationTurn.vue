@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ListChecks, PenLine, RotateCcw } from '@lucide/vue'
+import { ListChecks, PenLine, Play, RotateCcw } from '@lucide/vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { approvalSummary } from '@/userToolAction'
@@ -37,7 +37,10 @@ const props = defineProps<{
   spaceOptions?: SpaceOptionsDto | null
   last?: boolean
 }>()
-const emit = defineEmits<{ edit: [payload: { id: string; content: string }] }>()
+const emit = defineEmits<{
+  edit: [payload: { id: string; content: string }]
+  retry: [payload: { id: string; content: string; mode: 'retry' | 'continue' }]
+}>()
 const { t, te } = useI18n()
 
 /** A reference click opens the reader in the right column; the turn itself stays put. */
@@ -147,15 +150,17 @@ const workedMs = computed(() => {
   return starts.length && ends.length ? elapsedMs(starts[0], ends.at(-1)) : elapsedMs(props.turn.startedAt, props.turn.endedAt)
 })
 /**
- * A failed or stopped last turn offers to try again: the original words go back into the
- * composer (edit-and-resend's revert, never an automatic resend). Only the last turn — an
- * older one would cut the history after it — and only once Core holds the message.
+ * A failed or stopped last turn offers non-destructive forward recovery:
+ * - "Continue" (when tools already ran) resumes from existing context & workspace state.
+ * - "Retry" re-runs the request without ever reverting/deleting conversation history.
+ * Destructive history rewind remains exclusively on the user message's explicit Edit action.
  */
 const canRetry = computed(() => Boolean(props.last && props.turn.user && !props.turn.user.id.startsWith('pending-')
   && (props.turn.phase === 'failed' || props.turn.phase === 'cancelled')))
-function retry() {
+const hasPartialWork = computed(() => toolCount.value > 0)
+function retry(mode: 'retry' | 'continue' = 'retry') {
   const user = props.turn.user
-  if (user) emit('edit', { id: user.id, content: user.content })
+  if (user) emit('retry', { id: user.id, content: user.content, mode })
 }
 function planningPhase(status: string): boolean {
   return status === 'planning' || status === 'understanding' || status === 'replanning'
@@ -269,7 +274,23 @@ const toolCount = computed(() => {
       :allow-resolve="run.correction?.completion.requirement === 'user'"
     />
     <div v-if="canRetry" class="conversation-retry">
-      <button type="button" class="conversation-text-button" :title="t('conversation.turn.retryHint')" data-testid="turn-retry" @click="retry">
+      <button
+        v-if="hasPartialWork"
+        type="button"
+        class="conversation-text-button"
+        :title="t('conversation.turn.continueHint')"
+        data-testid="turn-continue"
+        @click="retry('continue')"
+      >
+        <Play :size="12" aria-hidden="true" />{{ t('conversation.turn.continue') }}
+      </button>
+      <button
+        type="button"
+        class="conversation-text-button"
+        :title="t('conversation.turn.retryHint')"
+        data-testid="turn-retry"
+        @click="retry('retry')"
+      >
         <RotateCcw :size="12" aria-hidden="true" />{{ t('conversation.turn.retry') }}
       </button>
     </div>
@@ -279,7 +300,7 @@ const toolCount = computed(() => {
 <style scoped>
 .conversation-turn { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .conversation-approvals { display: flex; flex-direction: column; gap: 8px; }
-.conversation-retry { display: flex; }
+.conversation-retry { display: flex; align-items: center; gap: 10px; }
 .conversation-retry .conversation-text-button { display: inline-flex; align-items: center; gap: 4px; }
 .conversation-sending { margin: 0; align-self: flex-end; font-size: 11px; color: var(--text-muted); }
 /* Occupies the answer's place while the run works, so the panel is not blank for the

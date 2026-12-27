@@ -240,6 +240,10 @@ internal sealed class DurableTaskNode
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int ConsecutiveEmptyResponses { get; set; }
 
+    /// <summary>Trailing consecutive turns where the model emitted a malformed tool call.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int ConsecutiveInvalidToolCallTurns { get; set; }
+
     /// <summary>Number of automatic persistent-run continuations triggered for unfinished plan steps.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int PersistentContinuationCount { get; set; }

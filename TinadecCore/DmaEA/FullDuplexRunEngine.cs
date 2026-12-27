@@ -29,6 +29,8 @@ public interface IFullDuplexRunEngine
 internal sealed partial class FullDuplexRunEngine : BackgroundService, IFullDuplexRunEngine, ITeamRunBoardActionSink, ITeammateControlPort
 {
     private static readonly TimeSpan LeaseDuration = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan LeaseKeepaliveInterval = TimeSpan.FromSeconds(8);
+    private static readonly TimeSpan ActorLoopHeartbeatInterval = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan ScanInterval = TimeSpan.FromSeconds(2);
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -457,6 +459,8 @@ internal sealed partial class FullDuplexRunEngine : BackgroundService, IFullDupl
         var runHub = GetOrCreateActorHub(runId);
         runHub.LiveLeaseEpoch = leaseEpoch;
         using var boardRegistration = _teamBoardMcpBridge?.RegisterRunBoardHandler(runId, HandleLiveMcpBoardCallAsync);
+        using var keepaliveCts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+        var keepaliveTask = RunLeaseKeepaliveLoopAsync(runId, keepaliveCts.Token);
 
         try
         {
@@ -777,6 +781,9 @@ internal sealed partial class FullDuplexRunEngine : BackgroundService, IFullDupl
         }
         finally
         {
+            keepaliveCts.Cancel();
+            try { await keepaliveTask.ConfigureAwait(false); }
+            catch (OperationCanceledException) { }
             runHub.LiveCheckpoint = null;
             runHub.LiveConfiguration = null;
             runHub.LiveRun = null;
@@ -790,6 +797,41 @@ internal sealed partial class FullDuplexRunEngine : BackgroundService, IFullDupl
             {
                 _currentLeaseEpoch.Value = null;
             }
+        }
+    }
+
+    /// <summary>
+    /// Renews the active run's lease periodically while long-running phases (planning,
+    /// space preparation, model reasoning > 30s, supervision review, final response)
+    /// execute outside the actor scheduling loop so a slow LLM turn never loses its lease.
+    /// </summary>
+    private async Task RunLeaseKeepaliveLoopAsync(Guid runId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                await Task.Delay(LeaseKeepaliveInterval, cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    var renewed = await _lifecycle.HeartbeatRunLeaseAsync(runId.ToString(), _ownerId, LeaseDuration, cancellationToken).ConfigureAwait(false);
+                    if (!renewed)
+                    {
+                        return;
+                    }
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    _logger.TryLogDebug(ex, "Background lease keepalive transient error for run {RunId}.", runId);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
         }
     }
 
