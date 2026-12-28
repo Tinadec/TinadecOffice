@@ -369,16 +369,22 @@ func TestNotchAndSafeAreaEdgeToEdge(t *testing.T) {
 	}
 
 	// 3. Light mode notch & bottom gesture areas MUST bleed #F5F5F5 edge-to-edge (ZERO black letterbox bars!).
+	//    Advance past animColorMorph (280ms Oklab canvas transition) so both the unanimated top notch
+	//    scrim and the animated bottom canvas settle before sampling.
 	state.DarkTheme.Set(false)
-	tester.Frame()
+	tester.Advance(500 * time.Millisecond)
 	imgLight := tester.Image()
 	topPx := imgLight.RGBAAt(215, 10)
 	botPx := imgLight.RGBAAt(215, 890)
+	botCanvasPx := imgLight.RGBAAt(10, 890)
 	if topPx.R < 230 || topPx.G < 230 || topPx.B < 230 {
 		t.Fatalf("Light mode top notch pixel is dark/letterboxed: %+v (expected ~#F5F5F5)", topPx)
 	}
 	if botPx.R < 230 || botPx.G < 230 || botPx.B < 230 {
 		t.Fatalf("Light mode bottom gesture pixel is dark/letterboxed: %+v (expected ~#F5F5F5)", botPx)
+	}
+	if botCanvasPx.R < 230 || botCanvasPx.G < 230 || botCanvasPx.B < 230 {
+		t.Fatalf("Light mode bottom canvas corner pixel is dark/letterboxed: %+v (expected ~#F5F5F5)", botCanvasPx)
 	}
 
 	// 4. Open interactive Agent Session Chat: Back button MUST clear the 54dp notch, and when soft

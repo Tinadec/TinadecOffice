@@ -1141,7 +1141,11 @@ async function handleSend(content: string, opts?: ComposerSubmitOptions) {
       throw new Error(t('home.attachmentUploadFailed'))
     }
     const isCurrent = () => selectedStorageId() === requestedStorage && selectedSessionId.value === sessionId && viewMode.value === requestedView
-    if (isCurrent() && draft.value.trim() === content.trim()) draft.value = ''
+    let clearedDraft = false
+    if (isCurrent() && draft.value.trim() === content.trim()) {
+      draft.value = ''
+      clearedDraft = true
+    }
     const snapshotContent = content
     if (isCurrent()) invokeError.value = null
     const clientMessageId = newId()
@@ -1197,10 +1201,23 @@ async function handleSend(content: string, opts?: ComposerSubmitOptions) {
       if (!isCurrent()) throw err
       const msg = err instanceof Error ? err.message : String(err)
       const code = (err as { code?: unknown }).code
-      if (code === 'session_settings_conflict') {
-        // Admission rejected this snapshot; keep the user's request for an explicit retry.
-        if (!draft.value.trim()) draft.value = snapshotContent
+      const status = (err as { status?: number }).status
+      const uncertain = !navigator.onLine
+        || code === 'submission_uncertain'
+        || code === 'backend_write_outcome_unknown'
+        || code === 'backend_network_unavailable'
+        || code === 'timeout'
+        || status === 0 || status === 502 || status === 504
+        || msg.includes('Failed to fetch')
+      if (!uncertain) {
+        // Core deterministically rejected admission; drop the optimistic bubble so it does
+        // not hang on "sending…" forever, and restore the user's text for an explicit retry.
         messages.value = messages.value.filter(message => message.id !== `pending-${clientMessageId}`)
+        if ((clearedDraft || code === 'session_settings_conflict') && !draft.value.trim()) {
+          draft.value = snapshotContent
+        }
+      }
+      if (code === 'session_settings_conflict') {
         try {
           const latest = (await boundApi.listSessions()).find(s => sessionInScope(s, sessionId!, requestedStorage))
           if (latest) sessions.value = sessions.value.map(s => sessionInScope(s, sessionId!, requestedStorage) ? latest : s)
