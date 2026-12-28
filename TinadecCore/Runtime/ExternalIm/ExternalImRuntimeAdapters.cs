@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using TinadecCore.Abstractions.Ports;
 using TinadecCore.Companion;
 using TinadecCore.Companion.DenvBridge;
@@ -120,9 +121,14 @@ public sealed class CompanionIngressRuntimeAdapter(
 
 /// <summary>
 /// Composition-root bridge wiring <c>TinadecCore.ExternalIm</c>'s <see cref="IWorkSessionIngressPort"/>
-/// directly to <see cref="IDenvWorkSessionGateway"/> (DmaEA + external CLI sessions).
+/// directly to <see cref="IDenvWorkSessionGateway"/> (DmaEA + external CLI sessions), and pumping
+/// completion/error summaries back through <see cref="IExternalImReplyDispatcher"/>.
+/// Resolves <see cref="IExternalImReplyDispatcher"/> lazily from <see cref="IServiceProvider"/> to avoid
+/// a constructor cycle with <c>ExternalImManager</c>.
 /// </summary>
-public sealed class WorkSessionIngressRuntimeAdapter(IDenvWorkSessionGateway workSessionGateway) : IWorkSessionIngressPort
+public sealed class WorkSessionIngressRuntimeAdapter(
+    IDenvWorkSessionGateway workSessionGateway,
+    IServiceProvider services) : IWorkSessionIngressPort
 {
     public async Task<ExternalImIngressReply> HandleMessageAsync(
         ExternalImIngressMessage message,
@@ -130,9 +136,10 @@ public sealed class WorkSessionIngressRuntimeAdapter(IDenvWorkSessionGateway wor
     {
         try
         {
+            var dispatchId = $"extim_{Guid.NewGuid():N}";
             var res = await workSessionGateway.DispatchAsync(new DenvWorkSessionDispatchRequestDto
             {
-                DispatchId = $"extim_{Guid.NewGuid():N}",
+                DispatchId = dispatchId,
                 ThreadId = message.ThreadKey ?? $"{message.ConnectionId}:{message.ExternalChatId}",
                 ConversationId = $"{message.Platform}:{message.ExternalChatId}",
                 OfficeSessionId = string.IsNullOrWhiteSpace(message.TargetId) ? null : message.TargetId,
@@ -140,6 +147,14 @@ public sealed class WorkSessionIngressRuntimeAdapter(IDenvWorkSessionGateway wor
                 SenderUserId = message.ExternalUserId,
                 IdempotencyKey = $"extim:{message.ConnectionId}:{message.ExternalMessageId}"
             }, cancellationToken).ConfigureAwait(false);
+
+            if (res.Accepted && !string.IsNullOrWhiteSpace(res.OfficeSessionId))
+            {
+                var routeKey = $"work_session:{res.OfficeSessionId}";
+                _ = Task.Run(() => PumpWorkSessionReplyAsync(
+                    message.TenantId, routeKey, dispatchId, res.OfficeSessionId!), CancellationToken.None);
+            }
+
             return new ExternalImIngressReply(
                 Accepted: res.Accepted,
                 ReplyText: res.Accepted ? $"已提交到工作会话 {res.OfficeSessionId}。" : res.ErrorMessage,
@@ -149,6 +164,54 @@ public sealed class WorkSessionIngressRuntimeAdapter(IDenvWorkSessionGateway wor
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return new ExternalImIngressReply(false, Error: ex.Message);
+        }
+    }
+
+    private async Task PumpWorkSessionReplyAsync(Guid tenantId, string routeKey, string dispatchId, string officeSessionId)
+    {
+        var replyDispatcher = services.GetService<IExternalImReplyDispatcher>();
+        if (replyDispatcher is null) return;
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(30));
+            var textBuf = new System.Text.StringBuilder();
+            await foreach (var ev in workSessionGateway.StreamEventsAsync(new DenvWorkSessionStreamRequestDto
+            {
+                DispatchId = dispatchId,
+                OfficeSessionId = officeSessionId
+            }, cts.Token).ConfigureAwait(false))
+            {
+                if (!string.IsNullOrEmpty(ev.Delta))
+                    textBuf.Append(ev.Delta);
+                if (string.Equals(ev.EventType, DenvNodeBusFrameTypes.SessionComplete, StringComparison.OrdinalIgnoreCase))
+                {
+                    var finalBody = !string.IsNullOrWhiteSpace(ev.Summary) ? ev.Summary :
+                        textBuf.Length > 0 ? textBuf.ToString() : $"工作会话 {officeSessionId} 已完成。";
+                    await replyDispatcher.DeliverReplyAsync(new ExternalImOutboundReplyEvent(
+                        RouteKey: routeKey,
+                        DeliveryId: $"work-reply:{dispatchId}",
+                        TenantId: tenantId,
+                        Text: finalBody,
+                        IsError: false,
+                        Terminal: true), cts.Token).ConfigureAwait(false);
+                    return;
+                }
+                if (string.Equals(ev.EventType, DenvNodeBusFrameTypes.SessionError, StringComparison.OrdinalIgnoreCase))
+                {
+                    await replyDispatcher.DeliverReplyAsync(new ExternalImOutboundReplyEvent(
+                        RouteKey: routeKey,
+                        DeliveryId: $"work-error:{dispatchId}",
+                        TenantId: tenantId,
+                        Text: $"工作会话执行异常：{ev.Message ?? ev.Code ?? "unknown_error"}",
+                        IsError: true,
+                        Terminal: true), cts.Token).ConfigureAwait(false);
+                    return;
+                }
+            }
+        }
+        catch
+        {
+            // Non-fatal background relay pump; connection errors are logged inside ExternalImManager.
         }
     }
 

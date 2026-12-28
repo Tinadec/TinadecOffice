@@ -45,6 +45,14 @@ export interface GatewayConfig {
   peerBindHost: string;
   /** 可选覆盖 Peer mTLS 起始监听端口（TINADEC_PEER_LISTEN_PORT） */
   peerListenPortOverride?: number;
+  /** 可选 Denv 统一网络控制面地址（TINADEC_DENV_CONTROL_URL，默认 https://denv.lincube.top） */
+  unifiedControlUrl?: string;
+  /** 可选 Lincube/Denv 账号访问令牌（TINADEC_DENV_ACCESS_TOKEN），启用 denv-relayd v2 入站接听 */
+  unifiedAccessToken?: string;
+  /** 可选首选 Relay v2 节点 ID（TINADEC_DENV_RELAY_NODE_ID） */
+  unifiedPreferredNodeId?: string;
+  /** 是否允许回退社区 Relay v2 节点（TINADEC_DENV_ALLOW_COMMUNITY） */
+  unifiedAllowCommunity?: boolean;
 }
 
 export interface AuthConfig {
@@ -139,6 +147,18 @@ export function loadConfig(): GatewayConfig {
     ...(process.env.TINADEC_PEER_LISTEN_PORT?.trim()
       ? { peerListenPortOverride: getEnvNumber('TINADEC_PEER_LISTEN_PORT', 48735) }
       : {}),
+    ...(process.env.TINADEC_DENV_CONTROL_URL?.trim()
+      ? { unifiedControlUrl: process.env.TINADEC_DENV_CONTROL_URL.trim() }
+      : {}),
+    ...(process.env.TINADEC_DENV_ACCESS_TOKEN?.trim()
+      ? { unifiedAccessToken: process.env.TINADEC_DENV_ACCESS_TOKEN.trim() }
+      : {}),
+    ...(process.env.TINADEC_DENV_RELAY_NODE_ID?.trim()
+      ? { unifiedPreferredNodeId: process.env.TINADEC_DENV_RELAY_NODE_ID.trim() }
+      : {}),
+    unifiedAllowCommunity:
+      process.env.TINADEC_DENV_ALLOW_COMMUNITY?.trim().toLowerCase() === 'true' ||
+      process.env.TINADEC_DENV_ALLOW_COMMUNITY?.trim() === '1',
   };
 }
 

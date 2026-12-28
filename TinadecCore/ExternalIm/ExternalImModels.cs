@@ -72,11 +72,27 @@ public sealed class ExternalImPairingRequestRecord
     public DateTimeOffset? DecidedAt { get; set; }
 }
 
+public sealed class ExternalImOutboundRouteRecord
+{
+    public string RouteKey { get; set; } = string.Empty;
+    public Guid TenantId { get; set; }
+    public string ConnectionId { get; set; } = string.Empty;
+    public string Platform { get; set; } = string.Empty;
+    public string ExternalChatId { get; set; } = string.Empty;
+    public ExternalImTargetKind TargetKind { get; set; } = ExternalImTargetKind.Companion;
+    public string TargetId { get; set; } = string.Empty;
+    public string? ThreadKey { get; set; }
+    public string? ReplyContextToken { get; set; }
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+}
+
 public sealed class ExternalImStoreDocument
 {
     public List<ExternalImConnectionRecord> Connections { get; set; } = [];
     public List<ExternalImPairingRequestRecord> PairingRequests { get; set; } = [];
     public HashSet<string> SeenInboundKeys { get; set; } = new(StringComparer.Ordinal);
+    public List<ExternalImOutboundRouteRecord> OutboundRoutes { get; set; } = [];
+    public HashSet<string> DeliveredOutboundKeys { get; set; } = new(StringComparer.Ordinal);
 }
 
 public sealed record ExternalImConnectionDto(

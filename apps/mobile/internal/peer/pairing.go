@@ -23,8 +23,11 @@ type PairingPayload struct {
 	DenvURL     string `json:"denv,omitempty"`
 }
 
-// Address returns host:port formatted for net/tls dialing.
+// Address returns host:port formatted for net/tls dialing, or the Relay URI when Host is empty.
 func (p PairingPayload) Address() string {
+	if strings.TrimSpace(p.Host) == "" && strings.TrimSpace(p.Relay) != "" {
+		return strings.TrimSpace(p.Relay)
+	}
 	return net.JoinHostPort(p.Host, strconv.Itoa(p.Port))
 }
 

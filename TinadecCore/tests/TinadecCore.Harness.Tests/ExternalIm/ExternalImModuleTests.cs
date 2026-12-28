@@ -19,13 +19,17 @@ public sealed class ExternalImModuleTests
         public Task<bool> ExistsAsync(string key, CancellationToken ct = default) => Task.FromResult(_map.ContainsKey(key));
     }
 
-    private sealed class RecordingAdapter(string platform) : IExternalImAdapter
+    private sealed class RecordingAdapter(string platform, int failTimesBeforeSuccess = 0) : IExternalImAdapter
     {
+        private int _attempts;
         public string Platform { get; } = platform;
         public List<ExternalImSendRequest> Sent { get; } = [];
         public Task RunAsync(ExternalImAdapterContext context, CancellationToken cancellationToken) => Task.CompletedTask;
         public Task<string?> SendMessageAsync(ExternalImConnectionRecord c, IReadOnlyDictionary<string, string> s, HttpClient h, ExternalImSendRequest r, CancellationToken ct)
         {
+            _attempts++;
+            if (_attempts <= failTimesBeforeSuccess)
+                throw new HttpRequestException("transient network glitch");
             Sent.Add(r);
             return Task.FromResult<string?>($"msg_{Sent.Count}");
         }
@@ -132,5 +136,66 @@ public sealed class ExternalImModuleTests
         Assert.False(WeixinIlinkAdapter.IsTrustedIlinkBase("https://evil.example.com/"));
         Assert.False(WeixinIlinkAdapter.IsTrustedIlinkBase("https://169.254.169.254/latest/meta-data"));
         Assert.Equal(8, ExternalImPlatforms.All.Count);
+    }
+
+    [Fact]
+    public async Task OutboundReplyLoopPersistsRoutesChunksRetriesDedupsAndPreventsLoops()
+    {
+        var tmp = Path.Combine(Path.GetTempPath(), $"extim_out_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tmp);
+        try
+        {
+            var secrets = new MemorySecretStore();
+            var storePath = Path.Combine(tmp, "connections.json");
+            var store1 = new ExternalImStore(storePath, secrets);
+            var companion = new FakeCompanionIngress();
+            var work = new FakeWorkSessionIngress();
+            var adapter1 = new RecordingAdapter(ExternalImPlatforms.Telegram);
+            var tenantId = Guid.NewGuid();
+
+            var mgr1 = new ExternalImManager(store1, companion, work, NullLogger<ExternalImManager>.Instance,
+                deepLinkProvider: new FakeDeepLinkProvider("https://denv.lincube.top/s/sp9"), adapters: [adapter1]);
+            var conn = await mgr1.UpsertConnectionAsync(tenantId, null, new ExternalImUpsertRequest(
+                ExternalImPlatforms.Telegram, "TG Bot", true, "companion", Guid.NewGuid().ToString(), false, [], null,
+                new Dictionary<string, string> { ["bot_token"] = "tok" }));
+
+            // Inbound creates persisted route companion_run:run_1
+            await mgr1.HandleInboundAsync(new ExternalImInboundEvent(
+                conn.Id, "telegram", "in_1", "chat_42", "u1", "Alice", "summarize repo", ReplyContextToken: "reply_tok_9", ThreadKey: "th_9"));
+            Assert.Single(mgr1.ListOutboundRoutes("companion_run:"));
+
+            // Simulate process restart by opening a fresh ExternalImStore + flaky adapter (fails once, retries and succeeds)
+            var store2 = new ExternalImStore(storePath, secrets);
+            var flakyAdapter = new RecordingAdapter(ExternalImPlatforms.Telegram, failTimesBeforeSuccess: 1);
+            var mgr2 = new ExternalImManager(store2, companion, work, NullLogger<ExternalImManager>.Instance,
+                deepLinkProvider: new FakeDeepLinkProvider("https://denv.lincube.top/s/sp9"), adapters: [flakyAdapter]);
+
+            // Unbound route (e.g. Denv-originated message) must NEVER push to external IM (anti-loop)
+            var unboundSent = await mgr2.DeliverReplyAsync(new ExternalImOutboundReplyEvent(
+                "companion_run:unknown_run", "del_unbound", tenantId, "should not send"));
+            Assert.False(unboundSent);
+            Assert.Empty(flakyAdapter.Sent);
+
+            // Long reply (>1800 chars) chunks across multiple messages, retries transient error, preserves ReplyContextToken & deep link
+            var longText = new string('A', 2100);
+            var delivered = await mgr2.DeliverReplyAsync(new ExternalImOutboundReplyEvent(
+                "companion_run:run_1", "companion-reply:run_1", tenantId, longText));
+            Assert.True(delivered);
+            Assert.True(flakyAdapter.Sent.Count >= 2);
+            Assert.All(flakyAdapter.Sent, req => Assert.Equal("chat_42", req.ExternalChatId));
+            Assert.All(flakyAdapter.Sent, req => Assert.Equal("reply_tok_9", req.ReplyContextToken));
+            Assert.All(flakyAdapter.Sent, req => Assert.Equal("th_9", req.ThreadKey));
+            Assert.Contains("https://denv.lincube.top/s/sp9", flakyAdapter.Sent.Last().Text);
+
+            // Duplicate delivery ID must be ignored (idempotent dedup)
+            var dup = await mgr2.DeliverReplyAsync(new ExternalImOutboundReplyEvent(
+                "companion_run:run_1", "companion-reply:run_1", tenantId, longText));
+            Assert.False(dup);
+            Assert.Empty(mgr2.ListOutboundRoutes("companion_run:"));
+        }
+        finally
+        {
+            try { Directory.Delete(tmp, true); } catch { }
+        }
     }
 }

@@ -11,6 +11,8 @@ namespace TinadecCore.ExternalIm;
 public sealed class ExternalImStore
 {
     private const int MaxSeenKeys = 2000;
+    private const int MaxOutboundRoutes = 500;
+    private const int MaxDeliveredOutboundKeys = 2000;
 
     private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web)
     {
@@ -158,6 +160,84 @@ public sealed class ExternalImStore
         }
     }
 
+    public void SaveOutboundRoute(ExternalImOutboundRouteRecord route)
+    {
+        if (string.IsNullOrWhiteSpace(route.RouteKey)) return;
+        lock (_gate)
+        {
+            _doc.OutboundRoutes.RemoveAll(r => string.Equals(r.RouteKey, route.RouteKey, StringComparison.Ordinal));
+            _doc.OutboundRoutes.Add(CloneOutboundRoute(route));
+            // Drop expired (>24h) or excess routes so disk state stays bounded.
+            var cutoff = DateTimeOffset.UtcNow.AddHours(-24);
+            _doc.OutboundRoutes.RemoveAll(r => r.CreatedAt < cutoff);
+            if (_doc.OutboundRoutes.Count > MaxOutboundRoutes)
+            {
+                _doc.OutboundRoutes.RemoveRange(0, _doc.OutboundRoutes.Count - MaxOutboundRoutes);
+            }
+            PersistLocked();
+        }
+    }
+
+    public ExternalImOutboundRouteRecord? GetOutboundRoute(string routeKey)
+    {
+        if (string.IsNullOrWhiteSpace(routeKey)) return null;
+        lock (_gate)
+        {
+            var found = _doc.OutboundRoutes.FirstOrDefault(r => string.Equals(r.RouteKey, routeKey, StringComparison.Ordinal));
+            return found is null ? null : CloneOutboundRoute(found);
+        }
+    }
+
+    public IReadOnlyList<ExternalImOutboundRouteRecord> ListOutboundRoutes(string? prefix = null)
+    {
+        lock (_gate)
+        {
+            return _doc.OutboundRoutes
+                .Where(r => string.IsNullOrWhiteSpace(prefix) || r.RouteKey.StartsWith(prefix, StringComparison.Ordinal))
+                .Select(CloneOutboundRoute)
+                .ToList();
+        }
+    }
+
+    public void RemoveOutboundRoute(string routeKey)
+    {
+        if (string.IsNullOrWhiteSpace(routeKey)) return;
+        lock (_gate)
+        {
+            if (_doc.OutboundRoutes.RemoveAll(r => string.Equals(r.RouteKey, routeKey, StringComparison.Ordinal)) > 0)
+            {
+                PersistLocked();
+            }
+        }
+    }
+
+    public bool HasOutboundDelivered(string deliveryId)
+    {
+        if (string.IsNullOrWhiteSpace(deliveryId)) return false;
+        lock (_gate)
+        {
+            return _doc.DeliveredOutboundKeys.Contains(deliveryId);
+        }
+    }
+
+    public bool TryMarkOutboundDelivered(string deliveryId)
+    {
+        if (string.IsNullOrWhiteSpace(deliveryId)) return true;
+        lock (_gate)
+        {
+            if (!_doc.DeliveredOutboundKeys.Add(deliveryId))
+                return false;
+            if (_doc.DeliveredOutboundKeys.Count > MaxDeliveredOutboundKeys)
+            {
+                var overflow = _doc.DeliveredOutboundKeys.Count - MaxDeliveredOutboundKeys;
+                foreach (var old in _doc.DeliveredOutboundKeys.Take(overflow).ToList())
+                    _doc.DeliveredOutboundKeys.Remove(old);
+            }
+            PersistLocked();
+            return true;
+        }
+    }
+
     public ExternalImPairingRequestRecord CreateOrGetPendingPairing(
         Guid tenantId,
         string connectionId,
@@ -289,6 +369,20 @@ public sealed class ExternalImStore
         LastCursor = r.LastCursor,
         CreatedAt = r.CreatedAt,
         UpdatedAt = r.UpdatedAt
+    };
+
+    private static ExternalImOutboundRouteRecord CloneOutboundRoute(ExternalImOutboundRouteRecord r) => new()
+    {
+        RouteKey = r.RouteKey,
+        TenantId = r.TenantId,
+        ConnectionId = r.ConnectionId,
+        Platform = r.Platform,
+        ExternalChatId = r.ExternalChatId,
+        TargetKind = r.TargetKind,
+        TargetId = r.TargetId,
+        ThreadKey = r.ThreadKey,
+        ReplyContextToken = r.ReplyContextToken,
+        CreatedAt = r.CreatedAt
     };
 
     private static ExternalImPairingRequestRecord ClonePairing(ExternalImPairingRequestRecord r) => new()

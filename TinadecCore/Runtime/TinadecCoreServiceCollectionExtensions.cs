@@ -62,6 +62,7 @@ public static class TinadecCoreServiceCollectionExtensions
         services.AddSingleton<IWorkSessionIngressPort, WorkSessionIngressRuntimeAdapter>();
         services.AddSingleton<IDenvDeepLinkProvider, DenvDeepLinkRuntimeProvider>();
         new ExternalImModuleRegistrar().Register(builder);
+        services.AddHostedService<ExternalImReplyRelayService>();
 
         new AgentGraphModuleRegistrar().Register(builder);
         new ExplorationModuleRegistrar().Register(builder);

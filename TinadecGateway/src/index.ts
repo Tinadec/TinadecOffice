@@ -74,6 +74,10 @@ const peerTlsServer = new PeerTlsServer({
   coreUrl,
   bindHost: config.peerBindHost,
   listenPortOverride: config.peerListenPortOverride,
+  unifiedControlUrl: config.unifiedControlUrl,
+  unifiedAccessToken: config.unifiedAccessToken ? () => config.unifiedAccessToken! : undefined,
+  unifiedPreferredNodeId: config.unifiedPreferredNodeId,
+  unifiedAllowCommunity: config.unifiedAllowCommunity,
 });
 const peerClientPool = new PeerClientPool({
   coreUrl,

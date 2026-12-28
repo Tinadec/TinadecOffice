@@ -392,6 +392,11 @@ export function registerPeerRoutes(app: AnyElysia, options: RegisterPeerRoutesOp
               ? coreObj.local_fingerprint
               : runtime.localFingerprint,
           reachable_addresses: reachable,
+          relay_connected: Boolean(runtime.relayConnected),
+          relay_device_id: runtime.relayDeviceId ?? null,
+          relay_address: runtime.relayAddress ?? null,
+          relay_mode: runtime.relayMode ?? null,
+          relay_node_id: runtime.relayNodeId ?? null,
           firewall_hint:
             typeof coreObj.firewall_hint === 'string' ? coreObj.firewall_hint : null,
         };
@@ -447,8 +452,13 @@ export function registerPeerRoutes(app: AnyElysia, options: RegisterPeerRoutesOp
             local_device_id: runtime.localDeviceId || (coreObj.local_device_id as string) || '',
             local_fingerprint: runtime.localFingerprint || (coreObj.local_fingerprint as string) || '',
             reachable_addresses: runtime.enabled
-              ? discoverReachablePeerAddresses(effectivePort)
+              ? runtime.reachableAddresses
               : [],
+            relay_connected: Boolean(runtime.relayConnected),
+            relay_device_id: runtime.relayDeviceId ?? null,
+            relay_address: runtime.relayAddress ?? null,
+            relay_mode: runtime.relayMode ?? null,
+            relay_node_id: runtime.relayNodeId ?? null,
             firewall_hint:
               typeof coreObj.firewall_hint === 'string' ? coreObj.firewall_hint : null,
           };

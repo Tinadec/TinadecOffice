@@ -62,6 +62,13 @@ import {
   type PeerTransportListenerHandle,
 } from './peerTransport.js';
 import {
+  DenvUnifiedNetworkClient,
+} from './peerRelayV2Client.js';
+import {
+  RelayV2Transport,
+  type RelayV2WebE2eeAccepted,
+} from './peerRelayV2Transport.js';
+import {
   HEADER_GATEWAY_LOOPBACK_URL,
   PeerProviderProxyRuntime,
   PROVIDER_PROXY_COMPLETIONS_PATH,
@@ -91,6 +98,8 @@ export interface PeerInboundRuntimeStatus {
   relayConnected?: boolean;
   relayDeviceId?: string | null;
   relayAddress?: string | null;
+  relayMode?: 'v1' | 'v2' | null;
+  relayNodeId?: string | null;
 }
 
 export interface PeerTlsServerOptions {
@@ -114,6 +123,12 @@ export interface PeerTlsServerOptions {
   relayTransport?: IPeerTransportChannel | null;
   /** Convenience Relay base URL; creates a `BlindRelayTransport` when configured. */
   relayUrl?: string | (() => string | undefined);
+  /** Optional Lincube/Denv unified network control URL + token supplier to auto-enable `denv-relayd` v2 acceptor mode. */
+  unifiedControlUrl?: string;
+  unifiedAccessToken?: () => Promise<string> | string;
+  unifiedPreferredNodeId?: string;
+  unifiedAllowCommunity?: boolean;
+  onWebE2eeSession?: (accepted: RelayV2WebE2eeAccepted) => void;
   /** When true alongside `relayTransport`/`relayUrl`, skips binding a local LAN TCP port. */
   disableLanListen?: boolean;
   /** Optional shared Wave 3 provider-proxy runtime instance. */
@@ -283,9 +298,14 @@ export class PeerTlsServer {
       localDeviceId: this.localDeviceId,
       localFingerprint: this.localFingerprint,
       reachableAddresses: reachable,
-      relayConnected: this.relayListener !== null,
+      relayConnected:
+        this.activeRelayMode === 'v2' && this.activeRelayV2Connected !== null
+          ? this.activeRelayV2Connected
+          : this.relayListener !== null,
       relayDeviceId: this.relayListener?.relayDeviceId ?? null,
       relayAddress: this.relayListener?.relayAddress ?? null,
+      relayMode: this.activeRelayMode,
+      relayNodeId: this.activeRelayNodeId,
     };
   }
 
@@ -449,14 +469,54 @@ export class PeerTlsServer {
     return this.getRuntimeStatus();
   }
 
+  private activeRelayMode: 'v1' | 'v2' | null = null;
+  private activeRelayNodeId: string | null = null;
+  private activeRelayV2Connected: boolean | null = null;
+
   private resolveInboundRelayChannel(): IPeerTransportChannel | null {
     if (this.options.relayTransport !== undefined) {
+      this.activeRelayMode = this.options.relayTransport instanceof RelayV2Transport ? 'v2' : (this.options.relayTransport ? 'v1' : null);
+      if (this.options.relayTransport instanceof RelayV2Transport) {
+        const st = this.options.relayTransport.getStatus();
+        this.activeRelayNodeId = st.nodeId;
+        this.activeRelayV2Connected = st.connected;
+      } else {
+        this.activeRelayV2Connected = null;
+      }
       return this.options.relayTransport;
+    }
+    const tokenFn = this.options.unifiedAccessToken;
+    if (tokenFn) {
+      this.activeRelayMode = 'v2';
+      this.activeRelayV2Connected = false;
+      const networkClient = new DenvUnifiedNetworkClient(tokenFn, {
+        controlUrl: this.options.unifiedControlUrl,
+        fetchImpl: this.options.fetchImpl,
+      });
+      return new RelayV2Transport({
+        networkClient,
+        displayName: () => this.displayName,
+        localFingerprint: () => this.localFingerprint,
+        preferredNodeId: this.options.unifiedPreferredNodeId,
+        allowCommunity: this.options.unifiedAllowCommunity,
+        onWebE2eeSession: this.options.onWebE2eeSession,
+        onStatusChange: (st) => {
+          this.activeRelayNodeId = st.nodeId;
+          this.activeRelayV2Connected = st.connected;
+        },
+      });
     }
     const configuredUrl =
       typeof this.options.relayUrl === 'function' ? this.options.relayUrl() : this.options.relayUrl;
     const relayUrl = configuredUrl?.trim() || process.env.TINADEC_PEER_RELAY_URL?.trim();
-    if (!relayUrl) return null;
+    if (!relayUrl) {
+      this.activeRelayMode = null;
+      this.activeRelayNodeId = null;
+      this.activeRelayV2Connected = null;
+      return null;
+    }
+    this.activeRelayMode = 'v1';
+    this.activeRelayV2Connected = null;
     return new BlindRelayTransport({ relayUrl });
   }
 

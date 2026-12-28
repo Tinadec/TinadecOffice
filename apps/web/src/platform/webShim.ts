@@ -14,6 +14,9 @@ import {
   resolveWebGatewayBase,
   type HostConnectionStatus,
 } from '@/lib/hostConnection'
+import { createWebRemoteRelayBridge } from './webRemoteRelayBridge'
+
+const remoteRelayBridge = createWebRemoteRelayBridge()
 
 const noop = () => {}
 
@@ -209,6 +212,9 @@ function webAppConfig() {
   onPanelReattach: () => noop,
   onPanelClosed: () => noop,
   onPanelThemeChanged: () => noop,
+
+  // -- Zero-Trust Remote Relay v2 (`tinadec-peer-e2ee-web/1`) --
+  remoteRelay: remoteRelayBridge,
 
   layout: {
     load: () => Promise.resolve(null),

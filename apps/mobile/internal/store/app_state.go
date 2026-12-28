@@ -155,6 +155,8 @@ type AppState struct {
 
 	// Post marshals background updates onto the UI thread. Defaults to direct call in tests.
 	Post func(func())
+	// DenvControlURL overrides the default official control-plane URL (used by tests or custom deployments).
+	DenvControlURL string
 
 	// Top-level navigation & chrome signals.
 	ActiveTab    *ui.Signal[int]
@@ -464,11 +466,19 @@ func (a *AppState) SaveCurrentRelayPolicy() {
 
 // HandleOpenURL handles tinadec://auth/callback?... and tinadec://pair?... deep links.
 func (a *AppState) HandleOpenURL(raw string) {
+	// HandleOpenURL handles tinadec://auth/callback?... and tinadec://pair?... deep links.
 	if sess, err := auth.ParseCallbackURL(raw); err == nil {
 		_ = SaveAccount(a.Secrets, sess)
 		a.post(func() { a.Account.Set(sess) })
 		a.appendLog("ok", "Lincube", "OIDC login completed for "+sess.Nickname)
 		a.showToast(i18n.T("已登录账号：", "Signed in as ") + sess.Nickname)
+		if !sess.IsDemo && strings.TrimSpace(sess.AccessToken) != "" {
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+				defer cancel()
+				_ = a.RefreshAccountNodes(ctx)
+			}()
+		}
 		return
 	}
 	if payload, err := peer.ParsePairingInput(raw); err == nil {
@@ -591,15 +601,84 @@ func (a *AppState) PairFromInput(raw string) error {
 	return nil
 }
 
-func (a *AppState) pairWithPayload(payload peer.PairingPayload, demoSrv *mock.Server) error {
-	if a.Identity == nil {
-		return peer.NewProtocolError(peer.ErrEncryptionUnavailable, "device identity unavailable")
+// RefreshAccountNodes queries denv-official for devices & relay nodes under the signed-in Lincube account.
+func (a *AppState) RefreshAccountNodes(ctx context.Context) error {
+	acc := a.Account.Peek()
+	if acc == nil || acc.IsDemo || strings.TrimSpace(acc.AccessToken) == "" {
+		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
-	defer cancel()
-	startDial := time.Now()
-	client, err := peer.Dial(ctx, peer.DialOptions{
-		Address:                   payload.Address(),
+	a.post(func() { a.AccountBusy.Set(true) })
+	defer func() { a.post(func() { a.AccountBusy.Set(false) }) }()
+
+	denvBase := a.resolveDenvControlURL("")
+	allowCommunity := a.RelayEnabled.Peek() && a.RelayMode.Peek() == "official"
+	dir, err := auth.FetchUnifiedDevices(ctx, denvBase, acc.AccessToken, allowCommunity)
+	if err != nil {
+		a.appendLog("warn", "DenvNet", "Failed to fetch unified devices: "+err.Error())
+		return err
+	}
+	a.post(func() { a.AccountNodes.Set(dir.Devices) })
+	a.appendLog("ok", "DenvNet", fmt.Sprintf("Synced %d devices and %d relay nodes", len(dir.Devices), len(dir.RelayNodes)))
+	return nil
+}
+
+// ConnectDiscoveredNode tries ranked candidates (LAN/Mesh first, then Relay v2 with automatic ticket minting).
+func (a *AppState) ConnectDiscoveredNode(node auth.DiscoveredNode) error {
+	pol := a.RelayPolicySnapshot()
+	ranked := peer.RankCandidates(node.Candidates, pol)
+	if len(ranked) == 0 {
+		return peer.NewProtocolError(peer.ErrDeviceOffline, "no reachable endpoint candidate for "+node.DisplayName)
+	}
+	var lastErr error
+	for _, cand := range ranked {
+		payload := peer.PairingPayload{
+			DeviceID:    node.NodeID,
+			Name:        node.DisplayName,
+			Fingerprint: node.Fingerprint,
+			Code:        node.PairingCode,
+			DenvURL:     node.DenvURL,
+		}
+		if peer.IsRelayAddress(cand.Address) {
+			payload.Relay = cand.Address
+		} else if host, portStr, err := splitHostPortSafe(cand.Address); err == nil {
+			payload.Host = host
+			if p, err := strconv.Atoi(portStr); err == nil {
+				payload.Port = p
+			}
+		} else {
+			payload.Host = cand.Address
+		}
+		if err := a.pairWithPayload(payload, nil); err == nil {
+			return nil
+		} else {
+			lastErr = err
+		}
+	}
+	return lastErr
+}
+
+func (a *AppState) resolveDenvControlURL(override string) string {
+	if s := strings.TrimSpace(override); s != "" {
+		return strings.TrimRight(s, "/")
+	}
+	if s := strings.TrimSpace(a.DenvControlURL); s != "" {
+		return strings.TrimRight(s, "/")
+	}
+	return auth.DefaultOfficialDenvURL
+}
+
+func splitHostPortSafe(addr string) (string, string, error) {
+	trimmed := strings.TrimSpace(addr)
+	if idx := strings.LastIndex(trimmed, ":"); idx > 0 && !strings.Contains(trimmed[idx+1:], "]") {
+		return trimmed[:idx], trimmed[idx+1:], nil
+	}
+	return "", "", fmt.Errorf("missing port in %q", addr)
+}
+
+func (a *AppState) dialWithAutoRelayTicket(ctx context.Context, payload peer.PairingPayload) (*peer.Client, error) {
+	addr := payload.Address()
+	baseOpts := peer.DialOptions{
+		Address:                   addr,
 		Identity:                  a.Identity,
 		LocalDeviceID:             a.DeviceID,
 		LocalDeviceName:           "Tinadec Mobile",
@@ -607,9 +686,74 @@ func (a *AppState) pairWithPayload(payload peer.PairingPayload, demoSrv *mock.Se
 		PairingCode:               payload.Code,
 		ExpectedRemoteFingerprint: payload.Fingerprint,
 		OnDisconnect: func(err error) {
-			a.markHostDisconnected(payload.Address(), err)
+			a.markHostDisconnected(addr, err)
 		},
-	})
+	}
+
+	if !peer.IsRelayAddress(addr) {
+		return peer.Dial(ctx, baseOpts)
+	}
+
+	acc := a.Account.Peek()
+	if acc == nil || acc.IsDemo || strings.TrimSpace(acc.AccessToken) == "" {
+		return peer.Dial(ctx, baseOpts)
+	}
+
+	denvBase := a.resolveDenvControlURL(payload.DenvURL)
+	_, dstFromAddr, _ := peer.NormalizeRelayHTTPBase(addr)
+	dstDeviceID := strings.TrimSpace(payload.DeviceID)
+	if dstDeviceID == "" {
+		dstDeviceID = dstFromAddr
+	}
+	allowCommunity := a.RelayMode.Peek() == "official"
+
+	for attempt := 0; attempt < 2; attempt++ {
+		tkt, err := auth.RequestRelayTicket(ctx, denvBase, acc.AccessToken, a.DeviceID, dstDeviceID, "", allowCommunity)
+		if err != nil {
+			a.appendLog("warn", "RelayV2", fmt.Sprintf("Ticket mint failed (attempt %d): %s", attempt+1, err.Error()))
+			return nil, peer.NewProtocolError(peer.ErrUnauthorized, "relay_ticket_rejected: "+err.Error())
+		}
+		opts := baseOpts
+		opts.RelayTicket = tkt.Ticket
+		if strings.TrimSpace(tkt.EndpointURL) != "" {
+			opts.Address = "relay+" + strings.TrimRight(tkt.EndpointURL, "/") + "/" + dstDeviceID
+		}
+		client, dialErr := peer.Dial(ctx, opts)
+		if dialErr == nil {
+			if attempt > 0 {
+				a.appendLog("ok", "RelayV2", "Re-signed expired relay ticket and reconnected")
+			}
+			return client, nil
+		}
+		var pErr *peer.ProtocolError
+		if attempt == 0 && strings.Contains(dialErr.Error(), "relay_ticket_rejected") || (attempt == 0 && errorsAsProtocolCode(dialErr, &pErr, peer.ErrUnauthorized)) {
+			a.appendLog("info", "RelayV2", "Relay ticket rejected/expired; re-signing once…")
+			continue
+		}
+		return nil, dialErr
+	}
+	return nil, peer.NewProtocolError(peer.ErrUnauthorized, "relay_ticket_rejected")
+}
+
+func errorsAsProtocolCode(err error, target **peer.ProtocolError, code peer.ErrorCode) bool {
+	if err == nil {
+		return false
+	}
+	if pe, ok := err.(*peer.ProtocolError); ok {
+		*target = pe
+		return pe.Code == code
+	}
+	return false
+}
+
+func (a *AppState) pairWithPayload(payload peer.PairingPayload, demoSrv *mock.Server) error {
+	if a.Identity == nil {
+		return peer.NewProtocolError(peer.ErrEncryptionUnavailable, "device identity unavailable")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	startDial := time.Now()
+	client, err := a.dialWithAutoRelayTicket(ctx, payload)
 	if err != nil {
 		if demoSrv != nil {
 			_ = demoSrv.Close()

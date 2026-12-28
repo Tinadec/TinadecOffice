@@ -24,7 +24,50 @@ public sealed record ExternalImIngressMessage(
     ExternalImTargetKind TargetKind,
     string TargetId,
     string Text,
-    string? ThreadKey = null);
+    string? ThreadKey = null,
+    string? ReplyContextToken = null);
+
+/// <summary>
+/// Persisted correlation route binding a Companion run or WorkSession back to its originating
+/// external IM chat so final replies push back asynchronously without loops.
+/// </summary>
+public sealed record ExternalImOutboundRoute(
+    string RouteKey,
+    Guid TenantId,
+    string ConnectionId,
+    string Platform,
+    string ExternalChatId,
+    ExternalImTargetKind TargetKind,
+    string TargetId,
+    string? ThreadKey = null,
+    string? ReplyContextToken = null,
+    DateTimeOffset? CreatedAt = null);
+
+/// <summary>
+/// Outbound final reply pushed from Companion or WorkSession back into an external IM chat.
+/// </summary>
+public sealed record ExternalImOutboundReplyEvent(
+    string RouteKey,
+    string DeliveryId,
+    Guid TenantId,
+    string Text,
+    string? DeepLink = null,
+    bool IsError = false,
+    bool Terminal = true);
+
+/// <summary>
+/// Decoupled outbound reply dispatcher implemented by <c>TinadecCore.ExternalIm</c> and invoked
+/// by <c>TinadecCore.Runtime</c> when a Companion run or WorkSession completes.
+/// </summary>
+public interface IExternalImReplyDispatcher
+{
+    void BindRoute(ExternalImOutboundRoute route);
+    IReadOnlyList<ExternalImOutboundRoute> ListOutboundRoutes(string? prefix = null);
+    void RemoveRoute(string routeKey);
+    Task<bool> DeliverReplyAsync(
+        ExternalImOutboundReplyEvent reply,
+        CancellationToken cancellationToken = default);
+}
 
 /// <summary>
 /// Reply payload returned to the external IM adapter after Companion or WorkSession processing.

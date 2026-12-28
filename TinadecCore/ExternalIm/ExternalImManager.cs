@@ -12,7 +12,7 @@ namespace TinadecCore.ExternalIm;
 /// <see cref="IWorkSessionIngressPort"/>, and optional <see cref="IDenvDeepLinkProvider"/>.
 /// Zero account / zero Denv server required.
 /// </summary>
-public sealed class ExternalImManager : BackgroundService
+public sealed class ExternalImManager : BackgroundService, IExternalImReplyDispatcher
 {
     private const int DefaultChunkLimit = 1800;
 
@@ -233,6 +233,24 @@ public sealed class ExternalImManager : BackgroundService
             reply = await _companionIngress.HandleMessageAsync(BuildIngressMessage(rec, evt, text), ct).ConfigureAwait(false);
         }
 
+        if (reply.Accepted && !string.IsNullOrWhiteSpace(reply.RunOrSessionId) && !text.Equals("/stop", StringComparison.OrdinalIgnoreCase) && !text.StartsWith("/steer ", StringComparison.OrdinalIgnoreCase))
+        {
+            var routeKey = rec.TargetKind == ExternalImTargetKind.WorkSession
+                ? $"work_session:{reply.RunOrSessionId}"
+                : $"companion_run:{reply.RunOrSessionId}";
+            BindRoute(new ExternalImOutboundRoute(
+                RouteKey: routeKey,
+                TenantId: rec.TenantId,
+                ConnectionId: rec.Id,
+                Platform: rec.Platform,
+                ExternalChatId: evt.ExternalChatId,
+                TargetKind: rec.TargetKind,
+                TargetId: rec.TargetId,
+                ThreadKey: evt.ThreadKey,
+                ReplyContextToken: evt.ReplyContextToken,
+                CreatedAt: DateTimeOffset.UtcNow));
+        }
+
         var body = reply.ReplyText ?? (reply.Accepted ? "已收到并提交执行。" : $"处理失败：{reply.Error}");
         var deepLink = reply.DeepLink ?? _deepLinkProvider?.TryBuildDeepLink(
             rec.TenantId,
@@ -256,9 +274,132 @@ public sealed class ExternalImManager : BackgroundService
         }
     }
 
+    public void BindRoute(ExternalImOutboundRoute route)
+    {
+        if (string.IsNullOrWhiteSpace(route.RouteKey) || string.IsNullOrWhiteSpace(route.ConnectionId))
+            return;
+        _store.SaveOutboundRoute(new ExternalImOutboundRouteRecord
+        {
+            RouteKey = route.RouteKey,
+            TenantId = route.TenantId,
+            ConnectionId = route.ConnectionId,
+            Platform = route.Platform,
+            ExternalChatId = route.ExternalChatId,
+            TargetKind = route.TargetKind,
+            TargetId = route.TargetId,
+            ThreadKey = route.ThreadKey,
+            ReplyContextToken = route.ReplyContextToken,
+            CreatedAt = route.CreatedAt ?? DateTimeOffset.UtcNow
+        });
+    }
+
+    public IReadOnlyList<ExternalImOutboundRoute> ListOutboundRoutes(string? prefix = null) =>
+        _store.ListOutboundRoutes(prefix)
+            .Select(r => new ExternalImOutboundRoute(
+                r.RouteKey, r.TenantId, r.ConnectionId, r.Platform, r.ExternalChatId,
+                r.TargetKind, r.TargetId, r.ThreadKey, r.ReplyContextToken, r.CreatedAt))
+            .ToList();
+
+    public void RemoveRoute(string routeKey) => _store.RemoveOutboundRoute(routeKey);
+
+    public async Task<bool> DeliverReplyAsync(
+        ExternalImOutboundReplyEvent reply,
+        CancellationToken cancellationToken = default)
+    {
+        if (reply is null || string.IsNullOrWhiteSpace(reply.RouteKey) || string.IsNullOrWhiteSpace(reply.Text))
+            return false;
+        if (!string.IsNullOrWhiteSpace(reply.DeliveryId) && _store.HasOutboundDelivered(reply.DeliveryId))
+            return false;
+
+        var route = _store.GetOutboundRoute(reply.RouteKey);
+        if (route is null || route.TenantId != reply.TenantId)
+            return false;
+
+        var rec = _store.ListAllConnections().FirstOrDefault(c =>
+            string.Equals(c.Id, route.ConnectionId, StringComparison.OrdinalIgnoreCase));
+        if (rec is null || !rec.Enabled)
+            return false;
+        if (!_adapters.TryGetValue(rec.Platform, out var adapter))
+            return false;
+
+        var body = reply.Text.Trim();
+        if (body.Length == 0)
+            return false;
+
+        var deepLink = reply.DeepLink ?? _deepLinkProvider?.TryBuildDeepLink(
+            rec.TenantId,
+            route.TargetKind.ToString(),
+            route.TargetId,
+            reply.RouteKey.Contains(':') ? reply.RouteKey[(reply.RouteKey.IndexOf(':') + 1)..] : null);
+        if (!string.IsNullOrWhiteSpace(deepLink) && !body.Contains(deepLink, StringComparison.Ordinal))
+            body = $"{body}\n\n在 Denv 中查看：{deepLink}";
+
+        var secrets = await _store.LoadSecretsAsync(rec, cancellationToken).ConfigureAwait(false);
+        var chunks = IExternalImTextChunker.Split(body, DefaultChunkLimit);
+        var anySent = false;
+
+        foreach (var chunk in chunks)
+        {
+            var sent = false;
+            Exception? lastEx = null;
+            for (var attempt = 0; attempt < 3; attempt++)
+            {
+                try
+                {
+                    var sentId = await adapter.SendMessageAsync(rec, secrets, _httpClient, new ExternalImSendRequest(
+                        route.ExternalChatId,
+                        chunk,
+                        deepLink,
+                        route.ReplyContextToken,
+                        route.ThreadKey), cancellationToken).ConfigureAwait(false);
+                    if (!string.IsNullOrWhiteSpace(sentId))
+                    {
+                        sent = true;
+                        anySent = true;
+                        break;
+                    }
+                    lastEx = new InvalidOperationException($"Adapter '{rec.Platform}' returned empty message id.");
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    lastEx = ex;
+                }
+
+                if (attempt < 2)
+                {
+                    var delayMs = attempt == 0 ? 150 : 450;
+                    await Task.Delay(delayMs, cancellationToken).ConfigureAwait(false);
+                }
+            }
+
+            if (!sent)
+            {
+                _logger.LogWarning(lastEx, "Failed to push outbound reply for route {RouteKey} on {Platform} ({ConnectionId}).",
+                    reply.RouteKey, rec.Platform, rec.Id);
+                return false;
+            }
+        }
+
+        if (!anySent)
+            return false;
+
+        if (!string.IsNullOrWhiteSpace(reply.DeliveryId))
+            _store.TryMarkOutboundDelivered(reply.DeliveryId);
+        if (reply.Terminal)
+            _store.RemoveOutboundRoute(reply.RouteKey);
+
+        var snap = _statuses.GetOrAdd(rec.Id, _ => new ConnectionStatusSnapshot());
+        snap.LastMessageAt = DateTimeOffset.UtcNow;
+        return true;
+    }
+
     private static ExternalImIngressMessage BuildIngressMessage(ExternalImConnectionRecord rec, ExternalImInboundEvent evt, string text) =>
         new(rec.TenantId, rec.Id, rec.Platform, evt.ExternalChatId, evt.ExternalUserId, evt.ExternalDisplayName,
-            evt.ExternalMessageId, rec.TargetKind, rec.TargetId, text, evt.ThreadKey);
+            evt.ExternalMessageId, rec.TargetKind, rec.TargetId, text, evt.ThreadKey, evt.ReplyContextToken);
 
     private void StartOrRestartLoop(ExternalImConnectionRecord rec)
     {

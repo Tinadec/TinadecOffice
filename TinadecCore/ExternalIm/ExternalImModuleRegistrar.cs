@@ -1,13 +1,14 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using TinadecCore.Abstractions;
+using TinadecCore.Abstractions.Ports;
 
 namespace TinadecCore.ExternalIm;
 
 /// <summary>
 /// Registers the standalone decoupled ExternalIm module without referencing Companion or DmaEA.
-/// Host/Runtime composition root supplies <see cref="TinadecCore.Abstractions.Ports.ICompanionIngressPort"/>
-/// and <see cref="TinadecCore.Abstractions.Ports.IWorkSessionIngressPort"/>.
+/// Host/Runtime composition root supplies <see cref="ICompanionIngressPort"/>
+/// and <see cref="IWorkSessionIngressPort"/>.
 /// </summary>
 public sealed class ExternalImModuleRegistrar : IModuleRegistrar
 {
@@ -17,6 +18,7 @@ public sealed class ExternalImModuleRegistrar : IModuleRegistrar
     {
         builder.Services.TryAddSingleton<ExternalImStore>();
         builder.Services.TryAddSingleton<ExternalImManager>();
+        builder.Services.TryAddSingleton<IExternalImReplyDispatcher>(sp => sp.GetRequiredService<ExternalImManager>());
         builder.Services.AddHostedService(sp => sp.GetRequiredService<ExternalImManager>());
         builder.RegisterModule(new ModuleDescriptor
         {
