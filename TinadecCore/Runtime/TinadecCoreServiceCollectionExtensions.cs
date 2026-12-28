@@ -16,9 +16,11 @@ using TinadecCore.Skills;
 using TinadecCore.Tenancy;
 using TinadecCore.AgentGraph;
 using TinadecCore.Companion;
+using TinadecCore.ExternalIm;
 using TinadecCore.Exploration;
 using TinadecCore.Peers;
 using TinadecCore.Runtime.DenvBridge;
+using TinadecCore.Runtime.ExternalIm;
 using TinadecCore.Runtime.ProjectBoard;
 using TinadecCore.Runtime.SpatialBoard;
 using TinadecCore.TinaChat;
@@ -56,6 +58,10 @@ public static class TinadecCoreServiceCollectionExtensions
         new ToolsModuleRegistrar().Register(builder);
         new DmaEAModuleRegistrar().Register(builder);
         new CompanionModuleRegistrar().Register(builder);
+        services.AddSingleton<ICompanionIngressPort, CompanionIngressRuntimeAdapter>();
+        services.AddSingleton<IWorkSessionIngressPort, WorkSessionIngressRuntimeAdapter>();
+        services.AddSingleton<IDenvDeepLinkProvider, DenvDeepLinkRuntimeProvider>();
+        new ExternalImModuleRegistrar().Register(builder);
 
         new AgentGraphModuleRegistrar().Register(builder);
         new ExplorationModuleRegistrar().Register(builder);

@@ -3,6 +3,7 @@ import { proxyRaw, proxySse } from './coreClient.js';
 import { createSseResponse } from './streaming.js';
 import { externalJsonResponse } from './externalDtoOpenApi.js';
 import { registerDenvBridgeRoutes } from './denvBridgeRoutes.js';
+import { registerExternalImRoutes } from './externalImRoutes.js';
 
 /**
  * Companion domain contract forwarding (spec: add-companion-mode, Task 4). Every route forwards
@@ -162,6 +163,7 @@ export function registerCompanionRoutes(app: AnyElysia, forwardHeaders: (request
     } as never });
   }
   registerDenvBridgeRoutes(app, forwardHeaders);
+  registerExternalImRoutes(app, forwardHeaders);
 }
 
 /** Bun's idle timeout is shorter than Core's heartbeat; the stream must opt out per request. */

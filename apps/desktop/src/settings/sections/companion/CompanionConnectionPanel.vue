@@ -1,10 +1,8 @@
 <script setup lang="ts">
 /**
  * Connection bindings for one companion.
- * - External connectors (`mcp`, `server`, `phone`, `external_agent`) do not perform handshakes here,
- *   so their runtime status stays honestly `unsupported` or `unknown`.
- * - Local governed connectors (`work_session`, `browser`) honestly display `connected` / `active`
- *   when Core reports them as live.
+ * Only real governed local connectors (`work_session`, `browser`) are exposed here;
+ * dead placeholder kinds (`mcp`, `server`, `phone`, `external_agent`) have been removed.
  */
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -50,7 +48,7 @@ const form = reactive({
 })
 let readGeneration = 0
 
-const kinds: ConnectionKind[] = ['work_session', 'browser', 'mcp', 'server', 'phone', 'external_agent']
+const kinds: ConnectionKind[] = ['work_session', 'browser']
 const browserDrivers: CompanionBrowserDriver[] = ['builtin_electron', 'ego_lite']
 
 function kindLabel(kind: string): string {

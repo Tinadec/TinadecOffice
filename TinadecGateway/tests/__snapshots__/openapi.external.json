@@ -20797,6 +20797,194 @@
         ]
       }
     },
+    "/api/v1/external-im/connections": {
+      "get": {
+        "operationId": "getApiV1External-imConnections",
+        "responses": {
+          "200": {}
+        },
+        "summary": "List local external IM bot connections",
+        "tags": [
+          "ExternalIm"
+        ]
+      },
+      "post": {
+        "operationId": "postApiV1External-imConnections",
+        "responses": {
+          "200": {}
+        },
+        "summary": "Create a local external IM bot connection",
+        "tags": [
+          "ExternalIm"
+        ]
+      }
+    },
+    "/api/v1/external-im/connections/{connectionId}": {
+      "delete": {
+        "operationId": "deleteApiV1External-imConnectionsByConnectionId",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connectionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {}
+        },
+        "summary": "Delete a local external IM bot connection",
+        "tags": [
+          "ExternalIm"
+        ]
+      },
+      "put": {
+        "operationId": "putApiV1External-imConnectionsByConnectionId",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connectionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {}
+        },
+        "summary": "Update a local external IM bot connection",
+        "tags": [
+          "ExternalIm"
+        ]
+      }
+    },
+    "/api/v1/external-im/connections/{connectionId}/reconnect": {
+      "post": {
+        "operationId": "postApiV1External-imConnectionsByConnectionIdReconnect",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connectionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {}
+        },
+        "summary": "Reconnect a local external IM bot connection",
+        "tags": [
+          "ExternalIm"
+        ]
+      }
+    },
+    "/api/v1/external-im/connections/{connectionId}/test": {
+      "post": {
+        "operationId": "postApiV1External-imConnectionsByConnectionIdTest",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connectionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {}
+        },
+        "summary": "Send a test message over a local external IM connection",
+        "tags": [
+          "ExternalIm"
+        ]
+      }
+    },
+    "/api/v1/external-im/pairing-requests": {
+      "get": {
+        "operationId": "getApiV1External-imPairing-requests",
+        "responses": {
+          "200": {}
+        },
+        "summary": "List inbound external IM pairing approval requests",
+        "tags": [
+          "ExternalIm"
+        ]
+      }
+    },
+    "/api/v1/external-im/pairing-requests/{requestId}/decide": {
+      "post": {
+        "operationId": "postApiV1External-imPairing-requestsByRequestIdDecide",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "requestId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {}
+        },
+        "summary": "Approve or reject an external IM pairing code",
+        "tags": [
+          "ExternalIm"
+        ]
+      }
+    },
+    "/api/v1/external-im/platforms": {
+      "get": {
+        "operationId": "getApiV1External-imPlatforms",
+        "responses": {
+          "200": {}
+        },
+        "summary": "List supported local external IM platforms",
+        "tags": [
+          "ExternalIm"
+        ]
+      }
+    },
+    "/api/v1/external-im/weixin/qr/start": {
+      "post": {
+        "operationId": "postApiV1External-imWeixinQrStart",
+        "responses": {
+          "200": {}
+        },
+        "summary": "Start a local personal WeChat iLink QR login session",
+        "tags": [
+          "ExternalIm"
+        ]
+      }
+    },
+    "/api/v1/external-im/weixin/qr/{loginId}/status": {
+      "get": {
+        "operationId": "getApiV1External-imWeixinQrByLoginIdStatus",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "loginId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {}
+        },
+        "summary": "Poll local personal WeChat iLink QR login status",
+        "tags": [
+          "ExternalIm"
+        ]
+      }
+    },
     "/api/v1/fs/browse": {
       "get": {
         "operationId": "getApiV1FsBrowse",

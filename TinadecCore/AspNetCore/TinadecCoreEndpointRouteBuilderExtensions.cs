@@ -24,6 +24,7 @@ public static class TinadecCoreEndpointRouteBuilderExtensions
         endpoints.MapCorrectionEndpoints();
         endpoints.MapAgentConfigurationEndpoints();
         endpoints.MapCompanionEndpoints();
+        endpoints.MapExternalImEndpoints();
         endpoints.MapModelAgentControlEndpoints();
         endpoints.MapAgentPackEndpoints();
         endpoints.MapInteractionsEndpoints();

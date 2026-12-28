@@ -30,10 +30,10 @@ public sealed class ArchitectureTests
         ContractsAssembly, AbstractionsAssembly, PersistenceAssembly, VectorStoreAssembly, StrategiesAssembly,
         DmaEAAssembly, ModelsAssembly, ContextAssembly, PromptsAssembly,
         MemoryAssembly, SkillsAssembly, LoopGuardAssembly, LifecycleAssembly, GovernanceAssembly,
-        TinaChatAssembly, RuntimeAssembly, AspNetCoreAssembly, ApiAssembly,
+        TinaChatAssembly, typeof(ExternalIm.ExternalImModuleRegistrar).Assembly, RuntimeAssembly, AspNetCoreAssembly, ApiAssembly,
         typeof(Tenancy.TenancyModuleRegistrar).Assembly, typeof(AgentConfiguration.AgentConfigurationModuleRegistrar).Assembly,
         typeof(AgentGraph.AgentGraphModuleRegistrar).Assembly, typeof(Tools.ToolsModuleRegistrar).Assembly,
-        typeof(Companion.CompanionModuleRegistrar).Assembly, typeof(Exploration.ExplorationModuleRegistrar).Assembly,
+        typeof(Companion.CompanionModuleRegistrar).Assembly, typeof(ExternalIm.ExternalImModuleRegistrar).Assembly, typeof(Exploration.ExplorationModuleRegistrar).Assembly,
         typeof(Peers.PeersModuleRegistrar).Assembly, typeof(AcpServer.AcpHostRunner).Assembly,
         typeof(Storage.Migrations.Sqlite.ActionApprovalNonce).Assembly, typeof(Storage.Migrations.PostgreSql.ActionApprovalNonce).Assembly
     ];
@@ -45,7 +45,7 @@ public sealed class ArchitectureTests
         ContractsAssembly, AbstractionsAssembly, PersistenceAssembly, VectorStoreAssembly, StrategiesAssembly,
         DmaEAAssembly, ModelsAssembly, ContextAssembly, PromptsAssembly,
         MemoryAssembly, SkillsAssembly, LoopGuardAssembly, LifecycleAssembly, GovernanceAssembly,
-        TinaChatAssembly, RuntimeAssembly
+        TinaChatAssembly, typeof(ExternalIm.ExternalImModuleRegistrar).Assembly, RuntimeAssembly
     ];
 
     [Fact]
@@ -97,6 +97,7 @@ public sealed class ArchitectureTests
             ("Lifecycle", LifecycleAssembly),
             ("Governance", GovernanceAssembly),
             ("TinaChat", TinaChatAssembly),
+            ("ExternalIm", typeof(ExternalIm.ExternalImModuleRegistrar).Assembly),
         };
 
         foreach (var (name, asm) in businessModules)

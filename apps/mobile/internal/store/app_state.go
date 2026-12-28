@@ -414,7 +414,7 @@ func (a *AppState) SignInDemoAccount(demoPayload peer.PairingPayload) {
 			DisplayName: demoPayload.Name,
 			Fingerprint: demoPayload.Fingerprint,
 			SpaceName:   "Tinadec Personal Space",
-			DenvURL:     "https://denv.tinadec.dev",
+			DenvURL:     "https://denv.lincube.top",
 			Online:      true,
 			PairingCode: demoPayload.Code,
 			Candidates: []peer.EndpointCandidate{

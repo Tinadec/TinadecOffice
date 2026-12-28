@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <IsPackable>true</IsPackable>
+    <RootNamespace>TinadecCore.ExternalIm</RootNamespace>
+    <Description>Standalone decoupled external IM Bot module (Feishu/Lark, WeCom, DingTalk, QQ, WeChat iLink QR, Telegram, Discord, Slack) communicating with Core strictly via Abstractions ports.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Abstractions\TinadecCore.Abstractions.csproj" />
+    <ProjectReference Include="..\Contracts\TinadecCore.Contracts.csproj" />
+    <ProjectReference Include="..\Persistence\TinadecCore.Persistence.csproj" />
+  </ItemGroup>
+
+</Project>

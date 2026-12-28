@@ -12,6 +12,8 @@ import {
 } from '@lucide/vue'
 import { UiBadge, UiButton, UiSwitch } from '@/components/ui'
 import CompanionAvatar from './CompanionAvatar.vue'
+import ExternalImBotsPanel from './ExternalImBotsPanel.vue'
+import CompanionConnectionPanel from '@/settings/sections/companion/CompanionConnectionPanel.vue'
 import DenvUnifiedNodeStatusCard from '@/components/peers/DenvUnifiedNodeStatusCard.vue'
 import { useNotifications } from '@/composables/useNotifications'
 import {
@@ -68,6 +70,8 @@ const directoryLoading = ref(false)
 const directoryError = ref('')
 const connectingKey = ref<string | null>(null)
 const customNetworkUrl = ref('')
+const activeChannelTab = ref<'external_im' | 'denv' | 'local_caps'>('denv')
+const defaultLocalCompanionId = computed(() => activeCompanions.value[0]?.id ?? '')
 
 async function loadNetworkDirectory() {
   directoryLoading.value = true
@@ -300,6 +304,52 @@ onMounted(() => {
 
     <div class="bridge-scroll">
       <div class="bridge-inner">
+        <!-- Unified 3-tab "Channels & Network" bar (defaults to Denv tab to keep existing UX & tests intact) -->
+        <div
+          role="tablist"
+          data-testid="channels-network-tabs"
+          style="display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap;"
+        >
+          <UiButton
+            size="sm"
+            :variant="activeChannelTab === 'external_im' ? 'default' : 'outline'"
+            data-testid="channels-tab-external-im"
+            @click="activeChannelTab = 'external_im'"
+          >
+            {{ t('companionCenter.denvBridge.tabExternalIm') }}
+          </UiButton>
+          <UiButton
+            size="sm"
+            :variant="activeChannelTab === 'denv' ? 'default' : 'outline'"
+            data-testid="channels-tab-denv"
+            @click="activeChannelTab = 'denv'"
+          >
+            {{ t('companionCenter.denvBridge.tabDenvNetwork') }}
+          </UiButton>
+          <UiButton
+            size="sm"
+            :variant="activeChannelTab === 'local_caps' ? 'default' : 'outline'"
+            data-testid="channels-tab-local-caps"
+            @click="activeChannelTab = 'local_caps'"
+          >
+            {{ t('companionCenter.denvBridge.tabLocalCaps') }}
+          </UiButton>
+        </div>
+
+        <ExternalImBotsPanel
+          v-if="activeChannelTab === 'external_im'"
+          :companions="activeCompanions"
+        />
+
+        <div v-else-if="activeChannelTab === 'local_caps'" class="bridge-card">
+          <CompanionConnectionPanel
+            v-if="defaultLocalCompanionId"
+            :companion-id="defaultLocalCompanionId"
+          />
+          <div v-else class="bridge-empty">{{ t('companionCenter.denvBridge.noLocalCompanion') }}</div>
+        </div>
+
+        <template v-else>
         <!-- Lincube Account Multi-Network Discovery & Custom URL Connect -->
         <section class="bridge-card" data-testid="denv-network-directory-section">
           <div class="bridge-card-head">
@@ -515,6 +565,7 @@ onMounted(() => {
         </section>
 
         <DenvUnifiedNodeStatusCard />
+        </template>
       </div>
     </div>
   </section>
