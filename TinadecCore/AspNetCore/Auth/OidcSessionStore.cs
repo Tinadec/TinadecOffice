@@ -305,6 +305,24 @@ public sealed class OidcSessionStore
     }
 
     /// <summary>
+    /// Returns the token key of the most recently active non-expired session carrying an OP access
+    /// or refresh token, for host-internal loopback consumers such as <c>PeerTlsServer</c>.
+    /// </summary>
+    public string? GetMostRecentActiveSessionToken()
+    {
+        var now = _clock.GetUtcNow();
+        lock (_sync)
+        {
+            return _sessions
+                .Where(kv => kv.Value.ExpiresAt > now &&
+                    (!string.IsNullOrWhiteSpace(kv.Value.AccessToken) || !string.IsNullOrWhiteSpace(kv.Value.RefreshToken)))
+                .OrderByDescending(kv => kv.Value.ExpiresAt)
+                .Select(kv => kv.Key)
+                .FirstOrDefault();
+        }
+    }
+
+    /// <summary>
     /// Replaces the tokens after a successful refresh and slides the identity session forward:
     /// the 30-day window is "30 days without opening the app", not "30 days since the first
     /// login", otherwise a usable refresh token would still expire the user out.

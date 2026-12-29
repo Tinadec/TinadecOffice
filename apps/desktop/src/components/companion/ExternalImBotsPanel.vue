@@ -192,6 +192,17 @@ onBeforeUnmount(() => stopQrPoll())
       </UiButton>
     </div>
 
+    <div class="extim-notice" role="note" data-testid="external-im-boundary-notice">
+      <strong>{{ isZh ? '使用定位提示：' : 'Scope & Avoiding Duplicates:' }}</strong>
+      <span>
+        {{
+          isZh
+            ? '此处为本机直连（含个人微信 iLink 扫码，凭据仅存本机、不经云端）。若需要团队多人 @伙伴、审批卡、24h 离线队列与统一 Denv 历史/深链，请改用 Denv 服务端的「外部 IM 应用」。同一 Bot Token 请勿同时填入两边，以免长连接抢消息或双倍回复。'
+            : 'Connections here run locally on this PC (WeChat iLink stays strictly local). For team @companion, approvals, 24h offline queue, and unified Denv history/deep links, use Denv Server Connectors instead. Do NOT enter the same Bot Token in both places.'
+        }}
+      </span>
+    </div>
+
     <p v-if="error" role="alert" class="extim-error">{{ error }}</p>
 
     <section v-if="pairings.length > 0" class="extim-card" data-testid="external-im-pairing-queue">
@@ -383,6 +394,14 @@ onBeforeUnmount(() => stopQrPoll())
   font-size: 12px;
   opacity: 0.72;
   margin: 0;
+}
+.extim-notice {
+  font-size: 12px;
+  line-height: 1.5;
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: rgba(127, 127, 127, 0.08);
 }
 .extim-error {
   color: var(--danger, #e5484d);

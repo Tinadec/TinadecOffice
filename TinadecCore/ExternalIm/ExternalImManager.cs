@@ -233,22 +233,26 @@ public sealed class ExternalImManager : BackgroundService, IExternalImReplyDispa
             reply = await _companionIngress.HandleMessageAsync(BuildIngressMessage(rec, evt, text), ct).ConfigureAwait(false);
         }
 
-        if (reply.Accepted && !string.IsNullOrWhiteSpace(reply.RunOrSessionId) && !text.Equals("/stop", StringComparison.OrdinalIgnoreCase) && !text.StartsWith("/steer ", StringComparison.OrdinalIgnoreCase))
+        if (reply.Accepted && !text.Equals("/stop", StringComparison.OrdinalIgnoreCase) && !text.StartsWith("/steer ", StringComparison.OrdinalIgnoreCase))
         {
-            var routeKey = rec.TargetKind == ExternalImTargetKind.WorkSession
-                ? $"work_session:{reply.RunOrSessionId}"
-                : $"companion_run:{reply.RunOrSessionId}";
-            BindRoute(new ExternalImOutboundRoute(
-                RouteKey: routeKey,
-                TenantId: rec.TenantId,
-                ConnectionId: rec.Id,
-                Platform: rec.Platform,
-                ExternalChatId: evt.ExternalChatId,
-                TargetKind: rec.TargetKind,
-                TargetId: rec.TargetId,
-                ThreadKey: evt.ThreadKey,
-                ReplyContextToken: evt.ReplyContextToken,
-                CreatedAt: DateTimeOffset.UtcNow));
+            var routeTargets = reply.RunOrSessionIds is { Count: > 0 }
+                ? reply.RunOrSessionIds.Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.Ordinal).ToList()
+                : (!string.IsNullOrWhiteSpace(reply.RunOrSessionId) ? [reply.RunOrSessionId] : []);
+            var prefix = rec.TargetKind == ExternalImTargetKind.WorkSession ? "work_session" : "companion_run";
+            foreach (var targetRunId in routeTargets)
+            {
+                BindRoute(new ExternalImOutboundRoute(
+                    RouteKey: $"{prefix}:{targetRunId}",
+                    TenantId: rec.TenantId,
+                    ConnectionId: rec.Id,
+                    Platform: rec.Platform,
+                    ExternalChatId: evt.ExternalChatId,
+                    TargetKind: rec.TargetKind,
+                    TargetId: rec.TargetId,
+                    ThreadKey: evt.ThreadKey,
+                    ReplyContextToken: evt.ReplyContextToken,
+                    CreatedAt: DateTimeOffset.UtcNow));
+            }
         }
 
         var body = reply.ReplyText ?? (reply.Accepted ? "已收到并提交执行。" : $"处理失败：{reply.Error}");

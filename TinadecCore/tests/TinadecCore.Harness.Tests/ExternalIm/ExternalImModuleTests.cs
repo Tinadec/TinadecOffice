@@ -38,10 +38,12 @@ public sealed class ExternalImModuleTests
     private sealed class FakeCompanionIngress : ICompanionIngressPort
     {
         public List<ExternalImIngressMessage> Received { get; } = [];
+        public IReadOnlyList<string>? NextRunIds { get; set; }
         public Task<ExternalImIngressReply> HandleMessageAsync(ExternalImIngressMessage msg, CancellationToken ct = default)
         {
             Received.Add(msg);
-            return Task.FromResult(new ExternalImIngressReply(true, "Companion reply", RunOrSessionId: "run_1"));
+            var ids = NextRunIds ?? ["run_1"];
+            return Task.FromResult(new ExternalImIngressReply(true, "Companion reply", RunOrSessionId: ids[0], RunOrSessionIds: ids));
         }
     }
 
@@ -191,6 +193,17 @@ public sealed class ExternalImModuleTests
             var dup = await mgr2.DeliverReplyAsync(new ExternalImOutboundReplyEvent(
                 "companion_run:run_1", "companion-reply:run_1", tenantId, longText));
             Assert.False(dup);
+            Assert.Empty(mgr2.ListOutboundRoutes("companion_run:"));
+
+            // Multi-companion group chat spawning 2 concurrent runs binds BOTH routes and fans out both replies
+            companion.NextRunIds = ["grp_run_1", "grp_run_2"];
+            await mgr2.HandleInboundAsync(new ExternalImInboundEvent(
+                conn.Id, "telegram", "in_grp", "chat_grp", "u1", "Alice", "@a @b compare plans"));
+            Assert.Equal(2, mgr2.ListOutboundRoutes("companion_run:").Count);
+            Assert.True(await mgr2.DeliverReplyAsync(new ExternalImOutboundReplyEvent(
+                "companion_run:grp_run_1", "companion-reply:grp_run_1", tenantId, "reply from A")));
+            Assert.True(await mgr2.DeliverReplyAsync(new ExternalImOutboundReplyEvent(
+                "companion_run:grp_run_2", "companion-reply:grp_run_2", tenantId, "reply from B")));
             Assert.Empty(mgr2.ListOutboundRoutes("companion_run:"));
         }
         finally

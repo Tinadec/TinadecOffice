@@ -121,5 +121,16 @@ flowchart LR
    - `cd apps/mobile && go test ./...` 全绿，包含「Lincube 账号拉取设备目录 → 自动调 `RequestRelayTicket` → `DialRelayV2` + mTLS 握手成功 → 票据过期自动重签」自动化闭环测试。
 4. **真实线上中继 E2E 门禁**：
    - 使用测试票据实连线上 `https://us-cap.relay.lincube.top`（或 `relay.lincube.top`），验证 Go Initiator（Mobile 逻辑）↔ TS Responder（Gateway 逻辑）双向密文盲转发跑通，且无票/过期/篡改帧 100% 拒绝。
-5. **无法自动化的真机项处理**：
-   - 依赖个人微信扫码、飞书/钉钉/QQ/Telegram 真实外部机器人 AppSecret、iOS/Android 真实 5G 蜂窝网络切换等手工测试项：严禁卡死等待，全部用 Mock/本地回环适配器测透逻辑，并把真机验收步骤记入总控账本的「人工收尾清单」。
+## 5. 收口后的最终 IM 边界与安全模型（Canonical vs Edge）
+
+为避免「会话真源分裂、双倍回复、协议双端重复演进与零信任边界混淆」，自本计划收口起按以下铁律划分：
+
+1. **主线中枢（Path B，唯一团队真源）**：`TinadecDenv` / `TinadecDenv-Official` 的 `internal/connectors/` + `internal/officebridge/` schema v5（`office_channel_bridges`、`office_channel_bridge_messages`、`office_dispatch_queue`、`office_companion_live2d_bundles`）。凡涉及**多成员共享 `@伙伴`、审批卡、24h 离线排队、单在线节点故障转移、统一历史与真实 Denv 深链**，一律只在此主线演进。
+2. **边缘逃生舱（Path A，极简本机直连）**：`TinadecOffice` 的 `TinadecCore.ExternalIm`。定位严格收敛为 **个人微信 iLink 扫码（绝不上云）** 与 **零账号 / BYO Token 私有直连遥控本机**；不再在 C# 侧重复建设团队审批、话题同步等与 Denv 重叠的新能力。
+3. **防假深链与防双倍回复规则**：
+   - Path A 本机消息未写入 Denv 频道，`DenvDeepLinkRuntimeProvider` 统一返回 `null`，不再拼接指向错误页面的 `?focus=<localRunId>` 链接；
+   - 两端配置界面均显式提醒：**同一个 Bot Token 请勿同时填入 Office 本机与 Denv 服务端**；
+   - 多伙伴群聊并发产生多个 `CompanionRun` 时，通过 `RunOrSessionIds` 全量绑定出站路由并逐一回推。
+4. **隐私与安全边界切分**：
+   - **Relay v2（`denv-relayd`）**：100% 纯密文盲转发（TLS 1.3 mTLS / `tinadec-peer-e2ee-web/1`），服务器无法解密；桌面端通过宿主内部 `GET /api/v1/peers/internal/unified-network-token` 自动获取当前 Lincube Token 启用 `/v2/inbox` 接听，无需手动注入环境变量。
+   - **Denv 服务端 IM Connectors 与 24h 离线队列**：属于工作区频道 IM 延伸，服务端必然处理明文，与 Relay v2 盲转发完全正交。

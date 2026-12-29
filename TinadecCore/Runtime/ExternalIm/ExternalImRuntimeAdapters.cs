@@ -107,10 +107,12 @@ public sealed class CompanionIngressRuntimeAdapter(
                 IdempotencyKey: $"extim:{message.ConnectionId}:{message.ExternalMessageId}");
 
             var posted = await channel.OnInboundMessageAsync(message.TenantId, env, cancellationToken).ConfigureAwait(false);
+            var runIds = posted.RunIds.Select(id => id.ToString()).ToList();
             return new ExternalImIngressReply(
                 Accepted: true,
-                ReplyText: posted.Duplicate ? "该消息已处理过。" : $"已交由伙伴处理（运行 {posted.RunIds.Count} 个任务）。",
-                RunOrSessionId: posted.RunIds.FirstOrDefault().ToString());
+                ReplyText: posted.Duplicate ? "该消息已处理过。" : $"已交由伙伴处理（运行 {runIds.Count} 个任务）。",
+                RunOrSessionId: runIds.FirstOrDefault(),
+                RunOrSessionIds: runIds);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -260,20 +262,16 @@ public sealed class WorkSessionIngressRuntimeAdapter(
 }
 
 /// <summary>
-/// Optional deep-link generator: attaches Denv links when a user has connected a Denv server,
-/// and silently returns <c>null</c> in pure zero-account local mode.
+/// Path A (local BYO external IM) messages are NOT persisted into a Denv channel timeline, so
+/// returning a synthetic <c>?focus=&lt;localRunId&gt;</c> link would land on the wrong screen.
+/// Authentic Denv deep links are produced on Path B (<c>officebridge</c> v5 + <c>connectors</c>).
 /// </summary>
-public sealed class DenvDeepLinkRuntimeProvider(DenvBridgeBindingStore bindingStore) : IDenvDeepLinkProvider
+public sealed class DenvDeepLinkRuntimeProvider : IDenvDeepLinkProvider
 {
-    public string? TryBuildDeepLink(Guid tenantId, string? targetKind, string? targetId, string? focusId = null)
+    public DenvDeepLinkRuntimeProvider(DenvBridgeBindingStore bindingStore)
     {
-        if (bindingStore.IsStoreCorrupt) return null;
-        var binding = bindingStore.ListForTenant(tenantId).FirstOrDefault(b => !b.Paused && !string.IsNullOrWhiteSpace(b.ServerUrl));
-        if (binding is null) return null;
-        var baseUrl = binding.ServerUrl.TrimEnd('/');
-        var url = $"{baseUrl}/s/{Uri.EscapeDataString(binding.SpaceId)}";
-        if (!string.IsNullOrWhiteSpace(focusId))
-            url += $"?focus={Uri.EscapeDataString(focusId)}";
-        return url;
+        _ = bindingStore;
     }
+
+    public string? TryBuildDeepLink(Guid tenantId, string? targetKind, string? targetId, string? focusId = null) => null;
 }

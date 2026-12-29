@@ -74,8 +74,10 @@ const peerTlsServer = new PeerTlsServer({
   coreUrl,
   bindHost: config.peerBindHost,
   listenPortOverride: config.peerListenPortOverride,
+  hostControlToken: () => process.env.TINADEC_HOST_CONTROL_TOKEN?.trim() || undefined,
   unifiedControlUrl: config.unifiedControlUrl,
   unifiedAccessToken: config.unifiedAccessToken ? () => config.unifiedAccessToken! : undefined,
+  enableAutoUnifiedToken: true,
   unifiedPreferredNodeId: config.unifiedPreferredNodeId,
   unifiedAllowCommunity: config.unifiedAllowCommunity,
 });

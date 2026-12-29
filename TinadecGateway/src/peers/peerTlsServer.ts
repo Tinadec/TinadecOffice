@@ -126,6 +126,8 @@ export interface PeerTlsServerOptions {
   /** Optional Lincube/Denv unified network control URL + token supplier to auto-enable `denv-relayd` v2 acceptor mode. */
   unifiedControlUrl?: string;
   unifiedAccessToken?: () => Promise<string> | string;
+  /** When true and no explicit token/relay is supplied, pulls the active Lincube token from Core's loopback endpoint. */
+  enableAutoUnifiedToken?: boolean;
   unifiedPreferredNodeId?: string;
   unifiedAllowCommunity?: boolean;
   onWebE2eeSession?: (accepted: RelayV2WebE2eeAccepted) => void;
@@ -434,6 +436,9 @@ export class PeerTlsServer {
     }
 
     const certChanged = material.cert_pem !== this.certPem || material.private_key_pem !== this.privateKeyPem;
+    if (this.options.enableAutoUnifiedToken && !this.options.unifiedAccessToken && !this.options.relayTransport) {
+      await this.refreshAutoUnifiedToken();
+    }
     const relayChannel = this.resolveInboundRelayChannel();
     const needLanBind = !this.options.disableLanListen;
     const needRebind =
@@ -472,6 +477,29 @@ export class PeerTlsServer {
   private activeRelayMode: 'v1' | 'v2' | null = null;
   private activeRelayNodeId: string | null = null;
   private activeRelayV2Connected: boolean | null = null;
+  private autoUnifiedAvailable = false;
+  private autoUnifiedControlUrl: string | null = null;
+
+  private async fetchAutoUnifiedTokenPayload(): Promise<{ available: boolean; control_url?: string; access_token?: string | null }> {
+    const url = new URL('/api/v1/peers/internal/unified-network-token', this.options.coreUrl()).toString();
+    const headers: Record<string, string> = {};
+    const tok = this.options.hostControlToken?.();
+    if (tok) headers['x-tinadec-host-control'] = tok;
+    const fetchFn = this.options.fetchImpl ?? fetch;
+    const resp = await fetchFn(url, { headers });
+    if (!resp.ok) return { available: false };
+    return (await resp.json()) as { available: boolean; control_url?: string; access_token?: string | null };
+  }
+
+  private async refreshAutoUnifiedToken(): Promise<void> {
+    try {
+      const payload = await this.fetchAutoUnifiedTokenPayload();
+      this.autoUnifiedAvailable = Boolean(payload.available && payload.access_token);
+      this.autoUnifiedControlUrl = payload.control_url?.trim() || null;
+    } catch {
+      this.autoUnifiedAvailable = false;
+    }
+  }
 
   private resolveInboundRelayChannel(): IPeerTransportChannel | null {
     if (this.options.relayTransport !== undefined) {
@@ -485,12 +513,19 @@ export class PeerTlsServer {
       }
       return this.options.relayTransport;
     }
-    const tokenFn = this.options.unifiedAccessToken;
+    const tokenFn = this.options.unifiedAccessToken ?? (
+      this.options.enableAutoUnifiedToken && this.autoUnifiedAvailable
+        ? async () => {
+            const p = await this.fetchAutoUnifiedTokenPayload();
+            return p.available && p.access_token ? p.access_token : '';
+          }
+        : undefined
+    );
     if (tokenFn) {
       this.activeRelayMode = 'v2';
       this.activeRelayV2Connected = false;
       const networkClient = new DenvUnifiedNetworkClient(tokenFn, {
-        controlUrl: this.options.unifiedControlUrl,
+        controlUrl: this.options.unifiedControlUrl || this.autoUnifiedControlUrl || undefined,
         fetchImpl: this.options.fetchImpl,
       });
       return new RelayV2Transport({

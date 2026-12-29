@@ -533,6 +533,27 @@ public static class PeerDeviceEndpoints
             return Results.Ok(await identity.GetLocalTlsMaterialAsync(ct).ConfigureAwait(false));
         }).Produces<PeerLocalTlsMaterialDto>();
 
+        internalGroup.MapGet("/unified-network-token", async (
+            HttpContext ctx,
+            TinadecCore.AspNetCore.Auth.OidcSessionStore oidcStore,
+            TinadecCore.AspNetCore.Auth.OidcClient oidcClient,
+            Microsoft.Extensions.Options.IOptions<TinadecCore.AspNetCore.Auth.TinadecOidcOptions> oidcOptions,
+            CancellationToken ct) =>
+        {
+            var controlUrl = string.IsNullOrWhiteSpace(oidcOptions.Value.DenvNetworkHubUrl)
+                ? "https://denv.lincube.top"
+                : oidcOptions.Value.DenvNetworkHubUrl.TrimEnd('/');
+            var sessionToken = ctx.Request.Headers["X-Tinadec-Session"].ToString();
+            if (string.IsNullOrWhiteSpace(sessionToken))
+                sessionToken = oidcStore.GetMostRecentActiveSessionToken() ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(sessionToken))
+                return Results.Ok(new { available = false, control_url = controlUrl, access_token = (string?)null });
+            var session = await TinadecCore.AspNetCore.Auth.OidcSessionRefresh.EnsureFreshAsync(oidcStore, oidcClient, sessionToken, ct).ConfigureAwait(false);
+            if (session is null || string.IsNullOrWhiteSpace(session.AccessToken))
+                return Results.Ok(new { available = false, control_url = controlUrl, access_token = (string?)null });
+            return Results.Ok(new { available = true, control_url = controlUrl, access_token = session.AccessToken });
+        });
+
         internalGroup.MapPost("/handshake/verify", async (PeerHandshakeVerifyRequestDto? input, HttpContext ctx, CancellationToken ct) =>
         {
             if (input is null)

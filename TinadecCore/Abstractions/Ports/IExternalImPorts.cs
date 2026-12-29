@@ -77,7 +77,8 @@ public sealed record ExternalImIngressReply(
     string? ReplyText = null,
     string? DeepLink = null,
     string? RunOrSessionId = null,
-    string? Error = null);
+    string? Error = null,
+    IReadOnlyList<string>? RunOrSessionIds = null);
 
 /// <summary>
 /// Decoupled ingress port implemented in <c>TinadecCore.Runtime</c> over the Companion brain,
