@@ -37,7 +37,11 @@ internal sealed class JsonRpcConnection
     private readonly bool _dispatchRequestsConcurrently;
     private long _nextId;
     private long _nextInFlightKey;
-    private volatile Exception? _fault;
+    // EOF ends outgoing calls immediately. Server replies already in progress can
+    // still drain before the write side of the connection is closed.
+    private readonly CancellationTokenSource _requestsClosed = new();
+    private Exception? _requestFault;
+    private Exception? _fault;
 
     /// <summary>
     /// Handler for agent→client (or client→server) requests. Returning a value sends it as the result; throwing
@@ -56,7 +60,7 @@ internal sealed class JsonRpcConnection
     public Action? OnInputClosed { get; set; }
 
     /// <summary>The error every pending request turned into, once the peer went away. Null while the peer is live.</summary>
-    public Exception? Fault => _fault;
+    public Exception? Fault => Volatile.Read(ref _fault);
 
     public int PendingCount => _pending.Count;
 
@@ -89,24 +93,32 @@ internal sealed class JsonRpcConnection
     /// </summary>
     public async Task<JsonElement> RequestAsync(string method, JsonElement @params, TimeSpan timeout, CancellationToken cancellationToken)
     {
-        if (_fault is { } fault) throw fault;
-
+        if (Volatile.Read(ref _requestFault) is { } fault) throw fault;
+        cancellationToken.ThrowIfCancellationRequested();
+        // Validate the timeout before publishing the correlation entry.
+        using var timeoutSource = new CancellationTokenSource(timeout);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(
+            cancellationToken, timeoutSource.Token, _requestsClosed.Token);
         var id = Interlocked.Increment(ref _nextId);
         var pending = new PendingRequest(method, new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously));
         _pending[id] = pending;
 
-        using var timeoutSource = new CancellationTokenSource(timeout);
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutSource.Token);
-        await using var registration = linked.Token.Register(static state =>
-        {
-            var (self, key) = ((JsonRpcConnection, long))state!;
-            if (self._pending.TryRemove(key, out var entry)) entry.TrySetCanceled();
-        }, (this, id), useSynchronizationContext: false);
-
         try
         {
-            await WriteAsync(new AcpEnvelope("2.0", id, method, @params, null, null), cancellationToken).ConfigureAwait(false);
-            return await pending.Completion.Task.ConfigureAwait(false);
+            // A peer can stop reading stdin. Include gate acquisition and transport
+            // I/O in the deadline. An uninterruptible write keeps the gate until
+            // it finishes, even when the caller has stopped waiting for it.
+            var write = WriteAsync(new AcpEnvelope("2.0", id, method, @params, null, null), linked.Token);
+            await write.WaitAsync(linked.Token).ConfigureAwait(false);
+            return await pending.Completion.Task.WaitAsync(linked.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (_requestsClosed.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            // A final response may be the last line before EOF. Its completion
+            // can be queued for dispatch when the reader closes the input.
+            if (pending.Completion.Task.IsCompleted)
+                return await pending.Completion.Task.ConfigureAwait(false);
+            throw Volatile.Read(ref _requestFault)!;
         }
         catch (OperationCanceledException) when (timeoutSource.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
@@ -127,7 +139,7 @@ internal sealed class JsonRpcConnection
     /// </summary>
     public async Task NotifyAsync(string method, JsonElement @params, CancellationToken cancellationToken = default)
     {
-        if (_fault is { } fault) throw fault;
+        if (Fault is { } fault) throw fault;
         await WriteAsync(new AcpEnvelope("2.0", null, method, @params, null, null), cancellationToken).ConfigureAwait(false);
     }
 
@@ -144,10 +156,9 @@ internal sealed class JsonRpcConnection
             // Fail outgoing requests waiting on a peer that already closed its output, notify the
             // server so active turns can cancel, and drain in-flight request handlers BEFORE setting
             // the connection-wide fault so fast piped requests still flush their replies cleanly.
-            FailPendingWithoutFaultingConnection(new AcpHarnessExitedException(_transport.Description));
+            CloseRequests(new AcpHarnessExitedException(_transport.Description));
             InvokeInputClosed();
             await DrainInFlightRequestsAsync(cancellationToken).ConfigureAwait(false);
-            FailAllPending(new AcpHarnessExitedException(_transport.Description));
         }
         catch (OperationCanceledException)
         {
@@ -157,10 +168,14 @@ internal sealed class JsonRpcConnection
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or NotSupportedException)
         {
-            FailPendingWithoutFaultingConnection(new AcpHarnessExitedException(_transport.Description, ex.Message));
+            CloseRequests(new AcpHarnessExitedException(_transport.Description, ex.Message));
             InvokeInputClosed();
             await DrainInFlightRequestsAsync(CancellationToken.None).ConfigureAwait(false);
-            FailAllPending(new AcpHarnessExitedException(_transport.Description, ex.Message));
+        }
+        finally
+        {
+            // Unexpected dispatch failures also terminate the only response reader.
+            FailAllPending(Volatile.Read(ref _requestFault) ?? new AcpHarnessExitedException(_transport.Description));
         }
     }
 
@@ -205,7 +220,7 @@ internal sealed class JsonRpcConnection
                     {
                         _inFlightRequests[key] = task;
                         _ = task.ContinueWith(
-                            static (_, state) =>
+                            static (completed, state) =>
                             {
                                 var (self, inFlightKey) = ((JsonRpcConnection, long))state!;
                                 self._inFlightRequests.TryRemove(inFlightKey, out _);
@@ -340,7 +355,7 @@ internal sealed class JsonRpcConnection
         {
             try
             {
-                methodHandler(method, hasParams ? parameters.Clone() : AcpWire.EmptyObject);
+                methodHandler(method, cloned);
             }
             catch (Exception ex)
             {
@@ -359,10 +374,16 @@ internal sealed class JsonRpcConnection
 
         if (root.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.Object)
         {
-            var code = error.TryGetProperty("code", out var codeElement) && codeElement.ValueKind == JsonValueKind.Number ? codeElement.GetInt32() : 0;
-            var message = error.TryGetProperty("message", out var messageElement) && messageElement.ValueKind == JsonValueKind.String
-                ? messageElement.GetString() ?? "unknown error"
-                : "unknown error";
+            var code = error.TryGetProperty("code", out var codeElement) && codeElement.ValueKind == JsonValueKind.Number
+                && codeElement.TryGetInt32(out var parsed) ? parsed : 0;
+            var message = "unknown error";
+            if (error.TryGetProperty("message", out var messageElement) && messageElement.ValueKind == JsonValueKind.String)
+            {
+                // JsonDocument can contain an unpaired surrogate. Never strand an
+                // already removed request or stop dispatching subsequent frames.
+                try { message = messageElement.GetString() ?? message; }
+                catch (InvalidOperationException) { }
+            }
             pending.TrySetException(new AcpRemoteException(pending.Method, code, message));
             return;
         }
@@ -378,14 +399,17 @@ internal sealed class JsonRpcConnection
 
     private async Task WriteAsync(AcpEnvelope envelope, CancellationToken cancellationToken)
     {
-        if (_fault is { } fault) throw fault;
+        if (Fault is { } fault) throw fault;
 
         // Compact, so one frame is one line and a payload containing a newline cannot be mistaken
         // for a frame boundary.
-        var line = JsonSerializer.Serialize(envelope, AcpWire.Options);
+        cancellationToken.ThrowIfCancellationRequested();
         await _writeGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (Fault is { } closed) throw closed;
+            var line = JsonSerializer.Serialize(envelope, AcpWire.Options);
+            cancellationToken.ThrowIfCancellationRequested();
             await NdjsonFraming.WriteFrameAsync(_transport.Stdin, line, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or NotSupportedException or ChannelClosedException)
@@ -404,18 +428,16 @@ internal sealed class JsonRpcConnection
         }
     }
 
-    private void FailPendingWithoutFaultingConnection(Exception fault)
+    private void CloseRequests(Exception fault)
     {
-        foreach (var id in _pending.Keys.ToArray())
-        {
-            if (_pending.TryRemove(id, out var pending)) pending.TrySetException(fault);
-        }
+        if (Interlocked.CompareExchange(ref _requestFault, fault, null) is null)
+            _requestsClosed.Cancel();
     }
 
     private void FailAllPending(Exception fault)
     {
-        _fault ??= fault;
-        FailPendingWithoutFaultingConnection(fault);
+        Interlocked.CompareExchange(ref _fault, fault, null);
+        CloseRequests(fault);
     }
 
     private static bool TryReadId(JsonElement element, out long id)
@@ -429,8 +451,6 @@ internal sealed class JsonRpcConnection
 
     private sealed record PendingRequest(string Method, TaskCompletionSource<JsonElement> Completion)
     {
-        public void TrySetCanceled() => Completion.TrySetCanceled();
-
         public void TrySetResult(JsonElement value) => Completion.TrySetResult(value);
 
         public void TrySetException(Exception exception) => Completion.TrySetException(exception);

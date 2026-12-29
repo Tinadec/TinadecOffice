@@ -72,10 +72,12 @@ internal static class NdjsonFraming
     /// <summary>Writes one frame and flushes it. JSON-RPC over stdio is latency-sensitive; a buffered write would stall the peer's read loop.</summary>
     public static async ValueTask WriteFrameAsync(Stream output, string frame, CancellationToken cancellationToken = default)
     {
-        var bytes = WireEncoding.GetBytes(frame);
-        var newline = WireEncoding.GetBytes("\n");
+        // Write the delimiter with the payload. Cancellation between two writes
+        // would concatenate the next frame with an unterminated JSON document.
+        var bytes = new byte[checked(WireEncoding.GetByteCount(frame) + 1)];
+        WireEncoding.GetBytes(frame, bytes);
+        bytes[^1] = LineFeed;
         await output.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
-        await output.WriteAsync(newline, cancellationToken).ConfigureAwait(false);
         await output.FlushAsync(cancellationToken).ConfigureAwait(false);
     }
 
