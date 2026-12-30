@@ -132,6 +132,66 @@ public sealed class AcpTransportProcessTests : IAsyncLifetime
         await pump.WaitAsync(TimeSpan.FromSeconds(10));
     }
 
+    [RequiresNodeFact]
+    public async Task LongLivedPeerSharesOneExitWaitAcrossTurnsAndShutdown()
+    {
+        await using var transport = Spawn();
+        var waits = Enumerable.Range(0, 4096).Select(_ => transport.Exited).Distinct().ToArray();
+        Assert.Single(waits);
+        Assert.False(waits[0].IsCompleted);
+        await Task.WhenAll(transport.DisposeAsync().AsTask(), transport.DisposeAsync().AsTask());
+        Assert.Same(waits[0], transport.Exited);
+        Assert.True(waits[0].IsCompletedSuccessfully);
+    }
+
+    [RequiresNodeFact]
+    public async Task DiagnosticIdentityOmitsWorkingPathsAndArguments()
+    {
+        var node = RequiresNodeFactAttribute.FindNode()!;
+        await using var transport = new ProcessAcpTransport(node, [_script, "--key", "fixture-argument"], _root);
+        Assert.Equal(Path.GetFileName(node), transport.Description);
+    }
+
+    [RequiresNodeFact]
+    public async Task FailedLogObserverCannotBlockProtocolOutput()
+    {
+        var observed = new List<string>();
+        await using var transport = SpawnVerbosePeer(line =>
+        {
+            observed.Add(line);
+            throw new InvalidOperationException("observer failed");
+        });
+        using var reader = new StreamReader(transport.Stdout);
+        Assert.Equal("ready", await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(8)));
+        await transport.DisposeAsync();
+        Assert.Equal(["诊断 ✓"], observed);
+    }
+
+    [RequiresNodeFact]
+    public async Task UnobservedBulkLogsCannotBlockProtocolOutput()
+    {
+        await using var transport = SpawnVerbosePeer(null);
+        using var reader = new StreamReader(transport.Stdout);
+        Assert.Equal("ready", await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(8)));
+    }
+
+    private ProcessAcpTransport SpawnVerbosePeer(Action<string>? observe)
+    {
+        File.WriteAllText(_script, """
+            const { once } = require('node:events');
+            (async () => {
+              process.stderr.write('诊断 ✓\n');
+              const chunk = 'x'.repeat(4095) + '\n';
+              for (let i = 0; i < 2048; i++) {
+                if (!process.stderr.write(chunk)) await once(process.stderr, 'drain');
+              }
+              process.stdout.write('ready\n');
+              process.stdin.resume();
+            })();
+            """);
+        return new ProcessAcpTransport(RequiresNodeFactAttribute.FindNode()!, [_script], _root, onStderr: observe);
+    }
+
     [WindowsFact]
     public async Task RealProcess_KillTerminatesThePeerWithoutLeavingItRunning()
     {
