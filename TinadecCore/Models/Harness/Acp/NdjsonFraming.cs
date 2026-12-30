@@ -69,6 +69,7 @@ internal static class NdjsonFraming
             }
             if (read <= 0)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 var tail = TrimFrame(partial.AsMemory(0, length));
                 if (!tail.IsEmpty) yield return tail;
                 yield break;
