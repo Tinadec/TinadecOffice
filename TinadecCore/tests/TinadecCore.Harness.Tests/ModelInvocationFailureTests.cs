@@ -33,6 +33,21 @@ public sealed class ModelInvocationFailureTests
         Assert.DoesNotContain(frames, frame => (frame.Delta ?? "").Contains("provider-secret"));
     }
 
+    [Fact]
+    public async Task BufferedStreamingRetryKeepsOnlyTheSuccessfulOutputAndUsage()
+    {
+        var (factory, resolver) = FactoryWithClient(
+            [Resolution(true), Resolution(true, "unused")], new PartialFailureClient());
+        var route = await factory.ResolveChatAsync("chat");
+        var client = await factory.CreateAsync(route);
+        var response = await client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")]).ToChatResponseAsync();
+
+        Assert.Equal("Answer", response.Text);
+        Assert.Equal(2, resolver.Started);
+        Assert.Single(resolver.CompletedCategories);
+        Assert.Equal(7, Assert.Single(resolver.Usage).TotalTokens);
+    }
+
     private sealed class PartialFailureClient : IChatClient
     {
         private int _attempts;
@@ -45,9 +60,12 @@ public sealed class ModelInvocationFailureTests
             if (++_attempts == 1)
             {
                 yield return new ChatResponseUpdate(ChatRole.Assistant, "failed partial");
+                yield return new ChatResponseUpdate(ChatRole.Assistant, [new UsageContent(new UsageDetails { TotalTokenCount = 10 })]);
                 throw new IOException("provider-secret");
             }
             yield return new ChatResponseUpdate(ChatRole.Assistant, "Answer");
+            foreach (var count in new[] { 3, 4 })
+                yield return new ChatResponseUpdate(ChatRole.Assistant, [new UsageContent(new UsageDetails { TotalTokenCount = count })]);
         }
         public object? GetService(Type serviceType, object? serviceKey = null) => null;
         public void Dispose() { }
@@ -118,6 +136,25 @@ public sealed class ModelInvocationFailureTests
             Client(() => throw new OperationCanceledException("cancelled by user")));
 
         await Assert.ThrowsAsync<OperationCanceledException>(() => CallAsync(factory));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StreamingStopsAfterFirstSuccessfulCandidate(bool primaryAvailable)
+    {
+        var calls = 0;
+        var (factory, resolver) = FactoryWithClient(
+            [Resolution(primaryAvailable), Resolution(true, "second"), Resolution(true, "third")],
+            Client(() => new ChatResponse(new ChatMessage(ChatRole.Assistant, $"answer-{++calls}"))));
+        var route = await factory.ResolveChatAsync("chat");
+        var client = await factory.CreateAsync(route);
+        var response = await client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")]).ToChatResponseAsync();
+
+        Assert.Equal("answer-1", response.Text);
+        Assert.Equal(1, calls);
+        Assert.Equal(primaryAvailable ? 1 : 2, resolver.Started);
+        Assert.Equal(primaryAvailable ? 0 : 1, resolver.CompletedCategories.Count);
     }
 
     [Fact]
@@ -292,7 +329,7 @@ public sealed class ModelInvocationFailureTests
             Task.FromResult(script());
 
         // Streaming mirrors the failing path so a failure thrown mid-stream is classified
-        // the same way. No test asserts the yielded shape, only that a failure surfaces.
+        // the same way as a non-streaming failure.
         public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
             IEnumerable<ChatMessage> messages, ChatOptions? options = null,
             [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
@@ -318,6 +355,10 @@ public sealed class ModelInvocationFailureTests
 
     private sealed class RecordingResolver(ChatResolution[] resolutions) : IAgentModelResolver
     {
+        public List<ModelUsage> Usage { get; } = [];
+
+        public int Started { get; private set; }
+
         public List<string> CompletedCategories { get; } = [];
 
         public Task<ModelResolutionPreviewDto> PreviewAsync(ModelResolutionPreviewRequestDto request, CancellationToken cancellationToken = default) =>
@@ -330,13 +371,17 @@ public sealed class ModelInvocationFailureTests
             FrozenModelPlan plan, Guid? parentInstanceId, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<ChatResolution>>(resolutions);
 
-        public Task<Guid> StartInvocationAsync(ModelInvocationStart request, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Guid.NewGuid());
+        public Task<Guid> StartInvocationAsync(ModelInvocationStart request, CancellationToken cancellationToken = default)
+        {
+            Started++;
+            return Task.FromResult(Guid.NewGuid());
+        }
 
         public Task CompleteInvocationAsync(
             Guid invocationId, string status, ModelUsage? usage = null, string? errorCategory = null,
             string? safeErrorMessage = null, CancellationToken cancellationToken = default)
         {
+            if (usage is not null) Usage.Add(usage);
             if (errorCategory is not null) CompletedCategories.Add(errorCategory);
             return Task.CompletedTask;
         }

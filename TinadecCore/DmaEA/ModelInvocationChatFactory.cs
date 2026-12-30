@@ -271,7 +271,6 @@ internal sealed class ModelInvocationChatFactory : IAgentChatClientFactory
             Exception? lastError = null;
             ModelInvocationFailure? lastFailure = null;
             var attempt = 0;
-            IReadOnlyList<ChatResponseUpdate>? completed = null;
             for (var index = 0; index < _resolutions.Count; index++)
             {
                 var resolution = _resolutions[index];
@@ -293,16 +292,19 @@ internal sealed class ModelInvocationChatFactory : IAgentChatClientFactory
                     try
                     {
                         var client = await _inner.CreateAsync(resolution, cancellationToken).ConfigureAwait(false);
+                        // Buffer only this attempt. A failed candidate's partial text
+                        // must never reach the caller's durable stream.
                         var updates = new List<ChatResponseUpdate>();
+                        ModelUsage? usage = null;
                         await foreach (var update in client.GetStreamingResponseAsync(materialized, options, cancellationToken).ConfigureAwait(false))
+                        {
                             updates.Add(update);
-                        var usage = updates
-                            .SelectMany(update => update.Contents.OfType<UsageContent>())
-                            .Select(content => HarnessRuntimeAdapter.NormalizeUsage(content.Details))
-                            .Aggregate<ModelUsage?, ModelUsage?>(null, HarnessRuntimeAdapter.AddUsage);
+                            foreach (var content in update.Contents)
+                                if (content is UsageContent tokens)
+                                    usage = HarnessRuntimeAdapter.AddUsage(usage, HarnessRuntimeAdapter.NormalizeUsage(tokens.Details));
+                        }
                         await _resolver.CompleteInvocationAsync(invocationId, "succeeded", usage, cancellationToken: cancellationToken).ConfigureAwait(false);
-                        completed = updates;
-                        break;
+                        return updates;
                     }
                     catch (Exception ex)
                     {
@@ -324,10 +326,7 @@ internal sealed class ModelInvocationChatFactory : IAgentChatClientFactory
                 }
             }
 
-            // Streamed to a local buffer on purpose: a candidate that fails midway must not
-            // have already emitted a partial completion to the caller's durable stream.
-            if (completed is null) throw new ModelInvocationExhaustedException(lastFailure?.Category, lastFailure?.SafeMessage, lastError);
-            return completed;
+            throw new ModelInvocationExhaustedException(lastFailure?.Category, lastFailure?.SafeMessage, lastError);
         }
 
         private Task<Guid> StartAsync(Guid callId, int attempt, ChatResolution resolution, CancellationToken cancellationToken) =>
