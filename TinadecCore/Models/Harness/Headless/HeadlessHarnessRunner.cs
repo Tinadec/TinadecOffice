@@ -1,9 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Runtime.CompilerServices;
 using System.Text;
-using System.Threading.Channels;
-using Microsoft.Extensions.AI;
 using TinadecCore.Abstractions.Ports;
 using TinadecCore.Models.Harness.Acp;
 
@@ -50,6 +47,8 @@ internal sealed class ProcessHeadlessHarnessRunner : IHeadlessHarnessRunner
     /// stack trace per retry must not grow the response for a reason nobody reads.
     /// </summary>
     private const int StderrLimit = 4_000;
+    private static readonly TimeSpan ExitGrace = TimeSpan.FromMilliseconds(750);
+    private static readonly TimeSpan ShutdownBudget = TimeSpan.FromSeconds(2);
 
     public async Task<HarnessTurnOutcome> RunAsync(
         HarnessTurnRequest request,
@@ -66,6 +65,8 @@ internal sealed class ProcessHeadlessHarnessRunner : IHeadlessHarnessRunner
             RedirectStandardError = true,
             UseShellExecute = false,
             CreateNoWindow = true,
+            StandardInputEncoding = request.StdinPayload is null ? null : NdjsonFraming.WireEncoding,
+            StandardOutputEncoding = NdjsonFraming.WireEncoding,
             StandardErrorEncoding = NdjsonFraming.WireEncoding
         };
         HarnessProcessCommand.Apply(startInfo, request.FileName, request.ArgumentList);
@@ -79,50 +80,73 @@ internal sealed class ProcessHeadlessHarnessRunner : IHeadlessHarnessRunner
         }
 
         startInfo.Environment.Remove("TINADEC_HOST_CONTROL_TOKEN");
+        cancellationToken.ThrowIfCancellationRequested();
         using var process = Start(startInfo, request.FileName);
+        using var pipes = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         using var registration = cancellationToken.Register(
             static state => KillQuietly((Process)state!),
             process);
 
         var stderr = new StringBuilder();
-        var stderrTask = DrainAsync(process.StandardError, stderr, cancellationToken);
-        var stdoutTask = ReadStdoutAsync(process, envelope, textDelta, cancellationToken);
-
-        // Only one of the two readers can be the exception the caller sees. Marking the other observed
-        // keeps a cancelled turn from surfacing later as an unobserved-task crash that reads like a
-        // harness fault rather than the user's own interrupt.
-        ObserveQuietly(stderrTask);
-        ObserveQuietly(stdoutTask);
+        var diagnostics = DrainAsync(process.StandardError, stderr, StderrLimit, pipes.Token, cancellationToken);
+        var output = ReadStdoutAsync(process, envelope, textDelta, pipes.Token, cancellationToken);
+        var input = request.StdinPayload is { } payload
+            ? WriteStdinAsync(process.StandardInput, payload, pipes.Token)
+            : Task.CompletedTask;
+        var io = Task.WhenAll(output, diagnostics, input);
+        ObserveQuietly(io);
 
         try
         {
-            if (request.StdinPayload is { } payload)
+            // A stalled stdin must not hide a failed output handler (or vice versa).
+            // Waiting on WhenAll alone would strand the other ends of those pipes.
+            var exit = process.WaitForExitAsync(cancellationToken);
+            var pending = new List<Task> { exit, output, diagnostics, input };
+            while (!exit.IsCompleted)
             {
-                await using (var stdin = process.StandardInput)
-                {
-                    await stdin.WriteAsync(payload.AsMemory(), cancellationToken).ConfigureAwait(false);
-                    await stdin.FlushAsync(cancellationToken).ConfigureAwait(false);
-                }
+                var first = await Task.WhenAny(pending).ConfigureAwait(false);
+                await first.ConfigureAwait(false);
+                pending.Remove(first);
             }
+            await exit.ConfigureAwait(false);
 
-            await stdoutTask.ConfigureAwait(false);
-            await stderrTask.ConfigureAwait(false);
-            await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-
-            return new HarnessTurnOutcome(process.HasExited ? process.ExitCode : null, Truncate(stderr.ToString(), StderrLimit));
+            // A descendant may have inherited all three handles. Give the parent's
+            // buffered bytes a chance to drain, then treat the output boundary as EOF.
+            if (!io.IsCompleted) pipes.CancelAfter(ExitGrace);
+            await io.WaitAsync(ShutdownBudget, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            return new HarnessTurnOutcome(process.ExitCode, stderr.ToString());
+        }
+        catch (Exception ex) when (cancellationToken.IsCancellationRequested && ex is not OperationCanceledException)
+        {
+            throw new OperationCanceledException("Headless harness turn cancelled.", ex, cancellationToken);
         }
         finally
         {
-            // Cancellation makes WaitForExitAsync(token) stop observing the process immediately. The
-            // process tree and both pipe readers still own handles to the governed directory, though;
-            // leaving them to ObserveQuietly is the leak that made the cancellation test fail during
-            // DeleteTree. Terminate first, then await every reader and the parent before disposing the
-            // Process wrapper.
             if (!process.HasExited) KillQuietly(process);
-            await AwaitQuietlyAsync(stdoutTask).ConfigureAwait(false);
-            await AwaitQuietlyAsync(stderrTask).ConfigureAwait(false);
+            if (!io.IsCompleted)
+            {
+                await pipes.CancelAsync().ConfigureAwait(false);
+                // Cleanup must neither mask the first failure nor wait forever for
+                // an OS pipe that does not support cancelling a pending read.
+                await Task.WhenAny(io, Task.Delay(ShutdownBudget)).ConfigureAwait(false);
+            }
             DisposeRedirectedStreams(process);
             await WaitForExitQuietlyAsync(process).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task WriteStdinAsync(StreamWriter writer, string payload, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await writer.WriteAsync(payload.AsMemory(), cancellationToken).ConfigureAwait(false);
+            await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            // Do not implicitly flush a failed or cancelled payload a second time.
+            writer.BaseStream.Dispose();
         }
     }
 
@@ -130,32 +154,46 @@ internal sealed class ProcessHeadlessHarnessRunner : IHeadlessHarnessRunner
         Process process,
         IHeadlessEnvelope envelope,
         Action<string>? textDelta,
+        CancellationToken readToken,
         CancellationToken cancellationToken)
     {
         if (envelope.WholeDocument)
         {
-            // ZCode's document spans ~26 lines and its first line is `{`; reading it as frames would
-            // hand the parser nothing to parse and the run would fail as "the harness never answered".
-            using var reader = new StreamReader(process.StandardOutput.BaseStream, NdjsonFraming.WireEncoding, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
-            var document = await reader.ReadToEndAsync(cancellationToken).ConfigureAwait(false);
-            envelope.Feed(document, textDelta);
+            // Preserve multiline documents even if an inherited pipe never signals EOF.
+            var document = new StringBuilder();
+            await DrainAsync(process.StandardOutput, document, int.MaxValue, readToken, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            envelope.Feed(document.ToString(), textDelta);
             return;
         }
 
-        await foreach (var frame in NdjsonFraming.ReadFramesAsync(process.StandardOutput.BaseStream, cancellationToken).ConfigureAwait(false))
+        await foreach (var frame in NdjsonFraming.ReadFramesAsync(
+            process.StandardOutput.BaseStream, cancellationToken, readToken).ConfigureAwait(false))
         {
             envelope.Feed(frame, textDelta);
         }
     }
 
-    private static async Task DrainAsync(StreamReader reader, StringBuilder sink, CancellationToken cancellationToken)
+    private static async Task DrainAsync(
+        StreamReader reader,
+        StringBuilder sink,
+        int limit,
+        CancellationToken readToken,
+        CancellationToken cancellationToken)
     {
-        var buffer = new char[1024];
-        while (!cancellationToken.IsCancellationRequested)
+        var buffer = new char[4096];
+        try
         {
-            var read = await reader.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false);
-            if (read <= 0) return;
-            if (sink.Length < 4_000) sink.Append(buffer, 0, Math.Min(read, 4_000 - sink.Length));
+            while (true)
+            {
+                var read = await reader.ReadAsync(buffer.AsMemory(), readToken).ConfigureAwait(false);
+                if (read <= 0) return;
+                if (sink.Length < limit) sink.Append(buffer, 0, Math.Min(read, limit - sink.Length));
+            }
+        }
+        catch (OperationCanceledException) when (readToken.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            // Only the post-exit grace period expired. Keep the bytes already read.
         }
     }
 
@@ -224,12 +262,6 @@ internal sealed class ProcessHeadlessHarnessRunner : IHeadlessHarnessRunner
         TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
         TaskScheduler.Default);
 
-    private static async Task AwaitQuietlyAsync(Task task)
-    {
-        try { await task.ConfigureAwait(false); }
-        catch (Exception ex) when (ex is OperationCanceledException or IOException or ObjectDisposedException) { }
-    }
-
     private static async Task WaitForExitQuietlyAsync(Process process)
     {
         try
@@ -247,6 +279,4 @@ internal sealed class ProcessHeadlessHarnessRunner : IHeadlessHarnessRunner
         try { process.StandardOutput.Dispose(); } catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException) { }
         try { process.StandardError.Dispose(); } catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException) { }
     }
-
-    private static string Truncate(string value, int limit) => value.Length <= limit ? value : value[..limit] + "…";
 }

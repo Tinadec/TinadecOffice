@@ -33,9 +33,10 @@ internal static class NdjsonFraming
 
     public static async IAsyncEnumerable<string> ReadFramesAsync(
         Stream input,
-        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+        [EnumeratorCancellation] CancellationToken cancellationToken = default,
+        CancellationToken readToken = default)
     {
-        await foreach (var frame in ReadUtf8FramesAsync(input, cancellationToken).ConfigureAwait(false))
+        await foreach (var frame in ReadUtf8FramesAsync(input, cancellationToken, readToken).ConfigureAwait(false))
             yield return WireEncoding.GetString(frame.Span);
     }
 
@@ -45,7 +46,8 @@ internal static class NdjsonFraming
     /// </summary>
     public static async IAsyncEnumerable<ReadOnlyMemory<byte>> ReadUtf8FramesAsync(
         Stream input,
-        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+        [EnumeratorCancellation] CancellationToken cancellationToken = default,
+        CancellationToken readToken = default)
     {
         var buffer = new byte[ReadSize];
         var partial = Array.Empty<byte>();
@@ -53,9 +55,21 @@ internal static class NdjsonFraming
 
         while (true)
         {
-            var read = await input.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false);
+            int read;
+            try
+            {
+                read = await input.ReadAsync(buffer.AsMemory(), readToken.CanBeCanceled ? readToken : cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (readToken.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+            {
+                // A headless process exited but a descendant retained its stdout.
+                // Flush the last frame exactly as if its pipe had closed.
+                read = 0;
+            }
             if (read <= 0)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 var tail = TrimFrame(partial.AsMemory(0, length));
                 if (!tail.IsEmpty) yield return tail;
                 yield break;
