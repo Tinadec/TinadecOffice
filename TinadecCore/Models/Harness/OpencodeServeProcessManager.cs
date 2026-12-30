@@ -23,7 +23,7 @@ public sealed record OpencodeServeConfig(
 public sealed record OpencodeServeEndpoint(string ServerUrl);
 
 /// <summary>
-/// Hosts one <c>opencode serve</c> process per (binary, argv) pair. Reuses an already-running server on
+/// Hosts one <c>opencode serve</c> process per (binary, argv, HOME) profile. Reuses an already-running server on
 /// <see cref="OpencodeServeConfig.ServerUrl"/> when it answers; otherwise spawns the binary on a free
 /// port and polls HTTP readiness. Spawned processes are killed on host disposal so no orphaned agent
 /// server survives shutdown.
@@ -41,8 +41,20 @@ internal sealed class OpencodeServeProcessManager : IOpencodeServeProcessManager
     private static readonly TimeSpan DrainTimeout = TimeSpan.FromSeconds(5);
     private static readonly Regex ExplicitPort = new(@"--port\s+(?<port>\d+)", RegexOptions.IgnoreCase);
 
-    private readonly SemaphoreSlim _gate = new(1, 1);
-    private readonly Dictionary<string, HostedServe> _processes = new(StringComparer.Ordinal);
+    private readonly record struct Profile(string Binary, string Arguments, string? Home);
+
+    private sealed class Slot
+    {
+        public readonly SemaphoreSlim Gate = new(1, 1);
+        public int Callers;
+        public HostedServe? Hosted;
+    }
+
+    // The dictionary lock only protects membership and lifetime. Each profile
+    // owns its own startup gate so a slow child cannot block a different one.
+    private readonly Dictionary<Profile, Slot> _profiles = [];
+    private readonly CancellationTokenSource _stopping = new();
+    private Task? _shutdown;
     private readonly TimeSpan _probeTimeout;
     private readonly HttpClient _http;
     private readonly string _logDirectory;
@@ -53,20 +65,24 @@ internal sealed class OpencodeServeProcessManager : IOpencodeServeProcessManager
     {
     }
 
-    internal OpencodeServeProcessManager(ILogger<OpencodeServeProcessManager> logger, TimeSpan probeTimeout)
+    internal OpencodeServeProcessManager(ILogger<OpencodeServeProcessManager> logger, TimeSpan probeTimeout, string? logDirectory = null)
     {
         _probeTimeout = probeTimeout > TimeSpan.Zero ? probeTimeout : ProbeTimeout;
         _http = new HttpClient(new SocketsHttpHandler { UseProxy = false }) { Timeout = Timeout.InfiniteTimeSpan };
-        _logDirectory = Path.Combine(Path.GetTempPath(), "tinadec-opencode-serve");
+        _logDirectory = logDirectory ?? Path.Combine(Path.GetTempPath(), "tinadec-opencode-serve");
         Directory.CreateDirectory(_logDirectory);
         _logger = logger;
     }
 
     public async Task<OpencodeServeEndpoint> EnsureRunningAsync(OpencodeServeConfig config, CancellationToken cancellationToken = default)
     {
+        using var lifetime = LinkLifetime(cancellationToken);
+        cancellationToken = lifetime.Token;
+        cancellationToken.ThrowIfCancellationRequested();
         if (!string.IsNullOrWhiteSpace(config.ServerUrl))
         {
             var probe = await ProbeUrlAsync(config.ServerUrl, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
             if (probe == ProbeOutcome.Reachable)
             {
                 return new OpencodeServeEndpoint(config.ServerUrl!);
@@ -82,50 +98,103 @@ internal sealed class OpencodeServeProcessManager : IOpencodeServeProcessManager
             throw new InvalidOperationException(
                 $"opencode serve has no binary_path and its server_url {(string.IsNullOrWhiteSpace(config.ServerUrl) ? "is not set" : $"'{config.ServerUrl}' is not reachable")}.");
 
-        var key = $"{config.BinaryPath}|{config.LaunchArgs}";
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var key = new Profile(config.BinaryPath, config.LaunchArgs ?? "",
+            string.IsNullOrWhiteSpace(config.HomePath) ? null : config.HomePath);
+        Slot slot;
+        lock (_profiles)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            ObjectDisposedException.ThrowIf(_shutdown is not null, this);
+            if (!_profiles.TryGetValue(key, out slot!)) _profiles.Add(key, slot = new Slot());
+            slot.Callers++;
+        }
+
         try
         {
-            if (_processes.TryGetValue(key, out var hosted) && hosted.IsAlive) return hosted.Endpoint;
-            hosted = await SpawnAsync(config, cancellationToken).ConfigureAwait(false);
-            _processes[key] = hosted;
-            return hosted.Endpoint;
+            await slot.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (slot.Hosted is { } previous)
+                {
+                    if (previous.IsAlive) return previous.Endpoint;
+                    slot.Hosted = null;
+                    await StopAsync(previous.Process, previous.Drainer).ConfigureAwait(false);
+                }
+
+                slot.Hosted = await SpawnAsync(config, cancellationToken).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+                return slot.Hosted.Endpoint;
+            }
+            finally { slot.Gate.Release(); }
         }
         finally
         {
-            _gate.Release();
+            lock (_profiles)
+            {
+                // A canceled waiter must not retire the active owner's gate.
+                if (--slot.Callers == 0 && slot.Hosted is null && _shutdown is null)
+                {
+                    _profiles.Remove(key);
+                    slot.Gate.Dispose();
+                }
+            }
         }
     }
 
-    public async ValueTask DisposeAsync()
+    private CancellationTokenSource LinkLifetime(CancellationToken caller)
     {
-        await _gate.WaitAsync().ConfigureAwait(false);
+        lock (_profiles)
+        {
+            ObjectDisposedException.ThrowIf(_shutdown is not null, this);
+            return CancellationTokenSource.CreateLinkedTokenSource(caller, _stopping.Token);
+        }
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        lock (_profiles)
+        {
+            if (_shutdown is null)
+            {
+                var slots = _profiles.Values.ToArray();
+                _profiles.Clear();
+                _shutdown = ShutdownAsync(slots);
+            }
+            return new ValueTask(_shutdown);
+        }
+    }
+
+    private async Task ShutdownAsync(Slot[] slots)
+    {
         try
         {
-            foreach (var hosted in _processes.Values)
-            {
-                try
-                {
-                    hosted.Process.Kill(entireProcessTree: true);
-                }
-                catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException)
-                {
-                    _logger.LogDebug(ex, "opencode serve process already exited.");
-                }
-
-                await CliDrainShutdown.AwaitQuietlyAsync(hosted.Drainer, DrainTimeout, _logger).ConfigureAwait(false);
-            }
-
-            _processes.Clear();
+            await _stopping.CancelAsync().ConfigureAwait(false);
+            await Task.WhenAll(slots.Select(StopSlotAsync)).ConfigureAwait(false);
         }
         finally
         {
-            _gate.Release();
+            _http.Dispose();
+            _stopping.Dispose();
         }
+    }
+
+    private async Task StopSlotAsync(Slot slot)
+    {
+        // An interrupted startup owns its child until its cleanup has completed.
+        await slot.Gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (slot.Hosted is not { } hosted) return;
+            slot.Hosted = null;
+            await StopAsync(hosted.Process, hosted.Drainer).ConfigureAwait(false);
+        }
+        finally { slot.Gate.Release(); }
     }
 
     private async Task<HostedServe> SpawnAsync(OpencodeServeConfig config, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var (serverUrl, launchArgs) = Plan(config.LaunchArgs);
         var port = new Uri(serverUrl).Port;
 
@@ -157,7 +226,7 @@ internal sealed class OpencodeServeProcessManager : IOpencodeServeProcessManager
         }
 
         // Once the process owns pipes, the startup caller can no longer cancel
-        // the drain. AbandonAsync kills the child and waits for the readers.
+        // the drain. StopAsync kills the child and waits for the readers.
         var drainer = DrainAsync(process.StandardOutput, process.StandardError, log, logPath);
 
         var deadline = DateTime.UtcNow + StartTimeout;
@@ -183,7 +252,7 @@ internal sealed class OpencodeServeProcessManager : IOpencodeServeProcessManager
         }
         catch (Exception)
         {
-            await AbandonAsync(process, drainer).ConfigureAwait(false);
+            await StopAsync(process, drainer).ConfigureAwait(false);
             throw;
         }
     }
@@ -194,7 +263,7 @@ internal sealed class OpencodeServeProcessManager : IOpencodeServeProcessManager
     /// own credentials, and two redirected pipes is invisible to every later shutdown path — including
     /// disposal, which is how a test run ended up with an orphan outliving its host.
     /// </summary>
-    private async Task AbandonAsync(Process process, Task drainer)
+    private async Task StopAsync(Process process, Task drainer)
     {
         try
         {
@@ -204,8 +273,13 @@ internal sealed class OpencodeServeProcessManager : IOpencodeServeProcessManager
         {
             _logger.LogDebug(ex, "opencode serve child had already exited.");
         }
+        catch (Win32Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to stop opencode serve child {ProcessId}.", process.Id);
+        }
 
-        await CliDrainShutdown.AwaitQuietlyAsync(drainer, DrainTimeout, _logger).ConfigureAwait(false);
+        try { await CliDrainShutdown.AwaitQuietlyAsync(drainer, DrainTimeout, _logger).ConfigureAwait(false); }
+        finally { process.Dispose(); }
     }
 
     /// <summary>
