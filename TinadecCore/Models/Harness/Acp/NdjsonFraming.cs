@@ -35,38 +35,70 @@ internal static class NdjsonFraming
         Stream input,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
+        await foreach (var frame in ReadUtf8FramesAsync(input, cancellationToken).ConfigureAwait(false))
+            yield return WireEncoding.GetString(frame.Span);
+    }
+
+    /// <summary>
+    /// Borrows a frame until the reader advances. Most frames are slices of the read buffer.
+    /// Only a frame spanning multiple reads needs a separate assembly buffer.
+    /// </summary>
+    public static async IAsyncEnumerable<ReadOnlyMemory<byte>> ReadUtf8FramesAsync(
+        Stream input,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
         var buffer = new byte[ReadSize];
-        var frame = Array.Empty<byte>();
-        var frameLength = 0;
+        var partial = Array.Empty<byte>();
+        var length = 0;
 
         while (true)
         {
             var read = await input.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false);
             if (read <= 0)
             {
-                if (frameLength > 0)
-                {
-                    var tail = Decode(frame.AsSpan(0, frameLength));
-                    if (tail.Length > 0) yield return tail;
-                }
-
+                var tail = TrimFrame(partial.AsMemory(0, length));
+                if (!tail.IsEmpty) yield return tail;
                 yield break;
             }
 
-            var segmentStart = 0;
-            for (var index = 0; index < read; index++)
+            var start = 0;
+            while (start < read)
             {
-                if (buffer[index] != LineFeed) continue;
+                cancellationToken.ThrowIfCancellationRequested();
+                var offset = buffer.AsSpan(start, read - start).IndexOf(LineFeed);
+                if (offset < 0)
+                {
+                    Append(ref partial, ref length, buffer.AsSpan(start, read - start));
+                    break;
+                }
 
-                Append(ref frame, ref frameLength, buffer.AsSpan(segmentStart, index - segmentStart));
-                segmentStart = index + 1;
-                var line = Decode(frame.AsSpan(0, frameLength));
-                frameLength = 0;
-                if (!string.IsNullOrWhiteSpace(line)) yield return line;
+                var frame = buffer.AsMemory(start, offset);
+                start += offset + 1;
+                if (length > 0)
+                {
+                    Append(ref partial, ref length, frame.Span);
+                    frame = partial.AsMemory(0, length);
+                    length = 0;
+                }
+
+                var line = TrimFrame(frame);
+                if (!line.IsEmpty) yield return line;
             }
-
-            if (segmentStart < read) Append(ref frame, ref frameLength, buffer.AsSpan(segmentStart, read - segmentStart));
         }
+    }
+
+    private static ReadOnlyMemory<byte> TrimFrame(ReadOnlyMemory<byte> frame)
+    {
+        if (!frame.IsEmpty && frame.Span[^1] == CarriageReturn) frame = frame[..^1];
+        // Common case: JSON starts with an ASCII token. Keep the exact whitespace
+        // in non-empty frames and preserve the text reader's Unicode blank check.
+        foreach (var value in frame.Span)
+        {
+            if (value is (byte)' ' or >= 9 and <= 13) continue;
+            if (value >= 128 && string.IsNullOrWhiteSpace(WireEncoding.GetString(frame.Span))) return default;
+            return frame;
+        }
+        return default;
     }
 
     /// <summary>Writes one frame and flushes it. JSON-RPC over stdio is latency-sensitive; a buffered write would stall the peer's read loop.</summary>
@@ -79,13 +111,6 @@ internal static class NdjsonFraming
         bytes[^1] = LineFeed;
         await output.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
         await output.FlushAsync(cancellationToken).ConfigureAwait(false);
-    }
-
-    private static string Decode(ReadOnlySpan<byte> bytes)
-    {
-        var length = bytes.Length;
-        if (length > 0 && bytes[length - 1] == CarriageReturn) length--;
-        return length == 0 ? string.Empty : WireEncoding.GetString(bytes[..length]);
     }
 
     private static void Append(ref byte[] frame, ref int length, ReadOnlySpan<byte> addition)

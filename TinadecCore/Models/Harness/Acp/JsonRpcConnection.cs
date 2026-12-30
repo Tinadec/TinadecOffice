@@ -148,7 +148,7 @@ internal sealed class JsonRpcConnection
     {
         try
         {
-            await foreach (var frame in NdjsonFraming.ReadFramesAsync(_transport.Stdout, cancellationToken))
+            await foreach (var frame in NdjsonFraming.ReadUtf8FramesAsync(_transport.Stdout, cancellationToken))
             {
                 await DispatchAsync(frame, cancellationToken).ConfigureAwait(false);
             }
@@ -179,18 +179,23 @@ internal sealed class JsonRpcConnection
         }
     }
 
-    private async Task DispatchAsync(string line, CancellationToken cancellationToken)
+    private async Task DispatchAsync(ReadOnlyMemory<byte> line, CancellationToken cancellationToken)
     {
         JsonDocument document;
         try
         {
-            document = JsonDocument.Parse(line);
+            // The framing buffer is borrowed until the next MoveNext. Everything
+            // passed beyond this dispatch owns its data, including queued requests.
+            // Preserve replacement characters on malformed peer output.
+            document = System.Text.Unicode.Utf8.IsValid(line.Span)
+                ? JsonDocument.Parse(line)
+                : JsonDocument.Parse(NdjsonFraming.WireEncoding.GetString(line.Span));
         }
         catch (JsonException)
         {
             // A harness that prints a npm warning banner before its first JSON frame must not lose
             // its session for it. Anything unparseable is a diagnostic, not a fault.
-            _onDiagnostic?.Invoke(line);
+            _onDiagnostic?.Invoke(NdjsonFraming.WireEncoding.GetString(line.Span));
             return;
         }
 
@@ -199,18 +204,19 @@ internal sealed class JsonRpcConnection
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object)
             {
-                _onDiagnostic?.Invoke(line);
+                _onDiagnostic?.Invoke(NdjsonFraming.WireEncoding.GetString(line.Span));
                 return;
             }
 
-            var hasMethod = root.TryGetProperty("method", out var methodElement) && methodElement.ValueKind == JsonValueKind.String;
-            long? id = null;
-            if (root.TryGetProperty("id", out var idElement) && TryReadId(idElement, out var parsedId)) id = parsedId;
+            if (!TryReadHeader(root, out var method, out var id))
+            {
+                _onDiagnostic?.Invoke("Ignored malformed ACP method or id.");
+                return;
+            }
 
             // 1. method AND id: the peer is asking us something and needs an answer.
-            if (hasMethod && id is { } requestId)
+            if (method is not null && id is { } requestId)
             {
-                var method = methodElement.GetString()!;
                 var @params = root.TryGetProperty("params", out var parameters) ? parameters.Clone() : AcpWire.EmptyObject;
                 if (_dispatchRequestsConcurrently)
                 {
@@ -238,9 +244,9 @@ internal sealed class JsonRpcConnection
             }
 
             // 2. method only: a notification, e.g. session/update or session/cancel.
-            if (hasMethod)
+            if (method is not null)
             {
-                DeliverNotification(methodElement.GetString()!, root);
+                DeliverNotification(method, root);
                 return;
             }
 
@@ -251,7 +257,7 @@ internal sealed class JsonRpcConnection
                 return;
             }
 
-            _onDiagnostic?.Invoke(line);
+            _onDiagnostic?.Invoke(NdjsonFraming.WireEncoding.GetString(line.Span));
         }
     }
 
@@ -334,6 +340,7 @@ internal sealed class JsonRpcConnection
 
     private void DeliverNotification(string method, JsonElement root)
     {
+        if (OnNotification is null && OnMethodNotification is null) return;
         var hasParams = root.TryGetProperty("params", out var parameters);
         var cloned = hasParams ? parameters.Clone() : AcpWire.EmptyObject;
 
@@ -448,13 +455,30 @@ internal sealed class JsonRpcConnection
         CloseRequests(fault);
     }
 
-    private static bool TryReadId(JsonElement element, out long id)
+    private static bool TryReadHeader(JsonElement root, out string? method, out long? id)
     {
-        // ACP ids are integers. A string id is not accepted and not coerced: guessing here is how a
-        // response to an agent's own request gets mistaken for a reply to ours.
-        if (element.ValueKind == JsonValueKind.Number && element.TryGetInt64(out id)) return true;
-        id = 0;
-        return false;
+        method = null;
+        id = null;
+        // Invalid fields are not absent fields. In particular, dropping a bad
+        // request id would turn the request into an unsolicited notification.
+        if (root.TryGetProperty("id", out var idElement))
+        {
+            if (idElement.ValueKind != JsonValueKind.Number || !idElement.TryGetInt64(out var parsed)) return false;
+            id = parsed;
+        }
+        if (!root.TryGetProperty("method", out var name)) return true;
+        if (name.ValueKind != JsonValueKind.String) return false;
+        try
+        {
+            method = name.ValueEquals("session/update"u8) ? "session/update" : name.GetString();
+            return !string.IsNullOrEmpty(method);
+        }
+        catch (InvalidOperationException)
+        {
+            // A syntactically valid JSON string can still contain an unpaired
+            // surrogate. Ignore this envelope and keep reading the peer.
+            return false;
+        }
     }
 
     private sealed record PendingRequest(string Method, TaskCompletionSource<JsonElement> Completion)
