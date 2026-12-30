@@ -143,6 +143,33 @@ public sealed class AcpRequestLifetimeTests
     }
 
     [Fact]
+    public async Task BufferedRepliesSurviveExitBeforeTheReaderRuns()
+    {
+        await using var transport = new PipeAcpTransport();
+        var rpc = new JsonRpcConnection(transport);
+        var result = rpc.RequestAsync("last", AcpWire.EmptyObject, Long, default);
+        var failed = rpc.RequestAsync("bad", AcpWire.EmptyObject, Long, default);
+        var missing = rpc.RequestAsync("missing", AcpWire.EmptyObject, Long, default);
+        using var limit = new CancellationTokenSource(Bound);
+        await using var input = NdjsonFraming.ReadFramesAsync(transport.AgentInput, limit.Token).GetAsyncEnumerator();
+        for (var i = 0; i < 3; i++) Assert.True(await input.MoveNextAsync());
+        await NdjsonFraming.WriteFrameAsync(transport.AgentOutput, """{"id":1,"result":17}""");
+        await transport.AgentOutput.WriteAsync("""{"id":2,"error":{"code":-32602,"message":"bad parameter"}}"""u8.ToArray());
+
+        // The process wait can finish while its final stdout is still buffered.
+        transport.SimulatePeerExit();
+        await AcpTestHarness.WaitForAsync(() => rpc.Fault is not null);
+        await Assert.ThrowsAsync<AcpHarnessExitedException>(() =>
+            rpc.RequestAsync("too late", AcpWire.EmptyObject, Long, default));
+        await rpc.PumpAsync(default).WaitAsync(Bound);
+        Assert.Equal(17, (await result.WaitAsync(Bound)).GetInt32());
+        var error = await Assert.ThrowsAsync<AcpRemoteException>(() => failed.WaitAsync(Bound));
+        Assert.Contains("bad parameter", error.Message, StringComparison.Ordinal);
+        await Assert.ThrowsAsync<AcpHarnessExitedException>(() => missing.WaitAsync(Bound));
+        Assert.Equal(0, rpc.PendingCount);
+    }
+
+    [Fact]
     public async Task CallerCancellationIsNotReportedAsTimeout()
     {
         await using var transport = new BlockedTransport();

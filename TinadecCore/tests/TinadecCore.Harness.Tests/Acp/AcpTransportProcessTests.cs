@@ -26,6 +26,10 @@ public sealed class AcpTransportProcessTests : IAsyncLifetime
             try { frame = JSON.parse(line); }
             catch (error) { send({ jsonrpc: '2.0', error: { code: -32700, message: 'unparseable frame (a BOM would land here): ' + error.message } }); continue; }
             const reply = (result) => send({ jsonrpc: '2.0', id: frame.id, result });
+            if (frame.method === 'last') {
+              const body = JSON.stringify({ jsonrpc: '2.0', id: frame.id, result: { text: '完成 ✓' } });
+              return process.stdout.write(body, () => process.exit(0));
+            }
             if (frame.method === 'initialize') return reply({ protocolVersion: 1, agentCapabilities: { loadSession: true } });
             if (frame.method === 'session/new') {
               send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'node-session-1', update: { sessionUpdate: 'available_commands_update', availableCommands: [] } } });
@@ -109,6 +113,19 @@ public sealed class AcpTransportProcessTests : IAsyncLifetime
         transport.Kill();
         await transport.Exited.WaitAsync(TimeSpan.FromSeconds(10));
         await pump.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    [RequiresNodeFact]
+    public async Task RealProcess_ExitBeforePumpStarts_PreservesFinalReplyWithoutNewline()
+    {
+        await using var transport = Spawn();
+        var connection = new JsonRpcConnection(transport);
+        var result = connection.RequestAsync("last", AcpWire.EmptyObject, Generous, default);
+        await transport.Exited.WaitAsync(TimeSpan.FromSeconds(10));
+        await AcpTestHarness.WaitForAsync(() => connection.Fault is not null);
+        await connection.PumpAsync(default).WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal("完成 ✓", (await result).GetProperty("text").GetString());
+        Assert.Equal(0, connection.PendingCount);
     }
 
     [RequiresNodeFact]

@@ -80,7 +80,7 @@ internal sealed class JsonRpcConnection
         // A child that dies while its stdout handle stays inherited by a grandchild never produces
         // EOF, so end-of-stream alone cannot be the liveness signal.
         _ = _transport.Exited.ContinueWith(
-            _ => FailAllPending(new AcpHarnessExitedException(_transport.Description)),
+            _ => BeginOutputDrain(new AcpHarnessExitedException(_transport.Description)),
             CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);
@@ -414,12 +414,9 @@ internal sealed class JsonRpcConnection
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or NotSupportedException or ChannelClosedException)
         {
-            // A peer that died surfaces here before end of stream is observed. Every outstanding
-            // request has to learn the same deterministic reason from this path as from the exit
-            // path, or a caller waits on a response that can no longer arrive and reads a dead
-            // harness as a timeout.
+            // A broken stdin can also precede the last buffered stdout frame.
             var dead = new AcpHarnessExitedException(_transport.Description, ex.Message);
-            FailAllPending(dead);
+            BeginOutputDrain(dead);
             throw dead;
         }
         finally
@@ -428,10 +425,21 @@ internal sealed class JsonRpcConnection
         }
     }
 
+    private void BeginOutputDrain(Exception fault)
+    {
+        // Stop writes now. The process wait and pipe reader are scheduled
+        // independently, so an already written result can still be in stdout.
+        // EOF settles unanswered calls immediately. One deadline per connection
+        // bounds that drain even if a grandchild keeps the pipe open.
+        Interlocked.CompareExchange(ref _fault, fault, null);
+        if (Interlocked.CompareExchange(ref _requestFault, fault, null) is null)
+            _requestsClosed.CancelAfter(TimeSpan.FromMilliseconds(250));
+    }
+
     private void CloseRequests(Exception fault)
     {
-        if (Interlocked.CompareExchange(ref _requestFault, fault, null) is null)
-            _requestsClosed.Cancel();
+        Interlocked.CompareExchange(ref _requestFault, fault, null);
+        _requestsClosed.Cancel();
     }
 
     private void FailAllPending(Exception fault)
