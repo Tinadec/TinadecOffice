@@ -324,6 +324,26 @@ public sealed class AcpProtocolTests
     }
 
     [Fact]
+    public async Task MalformedRequestHeadersNeverBecomeNotificationsOrEndTheReader()
+    {
+        const string invalidId = """{"method":"session/update","id":"7","params":{"text":"request"}}""";
+        const string invalidName = """{"method":"\ud800","params":{"text":"broken"}}""";
+        const string valid = """{"method":"session/update","params":{"text":"mine"}}""";
+        await using var transport = new PipeAcpTransport();
+        await transport.AgentOutput.WriteAsync(NdjsonFraming.WireEncoding.GetBytes(string.Join("\n", invalidId, invalidName, valid)));
+        transport.AgentOutput.CompleteWrites();
+        var received = new List<string>();
+        var connection = new JsonRpcConnection(transport, Diagnose);
+        connection.OnNotification = value => received.Add(value.GetProperty("text").GetString()!);
+
+        await connection.PumpAsync(CancellationToken.None);
+
+        Assert.Equal(new[] { "mine" }, received);
+        Assert.Equal(2, Diagnostics.Count);
+        Assert.All(Diagnostics, line => Assert.Equal("Ignored malformed ACP method or id.", line));
+    }
+
+    [Fact]
     public void TextExtraction_RecursesThroughEveryContentShape()
     {
         AssertText("{\"type\":\"text\",\"text\":\"hi\"}", "hi");

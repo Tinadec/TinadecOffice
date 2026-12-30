@@ -203,14 +203,15 @@ internal sealed class JsonRpcConnection
                 return;
             }
 
-            var hasMethod = root.TryGetProperty("method", out var methodElement) && methodElement.ValueKind == JsonValueKind.String;
-            long? id = null;
-            if (root.TryGetProperty("id", out var idElement) && TryReadId(idElement, out var parsedId)) id = parsedId;
+            if (!TryReadHeader(root, out var method, out var id))
+            {
+                _onDiagnostic?.Invoke("Ignored malformed ACP method or id.");
+                return;
+            }
 
             // 1. method AND id: the peer is asking us something and needs an answer.
-            if (hasMethod && id is { } requestId)
+            if (method is not null && id is { } requestId)
             {
-                var method = methodElement.GetString()!;
                 var @params = root.TryGetProperty("params", out var parameters) ? parameters.Clone() : AcpWire.EmptyObject;
                 if (_dispatchRequestsConcurrently)
                 {
@@ -238,9 +239,9 @@ internal sealed class JsonRpcConnection
             }
 
             // 2. method only: a notification, e.g. session/update or session/cancel.
-            if (hasMethod)
+            if (method is not null)
             {
-                DeliverNotification(methodElement.GetString()!, root);
+                DeliverNotification(method, root);
                 return;
             }
 
@@ -448,13 +449,30 @@ internal sealed class JsonRpcConnection
         CloseRequests(fault);
     }
 
-    private static bool TryReadId(JsonElement element, out long id)
+    private static bool TryReadHeader(JsonElement root, out string? method, out long? id)
     {
-        // ACP ids are integers. A string id is not accepted and not coerced: guessing here is how a
-        // response to an agent's own request gets mistaken for a reply to ours.
-        if (element.ValueKind == JsonValueKind.Number && element.TryGetInt64(out id)) return true;
-        id = 0;
-        return false;
+        method = null;
+        id = null;
+        // Invalid fields are not absent fields. In particular, dropping a bad
+        // request id would turn the request into an unsolicited notification.
+        if (root.TryGetProperty("id", out var idElement))
+        {
+            if (idElement.ValueKind != JsonValueKind.Number || !idElement.TryGetInt64(out var parsed)) return false;
+            id = parsed;
+        }
+        if (!root.TryGetProperty("method", out var name)) return true;
+        if (name.ValueKind != JsonValueKind.String) return false;
+        try
+        {
+            method = name.GetString();
+            return !string.IsNullOrEmpty(method);
+        }
+        catch (InvalidOperationException)
+        {
+            // A syntactically valid JSON string can still contain an unpaired
+            // surrogate. Ignore this envelope and keep reading the peer.
+            return false;
+        }
     }
 
     private sealed record PendingRequest(string Method, TaskCompletionSource<JsonElement> Completion)
