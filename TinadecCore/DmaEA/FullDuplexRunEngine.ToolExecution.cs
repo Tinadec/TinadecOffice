@@ -1974,7 +1974,7 @@ internal sealed partial class FullDuplexRunEngine
         IReadOnlyList<string> skippedTools,
         CancellationToken cancellationToken)
     {
-        var partial = string.IsNullOrWhiteSpace(partialText) ? null : Clip(partialText.Trim(), 2000);
+        var partial = string.IsNullOrWhiteSpace(partialText) ? null : Clip(partialText.Trim(), RunInterruptedException.ExcerptLimit);
         var interruptions = task.Interruptions ??= [];
         interruptions.Add(new WorkerInterruption(task.ToolTurns.Count, Clip(steering.Content.Trim(), 2000), partial, skippedTools.Count, DateTimeOffset.UtcNow));
         if (interruptions.Count > MaxTaskInterruptions) interruptions.RemoveRange(0, interruptions.Count - MaxTaskInterruptions);
@@ -2009,7 +2009,7 @@ internal sealed partial class FullDuplexRunEngine
                     run_id = runId,
                     patch_id = interrupted.Request.PatchId,
                     redone = "step",
-                    partial_characters = interrupted.PartialText.Length
+                    partial_characters = interrupted.PartialCharacters
                 }, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
