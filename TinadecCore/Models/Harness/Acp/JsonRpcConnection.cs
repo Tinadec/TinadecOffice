@@ -148,7 +148,7 @@ internal sealed class JsonRpcConnection
     {
         try
         {
-            await foreach (var frame in NdjsonFraming.ReadFramesAsync(_transport.Stdout, cancellationToken))
+            await foreach (var frame in NdjsonFraming.ReadUtf8FramesAsync(_transport.Stdout, cancellationToken))
             {
                 await DispatchAsync(frame, cancellationToken).ConfigureAwait(false);
             }
@@ -179,18 +179,23 @@ internal sealed class JsonRpcConnection
         }
     }
 
-    private async Task DispatchAsync(string line, CancellationToken cancellationToken)
+    private async Task DispatchAsync(ReadOnlyMemory<byte> line, CancellationToken cancellationToken)
     {
         JsonDocument document;
         try
         {
-            document = JsonDocument.Parse(line);
+            // The framing buffer is borrowed until the next MoveNext. Everything
+            // passed beyond this dispatch owns its data, including queued requests.
+            // Preserve replacement characters on malformed peer output.
+            document = System.Text.Unicode.Utf8.IsValid(line.Span)
+                ? JsonDocument.Parse(line)
+                : JsonDocument.Parse(NdjsonFraming.WireEncoding.GetString(line.Span));
         }
         catch (JsonException)
         {
             // A harness that prints a npm warning banner before its first JSON frame must not lose
             // its session for it. Anything unparseable is a diagnostic, not a fault.
-            _onDiagnostic?.Invoke(line);
+            _onDiagnostic?.Invoke(NdjsonFraming.WireEncoding.GetString(line.Span));
             return;
         }
 
@@ -199,7 +204,7 @@ internal sealed class JsonRpcConnection
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object)
             {
-                _onDiagnostic?.Invoke(line);
+                _onDiagnostic?.Invoke(NdjsonFraming.WireEncoding.GetString(line.Span));
                 return;
             }
 
@@ -252,7 +257,7 @@ internal sealed class JsonRpcConnection
                 return;
             }
 
-            _onDiagnostic?.Invoke(line);
+            _onDiagnostic?.Invoke(NdjsonFraming.WireEncoding.GetString(line.Span));
         }
     }
 
@@ -335,6 +340,7 @@ internal sealed class JsonRpcConnection
 
     private void DeliverNotification(string method, JsonElement root)
     {
+        if (OnNotification is null && OnMethodNotification is null) return;
         var hasParams = root.TryGetProperty("params", out var parameters);
         var cloned = hasParams ? parameters.Clone() : AcpWire.EmptyObject;
 
@@ -464,7 +470,7 @@ internal sealed class JsonRpcConnection
         if (name.ValueKind != JsonValueKind.String) return false;
         try
         {
-            method = name.GetString();
+            method = name.ValueEquals("session/update"u8) ? "session/update" : name.GetString();
             return !string.IsNullOrEmpty(method);
         }
         catch (InvalidOperationException)

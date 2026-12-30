@@ -344,6 +344,71 @@ public sealed class AcpProtocolTests
     }
 
     [Fact]
+    public async Task BufferedUpdatesDoNotAllocateASecondDecodedFrame()
+    {
+        const int count = 1024;
+        var line = "{\"method\":\"session/update\",\"params\":{\"sessionId\":\"my-session\",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"" +
+            new string('a', 1024) + "\"}}}}\n";
+        var bytes = NdjsonFraming.WireEncoding.GetBytes(string.Concat(Enumerable.Repeat(line, count)));
+        await using var transport = new PipeAcpTransport();
+        await transport.AgentOutput.WriteAsync(bytes);
+        transport.AgentOutput.CompleteWrites();
+        var seen = 0;
+        var connection = new JsonRpcConnection(transport);
+        connection.OnNotification = _ => seen++;
+
+        // The entire input and EOF were queued before the pump started. Count allocations
+        // only inside dispatch, including the independently owned params given to observers.
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var pump = connection.PumpAsync(CancellationToken.None);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        var synchronous = pump.IsCompleted;
+        await pump;
+        Assert.True(synchronous);
+        Assert.Equal(count, seen);
+        Assert.True(allocated < 2L * bytes.Length, $"Pump allocated {allocated} bytes for {bytes.Length} input bytes");
+    }
+
+    [Fact]
+    public async Task BufferedUpdatesRetainOwnedParametersAcrossSplitFramesAndEof()
+    {
+        var large = new string('中', 19191);
+        var first = "{\"method\":\"session/update\",\"params\":{\"text\":\"开头\"}}\r\n";
+        var middle = "{\"method\":\"session/update\",\"params\":{\"text\":\"" + large + "\"}}\n";
+        var last = "{\"method\":\"session/update\",\"params\":{\"text\":\"末尾\"}}";
+        var bytes = NdjsonFraming.WireEncoding.GetBytes(first + "\u2003\n" + middle + "\t \r\n" + last);
+        await using var transport = new PipeAcpTransport();
+        await transport.AgentOutput.WriteAsync(bytes.AsMemory(0, 123));
+        await transport.AgentOutput.WriteAsync(bytes.AsMemory(123));
+        transport.AgentOutput.CompleteWrites();
+        var received = new List<JsonElement>();
+        var connection = new JsonRpcConnection(transport, Diagnose) { OnNotification = received.Add };
+
+        await connection.PumpAsync(CancellationToken.None);
+
+        Assert.Equal(new[] { "开头", large, "末尾" }, received.Select(value => value.GetProperty("text").GetString()));
+        Assert.Empty(Diagnostics);
+    }
+
+    [Fact]
+    public async Task BufferedUpdatesPreserveReplacementCharactersForBrokenUtf8()
+    {
+        var bytes = NdjsonFraming.WireEncoding.GetBytes("bad!\n{\"method\":\"session/update\",\"params\":{\"text\":\"oops!\"}}\n");
+        for (var i = 0; i < bytes.Length; i++)
+            if (bytes[i] == (byte)'!') bytes[i] = 0xff;
+        await using var transport = new PipeAcpTransport();
+        await transport.AgentOutput.WriteAsync(bytes);
+        transport.AgentOutput.CompleteWrites();
+        JsonElement received = default;
+        var connection = new JsonRpcConnection(transport, Diagnose) { OnNotification = value => received = value };
+
+        await connection.PumpAsync(CancellationToken.None);
+
+        Assert.Equal("oops\uFFFD", received.GetProperty("text").GetString());
+        Assert.Equal("bad\uFFFD", Assert.Single(Diagnostics));
+    }
+
+    [Fact]
     public void TextExtraction_RecursesThroughEveryContentShape()
     {
         AssertText("{\"type\":\"text\",\"text\":\"hi\"}", "hi");
