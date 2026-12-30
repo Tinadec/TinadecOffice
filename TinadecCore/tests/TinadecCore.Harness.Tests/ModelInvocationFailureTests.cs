@@ -33,6 +33,50 @@ public sealed class ModelInvocationFailureTests
         Assert.DoesNotContain(frames, frame => (frame.Delta ?? "").Contains("provider-secret"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SuccessfulModelIsNeverReinvokedWhenRecordingFails(bool stream)
+    {
+        var calls = 0;
+        var provider = new SequenceClient(() => new ChatResponse(new ChatMessage(ChatRole.Assistant, $"value-{++calls}")));
+        var (factory, resolver) = FactoryWithClient([Resolution(true), Resolution(true, "fallback")], provider);
+        resolver.FailFirstSuccessWrite = true;
+        var client = await factory.CreateAsync(await factory.ResolveChatAsync("chat"));
+
+        var error = await Record.ExceptionAsync(async () =>
+        {
+            ChatMessage[] messages = [new ChatMessage(ChatRole.User, "hi")];
+            if (stream) await client.GetStreamingResponseAsync(messages).ToChatResponseAsync();
+            else await client.GetResponseAsync(messages);
+        });
+
+        Assert.Equal(1, calls);
+        Assert.Equal(1, resolver.Started);
+        Assert.Empty(resolver.CompletedCategories);
+        Assert.Equal(1, provider.Disposals);
+        Assert.IsType<InvalidOperationException>(error);
+        Assert.DoesNotContain("storage-detail", error.Message);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EveryCreatedProviderIsReleasedOnCancellation(bool stream)
+    {
+        var provider = new SequenceClient(() => throw new OperationCanceledException());
+        var (factory, resolver) = FactoryWithClient([Resolution(true), Resolution(true, "unused")], provider);
+        var client = await factory.CreateAsync(await factory.ResolveChatAsync("chat"));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+        {
+            ChatMessage[] messages = [new ChatMessage(ChatRole.User, "hi")];
+            if (stream) await client.GetStreamingResponseAsync(messages).ToChatResponseAsync();
+            else await client.GetResponseAsync(messages);
+        });
+        Assert.Equal(1, resolver.Started);
+        Assert.Equal(1, provider.Disposals);
+    }
+
     [Fact]
     public async Task BufferedStreamingRetryKeepsOnlyTheSuccessfulOutputAndUsage()
     {
@@ -341,7 +385,8 @@ public sealed class ModelInvocationFailureTests
 
         public object? GetService(Type serviceType, object? serviceKey = null) => null;
 
-        public void Dispose() { }
+        public int Disposals { get; private set; }
+        public void Dispose() => Disposals++;
     }
 
     private sealed class StaticClientFactory(IChatClient client) : IAgentChatClientFactory
@@ -355,6 +400,8 @@ public sealed class ModelInvocationFailureTests
 
     private sealed class RecordingResolver(ChatResolution[] resolutions) : IAgentModelResolver
     {
+        public bool FailFirstSuccessWrite { get; set; }
+
         public List<ModelUsage> Usage { get; } = [];
 
         public int Started { get; private set; }
@@ -381,6 +428,11 @@ public sealed class ModelInvocationFailureTests
             Guid invocationId, string status, ModelUsage? usage = null, string? errorCategory = null,
             string? safeErrorMessage = null, CancellationToken cancellationToken = default)
         {
+            if (status == "succeeded" && FailFirstSuccessWrite)
+            {
+                FailFirstSuccessWrite = false;
+                throw new IOException("storage-detail");
+            }
             if (usage is not null) Usage.Add(usage);
             if (errorCategory is not null) CompletedCategories.Add(errorCategory);
             return Task.CompletedTask;

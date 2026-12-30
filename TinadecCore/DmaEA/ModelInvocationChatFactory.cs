@@ -188,7 +188,7 @@ internal sealed class ModelInvocationChatFactory : IAgentChatClientFactory
                 ? new ModelInvocationFailure(false, true, "interrupted", "A user steering message interrupted the model call.")
                 : ModelInvocationFailure.Classify(ex, callToken);
 
-        private async Task<ChatResponse> GetResponseCoreAsync(
+        private Task<ChatResponse> GetResponseCoreAsync(
             IEnumerable<ChatMessage> messages,
             ChatOptions? options,
             RunInterruptScope? interrupt,
@@ -197,6 +197,44 @@ internal sealed class ModelInvocationChatFactory : IAgentChatClientFactory
         {
             var materialized = messages as IReadOnlyList<ChatMessage> ?? messages.ToArray();
             var publish = Publisher(interrupt, partial);
+            return InvokeAsync<ChatResponse>(async (client, invocationId) =>
+            {
+                var response = publish is null
+                    ? await client.GetResponseAsync(materialized, options, cancellationToken).ConfigureAwait(false)
+                    : await ModelOutputStream.ReadAsync(client, materialized, options, invocationId, publish, cancellationToken).ConfigureAwait(false);
+                return (response, HarnessRuntimeAdapter.NormalizeUsage(response.Usage));
+            }, interrupt, cancellationToken);
+        }
+
+        private Task<IReadOnlyList<ChatResponseUpdate>> ReadStreamingAsync(
+            IEnumerable<ChatMessage> messages,
+            ChatOptions? options,
+            RunInterruptScope? interrupt,
+            CancellationToken cancellationToken)
+        {
+            var materialized = messages as IReadOnlyList<ChatMessage> ?? messages.ToArray();
+            return InvokeAsync<IReadOnlyList<ChatResponseUpdate>>(async (client, _) =>
+            {
+                // Buffer only this attempt. A failed candidate's partial text
+                // must never reach the caller's durable stream.
+                var updates = new List<ChatResponseUpdate>();
+                ModelUsage? usage = null;
+                await foreach (var update in client.GetStreamingResponseAsync(materialized, options, cancellationToken).ConfigureAwait(false))
+                {
+                    updates.Add(update);
+                    foreach (var content in update.Contents)
+                        if (content is UsageContent tokens)
+                            usage = HarnessRuntimeAdapter.AddUsage(usage, HarnessRuntimeAdapter.NormalizeUsage(tokens.Details));
+                }
+                return (updates, usage);
+            }, interrupt, cancellationToken);
+        }
+
+        private async Task<T> InvokeAsync<T>(
+            Func<IChatClient, Guid, Task<(T Response, ModelUsage? Usage)>> invoke,
+            RunInterruptScope? interrupt,
+            CancellationToken cancellationToken)
+        {
             var callId = Guid.NewGuid();
             Exception? lastError = null;
             ModelInvocationFailure? lastFailure = null;
@@ -222,17 +260,26 @@ internal sealed class ModelInvocationChatFactory : IAgentChatClientFactory
                         break;
                     }
 
+                    var received = false;
                     try
                     {
-                        var client = await _inner.CreateAsync(resolution, cancellationToken).ConfigureAwait(false);
-                        var response = publish is null
-                            ? await client.GetResponseAsync(materialized, options, cancellationToken).ConfigureAwait(false)
-                            : await ModelOutputStream.ReadAsync(client, materialized, options, invocationId, publish, cancellationToken).ConfigureAwait(false);
-                        await _resolver.CompleteInvocationAsync(invocationId, "succeeded",
-                            HarnessRuntimeAdapter.NormalizeUsage(response.Usage), cancellationToken: cancellationToken).ConfigureAwait(false);
-                        return response;
+                        using var client = await _inner.CreateAsync(resolution, cancellationToken).ConfigureAwait(false);
+                        var result = await invoke(client, invocationId).ConfigureAwait(false);
+                        cancellationToken.ThrowIfCancellationRequested();
+
+                        // From this point the model has already done its work. Bookkeeping
+                        // or client disposal must never spend another model attempt.
+                        received = true;
+                        await _resolver.CompleteInvocationAsync(invocationId, "succeeded", result.Usage,
+                            cancellationToken: CancellationToken.None).ConfigureAwait(false);
+                        cancellationToken.ThrowIfCancellationRequested();
+                        return result.Response;
                     }
-                    catch (Exception ex)
+                    catch (Exception ex) when (received && (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
+                    {
+                        throw new InvalidOperationException("The model responded, but finalizing the invocation failed.", ex);
+                    }
+                    catch (Exception ex) when (!received)
                     {
                         lastError = ex;
                         var classification = ClassifyFailure(ex, interrupt, cancellationToken);
@@ -257,75 +304,6 @@ internal sealed class ModelInvocationChatFactory : IAgentChatClientFactory
                     }
                 }
             }
-            throw new ModelInvocationExhaustedException(lastFailure?.Category, lastFailure?.SafeMessage, lastError);
-        }
-
-        private async Task<IReadOnlyList<ChatResponseUpdate>> ReadStreamingAsync(
-            IEnumerable<ChatMessage> messages,
-            ChatOptions? options,
-            RunInterruptScope? interrupt,
-            CancellationToken cancellationToken)
-        {
-            var materialized = messages as IReadOnlyList<ChatMessage> ?? messages.ToArray();
-            var callId = Guid.NewGuid();
-            Exception? lastError = null;
-            ModelInvocationFailure? lastFailure = null;
-            var attempt = 0;
-            for (var index = 0; index < _resolutions.Count; index++)
-            {
-                var resolution = _resolutions[index];
-                for (var attemptOnCandidate = 1; ; attemptOnCandidate++)
-                {
-                    var invocationId = await StartAsync(callId, ++attempt, resolution, cancellationToken).ConfigureAwait(false);
-                    if (!resolution.IsAvailable)
-                    {
-                        // The resolver may know *why* the candidate is out (a whole pool cooling down is a
-                        // different fact from one broken candidate), so carry its category when it has one.
-                        var unavailableCategory = resolution.UnavailableCategory ?? "candidate_unavailable";
-                        lastError = new ModelCandidateUnavailableException(resolution.Error ?? "Model candidate is unavailable.");
-                        lastFailure = new ModelInvocationFailure(true, false, unavailableCategory, lastError.Message);
-                        await _resolver.CompleteInvocationAsync(invocationId, "failed", errorCategory: unavailableCategory,
-                            safeErrorMessage: lastError.Message, cancellationToken: cancellationToken).ConfigureAwait(false);
-                        break;
-                    }
-
-                    try
-                    {
-                        var client = await _inner.CreateAsync(resolution, cancellationToken).ConfigureAwait(false);
-                        // Buffer only this attempt. A failed candidate's partial text
-                        // must never reach the caller's durable stream.
-                        var updates = new List<ChatResponseUpdate>();
-                        ModelUsage? usage = null;
-                        await foreach (var update in client.GetStreamingResponseAsync(materialized, options, cancellationToken).ConfigureAwait(false))
-                        {
-                            updates.Add(update);
-                            foreach (var content in update.Contents)
-                                if (content is UsageContent tokens)
-                                    usage = HarnessRuntimeAdapter.AddUsage(usage, HarnessRuntimeAdapter.NormalizeUsage(tokens.Details));
-                        }
-                        await _resolver.CompleteInvocationAsync(invocationId, "succeeded", usage, cancellationToken: cancellationToken).ConfigureAwait(false);
-                        return updates;
-                    }
-                    catch (Exception ex)
-                    {
-                        lastError = ex;
-                        var classification = ClassifyFailure(ex, interrupt, cancellationToken);
-                        await _resolver.CompleteInvocationAsync(invocationId, classification.Cancelled ? "cancelled" : "failed",
-                            errorCategory: classification.Category, safeErrorMessage: classification.SafeMessage,
-                            cancellationToken: CancellationToken.None).ConfigureAwait(false);
-                        // See GetResponseAsync: cancellation-shaped exceptions escape raw.
-                        if (classification.Cancelled || ex is OperationCanceledException) throw;
-                        lastFailure = classification;
-                        if (ShouldRetrySame(classification, attemptOnCandidate))
-                        {
-                            await Task.Delay(RetryBackoff(Math.Min(attemptOnCandidate - 1, RetryBackoffCount - 1)), cancellationToken).ConfigureAwait(false);
-                            continue;
-                        }
-                        break;   // next candidate, or the chain is exhausted
-                    }
-                }
-            }
-
             throw new ModelInvocationExhaustedException(lastFailure?.Category, lastFailure?.SafeMessage, lastError);
         }
 
