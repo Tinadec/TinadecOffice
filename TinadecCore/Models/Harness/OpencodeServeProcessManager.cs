@@ -1,7 +1,7 @@
-using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Net.Sockets;
+using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 
@@ -140,21 +140,25 @@ internal sealed class OpencodeServeProcessManager : IOpencodeServeProcessManager
         psi.Environment.Remove("TINADEC_HOST_CONTROL_TOKEN");
 
         var logPath = Path.Combine(_logDirectory, $"opencode-serve-{Environment.ProcessId}-{port}.log");
+        // A failure opening the diagnostic log must not strand an unregistered child.
+        var log = new StreamWriter(logPath, append: false, new UTF8Encoding(false), bufferSize: 16 * 1024);
         var process = new Process { StartInfo = psi };
         try
         {
             process.Start();
         }
-        catch (Win32Exception ex)
+        catch (Exception ex)
         {
-            throw new InvalidOperationException($"opencode serve binary '{config.BinaryPath}' could not be started: {ex.Message}");
+            process.Dispose();
+            log.Dispose();
+            if (ex is Win32Exception)
+                throw new InvalidOperationException($"opencode serve binary '{config.BinaryPath}' could not be started: {ex.Message}", ex);
+            throw;
         }
 
-        // The log is the only diagnosis when a server never becomes reachable, so the streams are
-        // drained to a file rather than left to fill the pipe and block the child. The drainer owns
-        // closing it: disposing here would truncate the file while a healthy server is still writing.
-        var log = File.CreateText(logPath);
-        var drainer = Task.Run(() => DrainAsync(process, log, logPath), cancellationToken);
+        // Once the process owns pipes, the startup caller can no longer cancel
+        // the drain. AbandonAsync kills the child and waits for the readers.
+        var drainer = DrainAsync(process.StandardOutput, process.StandardError, log, logPath);
 
         var deadline = DateTime.UtcNow + StartTimeout;
         try
@@ -224,20 +228,50 @@ internal sealed class OpencodeServeProcessManager : IOpencodeServeProcessManager
         return ($"http://127.0.0.1:{port}", args.Trim());
     }
 
-    private async Task DrainAsync(Process process, StreamWriter log, string logPath)
+    internal async Task DrainAsync(TextReader output, TextReader error, StreamWriter log, string logPath)
     {
-        await Task.WhenAll(DrainStreamAsync(process.StandardOutput), DrainStreamAsync(process.StandardError)).ConfigureAwait(false);
-        log.Dispose();
+        // Both pipes must be read concurrently. StreamWriter permits only one
+        // in-flight write, including a flush. Read one line ahead per pipe so
+        // bursts use its buffer, then flush on idle for live diagnostics.
+        using var writer = new SemaphoreSlim(1, 1);
+        var logFailed = false;
+        try
+        {
+            await Task.WhenAll(DrainStreamAsync(output), DrainStreamAsync(error)).ConfigureAwait(false);
+        }
+        finally
+        {
+            try { await log.DisposeAsync().ConfigureAwait(false); }
+            catch (IOException ex) { ReportLogFailure(ex); }
+        }
 
-        async Task DrainStreamAsync(StreamReader stream)
+        void ReportLogFailure(Exception ex)
+        {
+            if (logFailed) return;
+            logFailed = true;
+            _logger.LogWarning(ex, "Cannot write opencode log {LogPath}; continuing to drain process output.", logPath);
+        }
+
+        async Task DrainStreamAsync(TextReader stream)
         {
             try
             {
-                string? line;
-                while ((line = await stream.ReadLineAsync().ConfigureAwait(false)) != null)
+                var next = stream.ReadLineAsync();
+                while (await next.ConfigureAwait(false) is { } line)
                 {
-                    await log.WriteLineAsync(line).ConfigureAwait(false);
-                    await log.FlushAsync().ConfigureAwait(false);
+                    next = stream.ReadLineAsync();
+                    await writer.WaitAsync().ConfigureAwait(false);
+                    try
+                    {
+                        if (logFailed) continue;
+                        await log.WriteLineAsync(line).ConfigureAwait(false);
+                        if (!next.IsCompleted) await log.FlushAsync().ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+                    {
+                        ReportLogFailure(ex);
+                    }
+                    finally { writer.Release(); }
                 }
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException)
