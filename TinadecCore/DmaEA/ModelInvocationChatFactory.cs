@@ -139,14 +139,14 @@ internal sealed class ModelInvocationChatFactory : IAgentChatClientFactory
         {
             using var interrupt = _interrupts?.Track(_context.RunId);
             using var linked = interrupt is null ? null : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, interrupt.Token);
-            var partial = new StringBuilder();
+            var partial = interrupt is null || _output is null ? null : new InterruptedAnswer();
             try
             {
                 return await GetResponseCoreAsync(messages, options, interrupt, partial, linked?.Token ?? cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException ex) when (interrupt is { Request: { } request } && !cancellationToken.IsCancellationRequested)
             {
-                throw new RunInterruptedException(request, partial.ToString(), ex);
+                throw new RunInterruptedException(request, partial?.Excerpt ?? string.Empty, ex, partial?.Characters ?? 0);
             }
         }
 
@@ -175,13 +175,53 @@ internal sealed class ModelInvocationChatFactory : IAgentChatClientFactory
         /// Output frames as the caller publishes them, plus the answer text streamed so far (the record
         /// an interrupted agent is shown). A call the user cut off did not fail, and says so.
         /// </summary>
-        private Func<ModelOutputFrame, CancellationToken, Task>? Publisher(RunInterruptScope? interrupt, StringBuilder partial) =>
+        private Func<ModelOutputFrame, CancellationToken, Task>? Publisher(RunInterruptScope? interrupt, InterruptedAnswer? partial) =>
             _output is not { } output ? null : (frame, ct) =>
             {
-                if (frame.Kind == "delta" && frame.Channel == "text") partial.Append(frame.Delta);
                 if (frame.Kind == "failed" && interrupt is { Interrupted: true }) frame = frame with { Kind = "interrupted" };
+                if (frame.Kind is "started" or "failed") partial?.Clear();
+                if (frame.Kind == "delta" && frame.Channel == "text") partial?.Append(frame.Delta);
                 return output(frame, ct);
             };
+
+        // The worker replays only a short excerpt. Count the entire answer for
+        // diagnostics without duplicating the full provider response in memory.
+        private sealed class InterruptedAnswer
+        {
+            private readonly StringBuilder _text = new();
+            private bool _truncated;
+            public long Characters { get; private set; }
+
+            public void Clear()
+            {
+                Characters = 0;
+                _text.Clear();
+                _truncated = false;
+            }
+
+            public void Append(string? delta)
+            {
+                if (string.IsNullOrEmpty(delta)) return;
+                Characters += delta.Length;
+                if (_truncated) return;
+                var span = delta.AsSpan();
+                if (_text.Length == 0) span = span.TrimStart();
+                var take = Math.Min(span.Length, RunInterruptedException.ExcerptLimit - _text.Length);
+                _text.Append(span[..take]);
+                _truncated = !span[take..].IsWhiteSpace();
+            }
+
+            public string Excerpt
+            {
+                get
+                {
+                    if (!_truncated) return _text.ToString().TrimEnd();
+                    var count = _text.Length;
+                    if (char.IsHighSurrogate(_text[count - 1])) count--;
+                    return _text.ToString(0, count) + "…";
+                }
+            }
+        }
 
         private static ModelInvocationFailure ClassifyFailure(Exception ex, RunInterruptScope? interrupt, CancellationToken callToken) =>
             ex is OperationCanceledException && interrupt is { Interrupted: true }
@@ -192,7 +232,7 @@ internal sealed class ModelInvocationChatFactory : IAgentChatClientFactory
             IEnumerable<ChatMessage> messages,
             ChatOptions? options,
             RunInterruptScope? interrupt,
-            StringBuilder partial,
+            InterruptedAnswer? partial,
             CancellationToken cancellationToken)
         {
             var materialized = messages as IReadOnlyList<ChatMessage> ?? messages.ToArray();
@@ -338,9 +378,13 @@ internal sealed class ModelCandidateUnavailableException(string message) : Inval
 /// treats it as one and none mistakes it for a model failure; the engine redoes the step with the
 /// steering in view. Carries the request and the answer text streamed before the cut.
 /// </summary>
-internal sealed class RunInterruptedException(RunInterruptRequest request, string partialText, Exception? inner)
+internal sealed class RunInterruptedException(RunInterruptRequest request, string partialText, Exception? inner, long partialCharacters = 0)
     : OperationCanceledException("A user steering message interrupted the model call.", inner)
 {
+    internal const int ExcerptLimit = 2000;
+
+    public long PartialCharacters { get; } = partialCharacters;
+
     public RunInterruptRequest Request { get; } = request;
 
     public string PartialText { get; } = partialText;

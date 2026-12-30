@@ -77,6 +77,44 @@ public sealed class ModelInvocationFailureTests
         Assert.Equal(1, provider.Disposals);
     }
 
+    [Theory]
+    [InlineData(true, "")]
+    [InlineData(false, "Answer")]
+    public async Task InterruptedAnswerExcludesTextFromFailedAttempts(bool duringBackoff, string expected)
+    {
+        var run = Guid.NewGuid();
+        var interrupts = new RunInterruptRegistry();
+        var (factory, _) = FactoryWithClient([Resolution(true)], new PartialFailureClient(), (frame, _) =>
+        {
+            if (duringBackoff ? frame.Kind == "failed" : frame.Delta == "Answer")
+                interrupts.Request(run, new RunInterruptRequest(Guid.NewGuid(), "steer", DateTimeOffset.UtcNow));
+            return Task.CompletedTask;
+        }, interrupts, run);
+
+        var stop = await Assert.ThrowsAsync<RunInterruptedException>(() => CallAsync(factory));
+        Assert.Equal(expected, stop.PartialText);
+        Assert.Equal(expected.Length, stop.PartialCharacters);
+    }
+
+    [Fact]
+    public async Task InterruptedAnswerBoundsOnlyTheSavedExcerpt()
+    {
+        var run = Guid.NewGuid();
+        var interrupts = new RunInterruptRegistry();
+        var prefix = new string('a', 1999);
+        var answer = "   " + prefix + "🙂" + new string('b', 256 * 1024);
+        var (factory, _) = FactoryWithClient([Resolution(true)],
+            Client(() => new ChatResponse(new ChatMessage(ChatRole.Assistant, answer))), (frame, _) =>
+            {
+                if (frame.Kind == "delta")
+                    interrupts.Request(run, new RunInterruptRequest(Guid.NewGuid(), "steer", DateTimeOffset.UtcNow));
+                return Task.CompletedTask;
+            }, interrupts, run);
+        var stop = await Assert.ThrowsAsync<RunInterruptedException>(() => CallAsync(factory));
+        Assert.Equal(prefix + "…", stop.PartialText);
+        Assert.Equal(answer.Length, stop.PartialCharacters);
+    }
+
     [Fact]
     public async Task BufferedStreamingRetryKeepsOnlyTheSuccessfulOutputAndUsage()
     {
@@ -348,14 +386,15 @@ public sealed class ModelInvocationFailureTests
             throw new InvalidOperationException("The test configured no response script.")));
 
     private static (IAgentChatClientFactory, RecordingResolver) FactoryWithClient(
-        ChatResolution[] resolutions, IChatClient client, Func<ModelOutputFrame, CancellationToken, Task>? output = null)
+        ChatResolution[] resolutions, IChatClient client, Func<ModelOutputFrame, CancellationToken, Task>? output = null,
+        IRunInterrupts? interrupts = null, Guid? run = null)
     {
         var resolver = new RecordingResolver(resolutions);
         var plan = new FrozenModelPlan("fixed", "test", []);
         var context = new ModelInvocationContext(
-            Guid.NewGuid(), Guid.NewGuid(), null, null, null,
+            Guid.NewGuid(), run ?? Guid.NewGuid(), null, null, null,
             Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "test");
-        return (new ModelInvocationChatFactory(resolver, new StaticClientFactory(client), plan, context, output), resolver);
+        return (new ModelInvocationChatFactory(resolver, new StaticClientFactory(client), plan, context, output, interrupts), resolver);
     }
 
     /// <summary>A chat client whose call runs <paramref name="script"/>: returning is success, throwing is failure.</summary>
