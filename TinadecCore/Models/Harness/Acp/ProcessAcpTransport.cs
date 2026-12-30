@@ -30,6 +30,8 @@ internal sealed class ProcessAcpTransport : IAcpTransport
     private readonly Process _process;
     private readonly Task _stderrDrain;
     private readonly ILogger? _logger;
+    private readonly object _disposeGate = new();
+    private Task? _disposeTask;
     private int _killed;
 
     public string Description { get; }
@@ -38,7 +40,7 @@ internal sealed class ProcessAcpTransport : IAcpTransport
 
     public Stream Stdout { get; }
 
-    public Task Exited => _process.WaitForExitAsync();
+    public Task Exited { get; }
 
     public ProcessAcpTransport(
         string fileName,
@@ -49,7 +51,7 @@ internal sealed class ProcessAcpTransport : IAcpTransport
         ILogger? logger = null)
     {
         _logger = logger;
-        Description = $"{fileName} {string.Join(' ', argumentList)}";
+        Description = Path.GetFileName(fileName);
 
         var startInfo = new ProcessStartInfo
         {
@@ -85,12 +87,16 @@ internal sealed class ProcessAcpTransport : IAcpTransport
             throw new AcpTransportException($"ACP harness '{fileName}' could not be started: {ex.Message}.", ex);
         }
 
+        // Each wait registers a process event handler that lives until exit. A session
+        // probes this signal on every turn, so share one registration for its lifetime.
+        Exited = _process.WaitForExitAsync();
         Stdin = _process.StandardInput.BaseStream;
         Stdout = _process.StandardOutput.BaseStream;
 
         // A stderr pipe nobody reads fills, and the child blocks on its next log line: for an ACP
         // agent that means a session that stops responding with no error anywhere. Drain it.
-        _stderrDrain = Task.Run(() => DrainStderrAsync(_process, onStderr));
+        var stderr = _process.StandardError;
+        _stderrDrain = Task.Run(() => DrainStderrAsync(stderr, onStderr));
     }
 
     public void Kill()
@@ -102,33 +108,59 @@ internal sealed class ProcessAcpTransport : IAcpTransport
             // aborted session from leaving grandchildren holding the workspace.
             _process.Kill(entireProcessTree: true);
         }
-        catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException)
+        catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException or Win32Exception)
         {
             _logger?.LogDebug(ex, "ACP harness had already exited.");
         }
     }
 
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync()
     {
-        Kill();
-        try
-        {
-            _process.StandardInput.Close();
-        }
-        catch (IOException)
-        {
-        }
-
-        await CliDrainShutdown.AwaitQuietlyAsync(_stderrDrain, DrainTimeout, _logger ?? NullLogger.Instance).ConfigureAwait(false);
-        _process.Dispose();
+        lock (_disposeGate) return new ValueTask(_disposeTask ??= ShutdownAsync());
     }
 
-    private static async Task DrainStderrAsync(Process process, Action<string>? onStderr)
+    private async Task ShutdownAsync()
     {
         try
         {
-            string? line;
-            while ((line = await process.StandardError.ReadLineAsync().ConfigureAwait(false)) != null) onStderr?.Invoke(line);
+            Kill();
+            try { _process.StandardInput.Close(); }
+            catch (IOException) { }
+
+            await CliDrainShutdown.AwaitQuietlyAsync(
+                Task.WhenAll(Exited, _stderrDrain), DrainTimeout, _logger ?? NullLogger.Instance).ConfigureAwait(false);
+        }
+        finally
+        {
+            // Accessing the synchronous stream properties transfers ownership of
+            // their readers to us. Process.Dispose alone does not close them.
+            _process.StandardOutput.Dispose();
+            _process.StandardError.Dispose();
+            _process.Dispose();
+        }
+    }
+
+    private async Task DrainStderrAsync(StreamReader reader, Action<string>? onStderr)
+    {
+        try
+        {
+            if (onStderr is not null)
+            {
+                while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
+                {
+                    try { onStderr(line); }
+                    catch (Exception)
+                    {
+                        // A broken sink must not back up the child's stderr pipe.
+                        _logger?.LogDebug("ACP stderr observer failed. Discarding subsequent diagnostics.");
+                        break;
+                    }
+                }
+            }
+
+            // No consumer needs decoded lines. Stream directly, even for logs
+            // without newlines. Buffered bytes in the reader are already drained.
+            await reader.BaseStream.CopyToAsync(Stream.Null).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException)
         {

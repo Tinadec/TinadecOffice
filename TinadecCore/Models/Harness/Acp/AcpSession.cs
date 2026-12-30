@@ -170,9 +170,9 @@ internal sealed class AcpSession : IAcpAgentSession
     private StringBuilder _turnAnswer = new();
     private IAcpTurnObserver? _turnObserver;
     private long _lastProgressUtcTicks;
-    private bool _turnTextSeen;
-    private bool _turnActive;
-    private bool _cancelRequested;
+    private volatile bool _turnTextSeen;
+    private CancellationTokenSource? _turnLifetime;
+    private volatile bool _cancelRequested;
     private AcpUsageSnapshot _usage = new(null, null, null);
 
     public string SessionId { get; private set; } = "";
@@ -189,7 +189,7 @@ internal sealed class AcpSession : IAcpAgentSession
 
     public Exception? Fault => Volatile.Read(ref _fault);
 
-    private volatile Exception? _fault;
+    private Exception? _fault;
     private bool _closed;
 
     /// <summary>Selections the agent accepted, replayed after a between-turn reconnect.</summary>
@@ -312,11 +312,12 @@ internal sealed class AcpSession : IAcpAgentSession
 
     public async Task<AcpTurnResult> PromptAsync(IReadOnlyList<AcpContentBlock> prompt, IAcpTurnObserver observer, CancellationToken cancellationToken)
     {
+        using var lifetime = new CancellationTokenSource();
         lock (_gate)
         {
             if (_closed) throw Fault ?? new InvalidOperationException("ACP session is closed.");
-            if (_turnActive) throw new InvalidOperationException("ACP session already has a turn in flight.");
-            _turnActive = true;
+            if (_turnLifetime is not null) throw new InvalidOperationException("ACP session already has a turn in flight.");
+            _turnLifetime = lifetime;
             _turnObserver = observer;
             _turnAnswer = new StringBuilder();
             _turnTextSeen = false;
@@ -326,8 +327,7 @@ internal sealed class AcpSession : IAcpAgentSession
             _lastProgressUtcTicks = DateTime.UtcNow.Ticks;
         }
 
-        using var watchdog = new CancellationTokenSource();
-        var idleWatch = Task.Run(() => WatchIdleAsync(watchdog.Token));
+        _ = WatchIdleAsync(lifetime.Token);
         try
         {
             await EnsureUsableAsync(cancellationToken).ConfigureAwait(false);
@@ -384,10 +384,10 @@ internal sealed class AcpSession : IAcpAgentSession
         }
         finally
         {
-            watchdog.Cancel();
+            lifetime.Cancel();
             lock (_gate)
             {
-                _turnActive = false;
+                _turnLifetime = null;
                 _turnObserver = null;
             }
         }
@@ -480,23 +480,19 @@ internal sealed class AcpSession : IAcpAgentSession
             var since = DateTime.UtcNow - new DateTime(Interlocked.Read(ref _lastProgressUtcTicks), DateTimeKind.Utc);
             if (since < _options.TurnIdleTimeout) continue;
 
-            int pending;
-            bool active;
             lock (_gate)
             {
-                pending = _router.PendingCount;
-                active = _turnActive;
+                if (cancellationToken.IsCancellationRequested || _turnLifetime?.Token != cancellationToken) return;
+                // Waiting for a human is progress. A watcher from an earlier turn
+                // must never re-arm the new turn's idle budget.
+                if (_router.PendingCount > 0)
+                {
+                    TouchProgress();
+                    continue;
+                }
             }
 
-            // Waiting on a human is not a hang: re-arm and let the prompt's hard ceiling stay the
-            // only unbounded escape.
-            if (!active || pending > 0)
-            {
-                _ = Interlocked.Exchange(ref _lastProgressUtcTicks, DateTime.UtcNow.Ticks);
-                continue;
-            }
-
-            FailTurn(new AcpTurnIdleException(_request.HarnessId, _options.TurnIdleTimeout));
+            FailTurn(new AcpTurnIdleException(_request.HarnessId, _options.TurnIdleTimeout), cancellationToken);
             return;
         }
     }
@@ -511,44 +507,41 @@ internal sealed class AcpSession : IAcpAgentSession
 
     public async Task CancelTurnAsync(CancellationToken cancellationToken)
     {
-        IAcpTransport? transport;
         JsonRpcConnection? connection;
+        CancellationToken turn;
+        string sessionId;
         lock (_gate)
         {
-            if (!_turnActive || _closed) return;
+            if (_turnLifetime is null || _closed || _cancelRequested) return;
+            cancellationToken.ThrowIfCancellationRequested();
+            turn = _turnLifetime.Token;
             _cancelRequested = true;
-            transport = _transport;
             connection = _connection;
+            sessionId = SessionId;
         }
 
+        // The grace period includes time queued behind a blocked prompt write.
+        // End both the timer and any queued notification when THIS turn ends.
+        _ = WatchCancelGraceAsync(turn);
         if (connection is null) return;
-
-        // A notification, never a request: the in-flight session/prompt is what carries the outcome,
-        // and waiting for an answer to our own cancellation would deadlock against the turn we are
-        // trying to end. So the grace period runs in the background and the caller keeps awaiting the
-        // prompt, which settles either with stopReason 'cancelled' or with the fault this sets.
-        await connection.NotifyAsync("session/cancel", AcpWire.ToParams(new AcpSessionCancelParams(SessionId)), cancellationToken).ConfigureAwait(false);
-
-        if (transport is null) return;
-        _ = Task.Run(() =>
+        using var delivery = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, turn);
+        try
         {
-            if (SpinWaitUntil(() => !_turnActive, _options.CancelGrace)) return;
-            _logger?.LogWarning("ACP harness {Harness} did not settle the cancelled turn within {Grace}; killing the process tree.",
-                _request.HarnessId, _options.CancelGrace);
-            FailTurn(new AcpTurnCancelledStuckException(_request.HarnessId, _options.CancelGrace));
-        }, CancellationToken.None);
+            // session/cancel is a notification. Only session/prompt gets a reply.
+            await connection.NotifyAsync("session/cancel", AcpWire.ToParams(new AcpSessionCancelParams(sessionId)), delivery.Token)
+                .WaitAsync(delivery.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (turn.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            // The prompt already settled or the grace window killed its peer.
+        }
     }
 
-    private static bool SpinWaitUntil(Func<bool> condition, TimeSpan timeout)
+    private async Task WatchCancelGraceAsync(CancellationToken turn)
     {
-        var deadline = DateTime.UtcNow + timeout;
-        while (DateTime.UtcNow < deadline)
-        {
-            if (condition()) return true;
-            Thread.Sleep(20);
-        }
-
-        return condition();
+        try { await Task.Delay(_options.CancelGrace, turn).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (turn.IsCancellationRequested) { return; }
+        FailTurn(new AcpTurnCancelledStuckException(_request.HarnessId, _options.CancelGrace), turn);
     }
 
     public async Task SetModelAsync(string modelId, CancellationToken cancellationToken)
@@ -569,15 +562,24 @@ internal sealed class AcpSession : IAcpAgentSession
         return connection is null ? throw new InvalidOperationException("ACP session is not open.") : connection;
     }
 
-    private void FailTurn(Exception fault)
+    private void FailTurn(Exception fault, CancellationToken turn)
     {
+        IAcpTransport? transport;
+        IAcpTurnObserver? observer;
         lock (_gate)
         {
-            _fault ??= fault;
+            if (_closed || turn.IsCancellationRequested || _turnLifetime?.Token != turn || _fault is not null) return;
+            _fault = fault;
+            transport = _transport;
+            observer = _turnObserver;
         }
 
-        Observe(observer => observer.Diagnostic(fault.Message));
-        _transport?.Kill();
+        // Capture the failed generation under the same lock as the lifetime check.
+        // A reconnect can replace _transport before diagnostics finish.
+        _logger?.LogWarning("ACP turn ended: {Reason}", fault.Message);
+        try { observer?.Diagnostic(fault.Message); }
+        catch (Exception ex) { _logger?.LogWarning(ex, "ACP turn observer failed."); }
+        transport?.Kill();
     }
 
     private void TouchProgress() => Interlocked.Exchange(ref _lastProgressUtcTicks, DateTime.UtcNow.Ticks);
@@ -624,7 +626,7 @@ internal sealed class AcpSession : IAcpAgentSession
                 return;
         }
 
-        if (!_turnActive) return;
+        if (Volatile.Read(ref _turnLifetime) is null) return;
 
         // Child updates must never be concatenated into the parent's answer.
         if (TryParentToolCallId(update, out var parentToolCallId))
