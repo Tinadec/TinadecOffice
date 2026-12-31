@@ -539,16 +539,15 @@ jobs:
           if-no-files-found: error
           retention-days: ${{ inputs.retention_days }}
 
-      # The reusable-workflow verdict gate: an optional macOS leg that fails (or was skipped by
-      # the early-exit above) is downgraded to a warning instead of failing `needs.build.result`.
-      # A FAILED step is required so the job is visibly red in the run UI; continue-on-error on
-      # the job absorbs it, and this final step re-raises failure when the leg was required.
+      # The reusable-workflow verdict gate. `failure()` (not always()) so a healthy macOS leg
+      # never reaches it: this step only runs when the job already failed, and a
+      # continue-on-error gate downgrades that failure to a visible-but-absorbed warning.
       - name: macOS leg optional-failure gate
-        if: ${{ always() && matrix.label == 'osx-arm64' }}
+        if: ${{ failure() && matrix.label == 'osx-arm64' }}
         continue-on-error: ${{ inputs.osx_optional }}
         run: |
+          echo "::warning::macOS leg failed (osx_optional=${{ inputs.osx_optional }})."
           if [ "${{ inputs.osx_optional }}" = "true" ]; then
-            echo "::warning::macOS leg did not complete (osx_optional=true). The release continues with Windows/Linux assets; retry the failed jobs to add macOS later."
-            exit 1
+            echo "::warning::The release continues with Windows/Linux assets; retry the failed jobs to add macOS later."
           fi
           exit 1
