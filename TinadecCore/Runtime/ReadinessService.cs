@@ -367,9 +367,7 @@ public sealed class ReadinessService
         try
         {
             await using var db = await _models.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-            var routeRow = await db.Routes.AsNoTracking()
-                .SingleOrDefaultAsync(x => x.Purpose == "chat" && x.TenantId == tenant.TenantId
-                    && x.WorkspaceId == tenant.WorkspaceId && x.DeletedAt == null, cancellationToken).ConfigureAwait(false);
+            var routeRow = await ModelRouteLookup.FirstActiveAsync(db, tenant.TenantId, tenant.WorkspaceId, "chat", cancellationToken).ConfigureAwait(false);
             if (routeRow is not null)
             {
                 routeFound = true;

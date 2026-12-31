@@ -204,6 +204,41 @@ describe('Phase 10 WebAuth 3-tier admission & providers', () => {
       mode: 'local',
     });
     assert.equal(viteRes.admitted, true);
+
+    // Real browser on http://localhost:5173 -> http://127.0.0.1:48730 sends sec-fetch-site: cross-site.
+    // Both are strict loopback + Vite dev port, so loopback auto-login must still admit the write.
+    const localhostViteReq = new Request('http://127.0.0.1:48730/api/v1/configuration/documents/runtime/validate', {
+      method: 'POST',
+      headers: {
+        host: '127.0.0.1:48730',
+        origin: 'http://localhost:5173',
+        'sec-fetch-site': 'cross-site',
+      },
+    });
+    const localhostViteRes = await evaluateWebAdmission({
+      request: localhostViteReq,
+      server: fakeServer('127.0.0.1'),
+      runtime,
+      mode: 'local',
+    });
+    assert.equal(localhostViteRes.admitted, true);
+
+    // A non-Vite loopback port (e.g. a random local webpage on 9999) is NOT trusted cross-site.
+    const rogueLocalReq = new Request('http://127.0.0.1:48730/api/v1/configuration/documents/runtime/validate', {
+      method: 'POST',
+      headers: {
+        host: '127.0.0.1:48730',
+        origin: 'http://localhost:9999',
+        'sec-fetch-site': 'cross-site',
+      },
+    });
+    const rogueLocalRes = await evaluateWebAdmission({
+      request: rogueLocalReq,
+      server: fakeServer('127.0.0.1'),
+      runtime,
+      mode: 'local',
+    });
+    assert.equal(rogueLocalRes.admitted, false);
   });
 
   test('buildCorePrincipalForwardHeaders overwrites spoofed identity headers and injects server token', () => {

@@ -754,6 +754,8 @@ export interface UiPreferencesStore {
   loaded: Ref<boolean>
   loading: Ref<boolean>
   saving: Ref<boolean>
+  /** Last failed backend write (cleared on next successful write). Local optimistic drafts are rolled back. */
+  lastWriteError: Ref<string | null>
   isReducedMotion: ComputedRef<boolean>
   refresh: () => Promise<UiPreferencesDocumentDto>
   updateAppearance: (patch: Partial<UiAppearancePreferencesDto>) => Promise<UiPreferencesDocumentDto>
@@ -815,6 +817,7 @@ export function useUiPreferences(options: UseUiPreferencesOptions = {}): UiPrefe
     const panelCtl = usePanelStyles()
     const { canAccessBackend } = useHostAccess()
 
+    const lastWriteError = ref<string | null>(null)
     let syncingInternal = false
 
     function currentDocument(): UiPreferencesDocumentDto {
@@ -1121,6 +1124,8 @@ export function useUiPreferences(options: UseUiPreferencesOptions = {}): UiPrefe
         return currentDocument()
       }
 
+      const beforeAppearance = { ...appearance }
+      const beforeInteraction = { ...interaction }
       const optimistic = applyDocument({
         version: 1,
         appearance: nextAppearance,
@@ -1134,12 +1139,21 @@ export function useUiPreferences(options: UseUiPreferencesOptions = {}): UiPrefe
       }
 
       saving.value = true
+      lastWriteError.value = null
       try {
         const saved = await api.patchUiPreferences(patch)
         loaded.value = true
         return applyDocument(normalizeUiPreferencesDocument(saved, nextAppearance, nextInteraction))
-      } catch {
-        return optimistic
+      } catch (error) {
+        applyDocument({
+          version: 1,
+          appearance: beforeAppearance,
+          interaction: beforeInteraction,
+          file_path: filePath.value,
+          content_hash: contentHash.value,
+        })
+        lastWriteError.value = error instanceof Error ? error.message : String(error)
+        return currentDocument()
       } finally {
         saving.value = false
       }
@@ -1148,6 +1162,8 @@ export function useUiPreferences(options: UseUiPreferencesOptions = {}): UiPrefe
     async function replacePreferences(input: PutUiPreferencesInput): Promise<UiPreferencesDocumentDto> {
       const nextAppearance = normalizeAppearancePreferences(input.appearance)
       const nextInteraction = normalizeInteractionPreferences(input.interaction)
+      const beforeAppearance = { ...appearance }
+      const beforeInteraction = { ...interaction }
       const optimistic = applyDocument({
         version: 1,
         appearance: nextAppearance,
@@ -1161,6 +1177,7 @@ export function useUiPreferences(options: UseUiPreferencesOptions = {}): UiPrefe
       }
 
       saving.value = true
+      lastWriteError.value = null
       try {
         const saved = await api.putUiPreferences({
           ...(input.expected_content_hash != null ? { expected_content_hash: input.expected_content_hash } : {}),
@@ -1170,8 +1187,16 @@ export function useUiPreferences(options: UseUiPreferencesOptions = {}): UiPrefe
         })
         loaded.value = true
         return applyDocument(normalizeUiPreferencesDocument(saved, nextAppearance, nextInteraction))
-      } catch {
-        return optimistic
+      } catch (error) {
+        applyDocument({
+          version: 1,
+          appearance: beforeAppearance,
+          interaction: beforeInteraction,
+          file_path: filePath.value,
+          content_hash: contentHash.value,
+        })
+        lastWriteError.value = error instanceof Error ? error.message : String(error)
+        return currentDocument()
       } finally {
         saving.value = false
       }
@@ -1254,6 +1279,7 @@ export function useUiPreferences(options: UseUiPreferencesOptions = {}): UiPrefe
       loaded,
       loading,
       saving,
+      lastWriteError,
       isReducedMotion,
       refresh,
       updateAppearance,

@@ -20,6 +20,9 @@
  */
 export const PALETTE_COMBO = 'Mod+K'
 
+/** Conventional macOS / desktop gesture to open Settings (`⌘,` / `Ctrl+,`). */
+export const SETTINGS_COMBO = 'Mod+,'
+
 /** The whole modifier vocabulary. Everything below reads this list, so a combo cannot
  * be accepted by the parser and then fail to render in the footer. */
 export type Modifier = 'mod' | 'ctrl' | 'meta' | 'shift' | 'alt'

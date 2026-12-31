@@ -8,6 +8,7 @@ import type { ConfigurationDocumentDto } from '@/settings/storage'
 import { useNotifications } from '@/composables/useNotifications'
 import { useHostAccess } from '@/lib/hostAccess'
 import { detectLanguage, useMonaco } from '@/composables/useMonaco'
+import { useEditorPreferences } from '@/settings/preferences/editorTerminal'
 
 const props = withDefaults(defineProps<{ storageId?: string }>(), { storageId: 'user' })
 const emit = defineEmits<{ changed: [] }>()
@@ -16,6 +17,10 @@ const { t } = useI18n()
 const { notify, confirm } = useNotifications()
 const { canAccessBackend } = useHostAccess()
 const { getMonaco, isDark } = useMonaco()
+const editorPrefs = useEditorPreferences().preferences
+watch(editorPrefs, (p) => {
+  editor?.updateOptions({ fontSize: p.fontSize, tabSize: p.tabSize, wordWrap: p.wordWrap })
+}, { deep: true })
 
 const panelRef = ref<HTMLElement | null>(null)
 const monacoHost = ref<HTMLDivElement | null>(null)
@@ -85,11 +90,11 @@ async function initMonaco(): Promise<void> {
         ariaLabel: t('settings.tomlTitle'),
         automaticLayout: true,
         minimap: { enabled: false },
-        fontSize: 12,
+        fontSize: editorPrefs.fontSize,
         lineNumbers: 'on',
-        tabSize: 2,
+        tabSize: editorPrefs.tabSize,
         scrollBeyondLastLine: false,
-        wordWrap: 'on',
+        wordWrap: editorPrefs.wordWrap,
         padding: { top: 10 },
       })
       editor.onDidChangeModelContent(() => {

@@ -1,11 +1,16 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useMonaco } from '@/composables/useMonaco'
+import { useEditorPreferences } from '@/settings/preferences/editorTerminal'
 import type { ToolJsonSchema } from '@/settings/toolSettings'
 
 const props = defineProps<{ modelValue: string; schema?: ToolJsonSchema | null; label: string; readonly?: boolean; language?: 'json' | 'markdown'; focusPath?: string }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string]; save: [] }>()
 const { getMonaco } = useMonaco()
+const editorPrefs = useEditorPreferences().preferences
+watch(editorPrefs, (p) => {
+  editor?.updateOptions({ fontSize: p.fontSize, tabSize: p.tabSize, wordWrap: p.wordWrap })
+}, { deep: true })
 const host = ref<HTMLDivElement | null>(null)
 const fallback = ref(false)
 let disposed = false
@@ -41,8 +46,8 @@ onMounted(async () => {
     model = instance.editor.createModel(props.modelValue, props.language ?? 'json', instance.Uri.parse(modelPath))
     configureSchema()
     editor = instance.editor.create(host.value, { model, ariaLabel: props.label, readOnly: props.readonly,
-      automaticLayout: true, minimap: { enabled: false }, fontSize: 13, tabSize: 2,
-      scrollBeyondLastLine: false, wordWrap: 'on', formatOnPaste: false, padding: { top: 12 },
+      automaticLayout: true, minimap: { enabled: editorPrefs.minimap }, fontSize: editorPrefs.fontSize, tabSize: editorPrefs.tabSize,
+      scrollBeyondLastLine: false, wordWrap: editorPrefs.wordWrap, formatOnPaste: false, padding: { top: 12 },
     })
     editor.onDidChangeModelContent(() => { if (model && model.getValue() !== props.modelValue) emit('update:modelValue', model.getValue()) })
     editor.addCommand(instance.KeyMod.CtrlCmd | instance.KeyCode.KeyS, () => emit('save'))

@@ -7,6 +7,7 @@ import { detectLanguage, useMonaco } from '@/composables/useMonaco'
 import { UiButton, UiSkeleton } from '@/components/ui'
 import { useNotifications } from '@/composables/useNotifications'
 import { readFileText, type DirEntryDto, type ReadFileDataDto } from '@/lib/workspaceSearch'
+import { useEditorPreferences } from '@/settings/preferences/editorTerminal'
 
 const props = defineProps<{
   cwd: string
@@ -19,6 +20,18 @@ const emit = defineEmits<{
 
 const { t, locale } = useI18n()
 const { getMonaco, isDark } = useMonaco()
+const editorPrefs = useEditorPreferences().preferences
+watch(editorPrefs, (p) => {
+  editor?.updateOptions({
+    fontSize: p.fontSize,
+    tabSize: p.tabSize,
+    wordWrap: p.wordWrap,
+    minimap: { enabled: p.minimap },
+    lineNumbers: p.lineNumbers ? 'on' : 'off',
+    renderWhitespace: p.renderWhitespace,
+    smoothScrolling: p.smoothScrolling,
+  })
+}, { deep: true })
 const { notify } = useNotifications()
 
 const containerRef = ref<HTMLDivElement | null>(null)
@@ -91,15 +104,15 @@ async function renderEditor(): Promise<void> {
     readOnly: true,
     theme: isDark.value ? 'vs-dark' : 'vs',
     automaticLayout: true,
-    fontSize: 13,
-    lineNumbers: 'on',
-    minimap: { enabled: true },
+    fontSize: editorPrefs.fontSize,
+    lineNumbers: editorPrefs.lineNumbers ? 'on' : 'off',
+    minimap: { enabled: editorPrefs.minimap },
     scrollBeyondLastLine: false,
-    wordWrap: 'off',
-    tabSize: 2,
-    renderWhitespace: 'selection',
+    wordWrap: editorPrefs.wordWrap,
+    tabSize: editorPrefs.tabSize,
+    renderWhitespace: editorPrefs.renderWhitespace,
     bracketPairColorization: { enabled: true },
-    smoothScrolling: true,
+    smoothScrolling: editorPrefs.smoothScrolling,
   })
 }
 

@@ -1,0 +1,10 @@
+gateway_url = "http://127.0.0.1:48730"
+
+[developer]
+debug_studio_enabled = true
+
+[companion]
+capsule_reveal = 50
+capsule_style = "peek"
+capsule_width = 72
+enabled = false

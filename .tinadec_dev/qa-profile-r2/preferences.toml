@@ -1,0 +1,16 @@
+version = 1
+[appearance]
+theme = "dark"
+accent = "monochrome"
+custom_accent_hex = "#18181b"
+panel_effect = "translucent"
+panel_preset = "translucent"
+panel_opacity = 76
+panel_blur = 0
+panel_saturation = 100
+workspace_view = "grid"
+workspace_folder_tone = "amber"
+[interaction]
+workspace_drop_action = "link"
+spatial_promote_mode = "merge"
+reduced_motion = "system"

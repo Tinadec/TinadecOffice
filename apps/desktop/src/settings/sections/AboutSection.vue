@@ -91,7 +91,7 @@ onMounted(checkHealth)
     <h2>{{ t('settings.about') }}</h2>
     <AboutHero :version="desktopVersion" :development="development" />
 
-    <section class="general-settings-group about-update-card" aria-labelledby="about-update-title" data-testid="about-update-card">
+    <section class="general-settings-group about-update-card" id="setting-app-update" data-setting-id="app-update" aria-labelledby="about-update-title" data-testid="about-update-card">
       <div class="general-settings-group-heading">
         <div>
           <h3 id="about-update-title">{{ t('aboutPage.versionUpdate') }}</h3>

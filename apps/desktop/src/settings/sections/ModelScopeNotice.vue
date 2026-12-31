@@ -5,6 +5,7 @@ import { UiButton } from '@/components/ui'
 import { api } from '@/api'
 import { selectedStorage } from '@/lib/storageScope'
 import { useNotifications } from '@/composables/useNotifications'
+import { modelCatalogRevision } from '@/composables/useModelCenter'
 
 /**
  * The model center edits the user scope's models.toml. A workspace either runs on that same
@@ -60,6 +61,7 @@ async function setFollow(followUser: boolean) {
   busy.value = true
   try {
     await api.setWorkspaceModelSource(storageId, followUser)
+    modelCatalogRevision.value += 1
     notify.success(t(followUser ? 'settings.modelScope.followed' : 'settings.modelScope.detached', { name: scopeName.value }))
   } catch (error) {
     notify.error(error, { title: t('settings.modelScope.switchFailed') })

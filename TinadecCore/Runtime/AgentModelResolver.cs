@@ -192,7 +192,7 @@ internal sealed class AgentModelResolver : IAgentModelResolver
             ? new Dictionary<Guid, ModelProviderVersionRecord>()
             : await db.ProviderVersions.AsNoTracking().Where(x => versionIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct).ConfigureAwait(false);
         return new ModelCatalogSnapshot(
-            routes.GroupBy(r => r.Purpose, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal),
+            ModelRouteLookup.CanonicalRows(routes).ToDictionary(r => r.Purpose, StringComparer.Ordinal),
             routeVersions,
             candidates.ToLookup(c => c.RouteVersionId),
             providers,
@@ -929,7 +929,7 @@ internal sealed class AgentModelResolver : IAgentModelResolver
 
         var scope = _tenant.Current;
         await using var db = await _models.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var route = await db.Routes.AsNoTracking().SingleOrDefaultAsync(x => x.Purpose == purpose && x.TenantId == scope.TenantId && x.WorkspaceId == scope.WorkspaceId && x.DeletedAt == null, ct).ConfigureAwait(false)
+        var route = await ModelRouteLookup.FirstActiveAsync(db, scope.TenantId, scope.WorkspaceId, purpose, ct).ConfigureAwait(false)
             ?? throw new InvalidDataException($"Model route '{purpose}' is not configured.");
         var version = await db.RouteVersions.AsNoTracking().SingleOrDefaultAsync(x => x.Id == route.CurrentVersionId, ct).ConfigureAwait(false)
             ?? throw new InvalidDataException($"Model route '{purpose}' has no current version.");

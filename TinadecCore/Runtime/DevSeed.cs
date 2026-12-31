@@ -26,7 +26,7 @@ public static class DevSeed
         var seededChatRoute = false;
         await using (var models = await services.GetRequiredService<IDbContextFactory<ModelControlDbContext>>().CreateDbContextAsync(ct))
         {
-            var chatRoute = await models.Routes.AsNoTracking().SingleOrDefaultAsync(r => r.Purpose == "chat" && r.TenantId == tenant.TenantId && r.WorkspaceId == tenant.WorkspaceId && r.DeletedAt == null, ct);
+            var chatRoute = await ModelRouteLookup.FirstActiveAsync(models, tenant.TenantId, tenant.WorkspaceId, "chat", ct);
             if (chatRoute is null)
             {
                 var now = DateTimeOffset.UtcNow;

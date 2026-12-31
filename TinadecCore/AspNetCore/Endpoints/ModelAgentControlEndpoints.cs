@@ -108,9 +108,11 @@ public static class ModelAgentControlEndpoints
             var candidates = await models.RouteCandidates.AsNoTracking()
                 .Where(x => routeVersions.Contains(x.RouteVersionId))
                 .ToListAsync(cancellationToken).ConfigureAwait(false);
+            var canonicalRoutes = ModelRouteLookup.CanonicalRows(routes).ToList();
             foreach (var candidate in candidates.Where(x => Matches(x.ProviderInstanceId, x.Model, providerId, model)))
             {
-                var route = routes.Single(x => x.CurrentVersionId == candidate.RouteVersionId);
+                var route = canonicalRoutes.FirstOrDefault(x => x.CurrentVersionId == candidate.RouteVersionId);
+                if (route is null) continue;
                 result.Add(new ModelReferenceDto
                 {
                     ReferenceKind = "route", ReferenceId = route.Id, ReferenceKey = route.Purpose,

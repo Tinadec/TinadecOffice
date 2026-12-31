@@ -17,4 +17,14 @@ describe('model route removal', () => {
     expect(() => routesAfterModelRemoval([{ purpose: 'chat', updated_at: '', candidates: [{ provider_instance_id: 'one', model: 'm', position: 0 }] }], 'one', 'm'))
       .toThrow('model_route_requires_replacement')
   })
+  it('drops dangling candidates from deleted providers on an affected route instead of failing validation', () => {
+    const route = { purpose: 'chat', revision: 3, updated_at: '', candidates: [
+      { provider_instance_id: 'one', model: 'm', position: 0 },
+      { provider_instance_id: 'deleted-provider', model: 'ghost', position: 1 },
+      { provider_instance_id: 'two', model: 'keep', position: 2 },
+    ] }
+    expect(routesAfterModelRemoval([route], 'one', 'm', new Set(['one', 'two']))).toEqual([
+      { purpose: 'chat', revision: 3, candidates: [{ provider_instance_id: 'two', model: 'keep' }] },
+    ])
+  })
 })

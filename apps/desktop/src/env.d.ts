@@ -315,7 +315,7 @@ declare global {
       getHostStatus: () => Promise<import('./lib/hostConnection').HostConnectionStatus>;
       retryHostConnection: () => Promise<import('./lib/hostConnection').HostConnectionStatus>;
       onHostStatusChanged: (callback: (status: import('./lib/hostConnection').HostConnectionStatus) => void) => () => void;
-      getAppConfig: () => Promise<{ gateway_url: string; source: 'default' | 'user' | 'environment'; managed: boolean; close_to_tray?: boolean; launch_at_login?: boolean; companion_speak_replies?: boolean; companion_mode_enabled?: boolean; path?: string; storage?: { root: string; source: 'default' | 'desktop' | 'environment'; bootstrap_config: string; managed: boolean; local_services: boolean } }>;
+      getAppConfig: () => Promise<{ gateway_url: string; source: 'default' | 'user' | 'environment'; managed: boolean; close_to_tray?: boolean; launch_at_login?: boolean; companion_speak_replies?: boolean; companion_mode_enabled?: boolean; companion_capsule_style?: 'peek' | 'grip'; companion_capsule_reveal?: number; path?: string; storage?: { root: string; source: 'default' | 'desktop' | 'environment'; bootstrap_config: string; managed: boolean; local_services: boolean } }>;
       /** Keep the app running in the tray after the main window is closed. */
       saveCloseToTray: (enabled: boolean) => Promise<{ close_to_tray: boolean }>;
       onCloseToTrayChanged: (callback: (value: { close_to_tray: boolean }) => void) => () => void;
@@ -330,9 +330,9 @@ declare global {
       /** Show or hide the docked companion capsule (desktop.toml `[companion] enabled`). */
       saveCompanionMode: (enabled: boolean) => Promise<{ companion_mode_enabled: boolean }>;
       /** Which shape the collapsed capsule draws (desktop.toml `[companion] capsule_style`). */
-      saveCompanionCapsuleStyle: (style: 'peek' | 'grip') => Promise<{ companion_capsule_style: string }>;
+      saveCompanionCapsuleStyle: (style: 'peek' | 'grip') => Promise<{ companion_capsule_style?: string } & Record<string, unknown>>;
       /** How much of the peeking pet stays on screen (desktop.toml `[companion] capsule_reveal`). */
-      saveCompanionCapsuleReveal: (reveal: number) => Promise<{ companion_capsule_reveal: number }>;
+      saveCompanionCapsuleReveal: (reveal: number) => Promise<{ companion_capsule_reveal?: number } & Record<string, unknown>>;
       /** The companion window's own geometry gestures; other windows are rejected by the main process. */
       companion: CompanionApi;
       /** Open or focus the independent Pop-out Companion Control Window from the main workspace. */

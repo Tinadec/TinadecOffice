@@ -22,6 +22,7 @@ import type { AgentDirectoryItemDto } from '@/api'
 import type { ReasoningEffortChoice } from '@/lib/reasoningEffort'
 import type { ContextPolicyParams, ContextStrategyTier } from '@/lib/contextMemoryApi'
 import { modeCatalogRevision } from '@/composables/useAgentModesStore'
+import { modelCatalogRevision } from '@/composables/useModelCenter'
 import { useHostAccess } from '@/lib/hostAccess'
 import { isAbortError } from '@/lib/isAbortError'
 import { isConnectionLevelError, useNotifications } from '@/composables/useNotifications'
@@ -832,6 +833,7 @@ watch(() => props.initialPage, next => { if (props.open && next) selectPage(next
 // will freeze them, or the next send is rejected as mode_unavailable.
 watch(selectedStorage, () => { if (props.open) void loadCatalogs() })
 watch(modeCatalogRevision, () => { void loadCatalogs() })
+watch(modelCatalogRevision, () => { void props.defaultModel?.load() })
 watch(() => props.anchor, (anchor, previous) => {
   if (previous) anchorObserver?.unobserve(previous)
   if (anchor) anchorObserver?.observe(anchor)

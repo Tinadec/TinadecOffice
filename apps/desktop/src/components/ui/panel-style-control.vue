@@ -15,6 +15,7 @@ const { t, te } = useI18n()
 const props = defineProps<{
   label: string
   settings: PanelStyleSettings
+  hideLabel?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -186,8 +187,8 @@ function restoreRecommended(): void {
 <template>
   <div class="panel-style-control" data-testid="panel-style-control">
     <!-- Header + 1-click Restore Recommended (Frosted) -->
-    <div class="control-header">
-      <span class="control-label">{{ props.label }}</span>
+    <div class="control-header" :class="{ 'control-header--compact': props.hideLabel }">
+      <span v-if="!props.hideLabel" class="control-label">{{ props.label }}</span>
       <button
         type="button"
         class="control-restore-btn"

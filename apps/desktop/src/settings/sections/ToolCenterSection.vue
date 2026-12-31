@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Braces, Package, Server, Wrench } from '@lucide/vue'
+import { Braces, Package, Server, SlidersHorizontal, Wrench } from '@lucide/vue'
 import { UiSelectField } from '@/components/ui'
 import {
   api as baseApi,
@@ -27,6 +27,8 @@ import McpServersPanel from '@/settings/toolCenter/McpServersPanel.vue'
 import SkillsLibraryPanel from '@/settings/toolCenter/SkillsLibraryPanel.vue'
 import BuiltinToolsPanel from '@/settings/toolCenter/BuiltinToolsPanel.vue'
 import ToolsAdvancedPanel from '@/settings/toolCenter/ToolsAdvancedPanel.vue'
+import ToolBehaviorPanel from '@/settings/toolCenter/ToolBehaviorPanel.vue'
+import { settingsTabRequest } from '@/settings/reveal'
 import ContextOverlapPanel from '@/components/trajectory/ContextOverlapPanel.vue'
 import { triggerDiagnoseInComposer } from '@/lib/offlineDiagnosticReport'
 import type { ContextOverlapAuditResult, ContextOverlapPairSummary } from '@/lib/contextOverlapWinnowing'
@@ -38,6 +40,7 @@ const { notify } = useNotifications()
 
 const tabs = [
   { id: 'mcp', icon: Server, labelKey: 'toolsSettings.center.tabs.mcp' },
+  { id: 'behavior', icon: SlidersHorizontal, labelKey: 'toolsSettings.center.tabs.behavior' },
   { id: 'skills', icon: Package, labelKey: 'toolsSettings.center.tabs.skills' },
   { id: 'builtin', icon: Wrench, labelKey: 'toolsSettings.center.tabs.builtin' },
   { id: 'advanced', icon: Braces, labelKey: 'toolsSettings.center.tabs.advanced' },
@@ -162,17 +165,19 @@ async function save(): Promise<boolean> {
   error.value = ''
   stale.value = false
   try {
+    // Behavior form always edits user-level shared defaults (never scoped by projectId).
+    const targetProject = tab.value === 'behavior' ? undefined : (projectId.value || undefined)
     const saved = agentId.value
       ? await api.saveAgentToolSettings(
           agentId.value,
           validation.value.value,
           document.value.revision,
-          projectId.value || undefined,
+          targetProject,
         )
       : await api.saveToolSettingsDefaults(
           validation.value.value,
           document.value.revision,
-          projectId.value || undefined,
+          targetProject,
         )
     document.value = saved
     const formatted = formatSettings(saved.settings ?? {})
@@ -228,6 +233,13 @@ function handleDiagnoseOverlap(audit: ContextOverlapAuditResult, pair?: ContextO
   void triggerDiagnoseInComposer({ overlap: audit, selectedOverlapPair: pair ?? null })
 }
 
+async function switchTab(next: Tab): Promise<void> {
+  if (next === tab.value) return
+  if (next !== 'advanced' && !(await canLeave())) return
+  tab.value = next
+  if (next === 'behavior' && agentId.value) await selectAgent('')
+}
+
 async function onTabKeydown(event: KeyboardEvent, index: number) {
   let next = index
   if (event.key === 'ArrowRight') next = (index + 1) % tabs.length
@@ -237,10 +249,29 @@ async function onTabKeydown(event: KeyboardEvent, index: number) {
   else return
   event.preventDefault()
   const target = tabs[next]!
-  tab.value = target.id
+  await switchTab(target.id)
   await nextTick()
   window.document.getElementById(`tools-tab-${target.id}`)?.focus()
 }
+
+// Form edits update the shared JSON draft so switching between Form and Advanced JSON never forks state.
+function applyBehaviorForm(next: Record<string, unknown>) {
+  draft.value = formatSettings(next)
+}
+
+const behaviorDocumentSettings = computed(() =>
+  validation.value.value && !validation.value.issues.length
+    ? validation.value.value
+    : (document.value?.settings ?? {}),
+)
+
+watch(settingsTabRequest, async (req) => {
+  if (!req || req.section !== 'tools') return
+  const known = tabs.find(item => item.id === req.tab)
+  if (!known) return
+  await switchTab(known.id)
+  if (settingsTabRequest.value?.seq === req.seq) settingsTabRequest.value = null
+}, { immediate: true })
 
 watch(
   pendingToolId,
@@ -294,7 +325,7 @@ defineExpose({ canLeave })
         class="tool-center-tab"
         :class="{ active: tab === item.id }"
         :aria-selected="tab === item.id"
-        @click="tab = item.id"
+        @click="switchTab(item.id)"
         @keydown="onTabKeydown($event, index)"
       >
         <component :is="item.icon" :size="15" aria-hidden="true" />
@@ -307,6 +338,22 @@ defineExpose({ canLeave })
         v-if="tab === 'mcp'"
         ref="mcpPanelRef"
         :project-id="projectId || undefined"
+      />
+
+      <ToolBehaviorPanel
+        v-else-if="tab === 'behavior'"
+        :document-settings="behaviorDocumentSettings"
+        :effective-settings="effective?.settings"
+        :defaults="schema?.defaults"
+        :saving="saving"
+        :loading="loading"
+        :stale="stale"
+        :dirty="dirty"
+        :diff-count="diff.length"
+        @change="applyBehaviorForm"
+        @save="save"
+        @discard="draft = baseline"
+        @open-json="switchTab('advanced')"
       />
 
       <SkillsLibraryPanel

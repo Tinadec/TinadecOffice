@@ -11,24 +11,8 @@
  */
 import { ref, watch, type Ref } from 'vue'
 
-export type SettingsSectionKey =
-  | 'personal'
-  | 'general'
-  | 'storage'
-  | 'model'
-  | 'agentCenter'
-  | 'memoryContext'
-  | 'companions'
-  | 'tools'
-  | 'tinachat'
-  | 'archive'
-  | 'appearance'
-  | 'interaction'
-  | 'companionAvatar'
-  | 'webAccess'
-  | 'peers'
-  | 'apiDocs'
-  | 'about'
+import type { SettingsSectionKey } from '@/settings/navigation'
+export type { SettingsSectionKey } from '@/settings/navigation'
 
 export const pendingConversationId = ref<string | null>(null)
 export const pendingConversationRun = ref<string | null>(null)

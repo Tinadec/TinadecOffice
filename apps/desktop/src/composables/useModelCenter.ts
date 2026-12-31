@@ -45,6 +45,9 @@ export const MODEL_PROFILE_SPECIALTIES = [
 export const MODEL_PROFILE_TIERS: readonly ModelProfileTier[] = ['fast', 'balanced', 'deep']
 export const MODEL_PROFILE_COST_TIERS: readonly ModelCostTier[] = ['low', 'medium', 'high']
 
+/** Bumps after model/route writes or model-source switches so open model selectors re-read. */
+export const modelCatalogRevision = ref(0)
+
 /**
  * Non-destructive default ability suggestions inferred from common model families.
  * Never persisted automatically; only offered as an editable starting point.
@@ -306,6 +309,7 @@ export function useModelCenter(options: UseModelCenterOptions = {}) {
   }
 
   function notifyModelsChanged() {
+    modelCatalogRevision.value += 1
     return options.onModelsChanged?.()
   }
 
@@ -340,6 +344,7 @@ export function useModelCenter(options: UseModelCenterOptions = {}) {
         chatRoute?.revision != null ? { expected_revision: chatRoute.revision } : undefined)
       notify.success(t('settings.defaultModelSet', { model: resolvedModel ?? displayName ?? providerInstanceId }))
       await loadModelCenter()
+      await notifyModelsChanged()
     } catch (error) {
       notify.error(error instanceof Error ? error : new Error(String(error)))
     } finally {
@@ -454,6 +459,7 @@ export function useModelCenter(options: UseModelCenterOptions = {}) {
     provider: ModelCenterApiConnectionDto,
     models: string[],
     model: string | null,
+    successMessage?: string,
   ): Promise<boolean> {
     modelCenterBusy.value = true
     try {
@@ -482,7 +488,8 @@ export function useModelCenter(options: UseModelCenterOptions = {}) {
         expected_revision: provider.revision ?? undefined,
       })
       await loadModelCenter()
-      notify.success(t('settings.refreshModels'))
+      notifyModelsChanged()
+      notify.success(successMessage ?? t('settings.refreshModels'))
       return true
     } catch (error) {
       if (isModelWriteConflict(error)) {
@@ -508,20 +515,55 @@ export function useModelCenter(options: UseModelCenterOptions = {}) {
       destructive: true,
     })) return
     modelCenterBusy.value = true
+    let updatedRoutes = 0
+    let totalRouteUpdates = 0
     try {
-      // Clear every source that contributes the model so it stays gone after reload.
-      const updates = routesAfterModelRemoval(await api.listModelRoutes(), providerId, modelId)
+      // Read fresh rows before preflighting: stale cached routes can either miss a reference or
+      // fail mid-loop after other routes were already rewritten.
+      const [freshProviders, freshRoutes] = await Promise.all([api.listModelProviders(), api.listModelRoutes()])
+      const freshProvider = freshProviders.find((item) => item.id === providerId)
+      if (!freshProvider) {
+        await loadModelCenter()
+        return
+      }
+      const liveProviderIds = new Set(freshProviders.map((item) => item.id))
+      const updates = routesAfterModelRemoval(freshRoutes, providerId, modelId, liveProviderIds)
+      totalRouteUpdates = updates.length
       for (const route of updates) {
         await api.saveModelRoute(route.purpose, { candidates: route.candidates }, undefined, { expected_revision: route.revision })
+        updatedRoutes += 1
       }
-      const merged = (provider.models ?? []).filter((id) => id !== modelId)
-      const nextDefault = provider.model === modelId ? merged[0] ?? null : (provider.model ?? null)
-      await saveProviderModels(provider, merged, nextDefault)
-      await notifyModelsChanged()
+      const merged = (freshProvider.models ?? []).filter((id) => id !== modelId)
+      const nextDefault = freshProvider.model === modelId ? merged[0] ?? null : (freshProvider.model ?? null)
+      const freshConnection = {
+        ...provider,
+        driver: freshProvider.driver,
+        protocol: freshProvider.protocol,
+        display_name: freshProvider.display_name,
+        connection_kind: freshProvider.connection_kind,
+        base_url: freshProvider.base_url,
+        model: freshProvider.model,
+        models: freshProvider.models,
+        server_url: freshProvider.server_url,
+        capabilities: freshProvider.capabilities,
+        enabled: freshProvider.enabled,
+        revision: freshProvider.revision,
+      }
+      const saved = await saveProviderModels(freshConnection, merged, nextDefault, t('settings.modelRemoved', { model: modelId }))
+      if (!saved && updatedRoutes > 0) {
+        notify.warning({ title: modelId, message: t('settings.modelRemoveRoutesUpdatedProviderKept', { done: updatedRoutes, total: totalRouteUpdates }) })
+        await loadModelCenter()
+        await notifyModelsChanged()
+      }
     } catch (error) {
-      notify.error(error instanceof Error && error.message === 'model_route_requires_replacement'
-        ? new Error(t('settings.modelRouteRequiresReplacement')) : error, { title: modelId })
+      const message = error instanceof Error && error.message === 'model_route_requires_replacement'
+        ? t('settings.modelRouteRequiresReplacement')
+        : updatedRoutes > 0 && totalRouteUpdates > updatedRoutes
+          ? t('settings.modelRemovePartialFailed', { done: updatedRoutes, total: totalRouteUpdates })
+          : null
+      notify.error(message ? new Error(message) : error, { title: modelId })
       await loadModelCenter()
+      await notifyModelsChanged()
     } finally {
       modelCenterBusy.value = false
     }
@@ -624,6 +666,7 @@ export function useModelCenter(options: UseModelCenterOptions = {}) {
         })),
       }, undefined, { expected_revision: route?.revision })
       await loadModelCenter()
+      notifyModelsChanged()
       notify.success(purpose)
       return true
     } catch (error) {

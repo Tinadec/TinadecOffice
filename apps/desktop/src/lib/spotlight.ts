@@ -97,21 +97,13 @@ export interface SettingsSectionEntry {
   keywordKeys: string[]
 }
 
-export const settingsSections: readonly SettingsSectionEntry[] = [
-  { key: 'personal', labelKey: 'settings.personal', keywordKeys: ['palette.kwPersonal'] },
-  // Language now lives inside General, so its search term rides the same row.
-  { key: 'general', labelKey: 'settings.general', keywordKeys: ['palette.kwGeneral', 'palette.kwLanguage'] },
-  { key: 'model', labelKey: 'settings.model', keywordKeys: ['palette.kwModel'] },
-  { key: 'agentCenter', labelKey: 'settings.agentCenter', keywordKeys: ['palette.kwAgentCenter'] },
-  { key: 'tools', labelKey: 'settings.toolLayer', keywordKeys: ['palette.kwTools'] },
-  { key: 'tinachat', labelKey: 'tinaChat.manage', keywordKeys: ['palette.kwTinaChat'] },
-  { key: 'archive', labelKey: 'settings.archiveTrash', keywordKeys: ['palette.kwArchive'] },
-  { key: 'appearance', labelKey: 'settings.appearance', keywordKeys: ['palette.kwAppearance'] },
-  { key: 'interaction', labelKey: 'settings.interaction', keywordKeys: ['palette.kwInteraction'] },
-  { key: 'companionAvatar', labelKey: 'settings.pets', keywordKeys: ['palette.kwPets'] },
-  { key: 'apiDocs', labelKey: 'settings.apiDocs', keywordKeys: ['palette.kwApiDocs'] },
-  { key: 'about', labelKey: 'settings.about', keywordKeys: ['palette.kwAbout'] },
-]
+import { SETTINGS_SECTIONS } from '@/settings/navigation'
+
+export const settingsSections: readonly SettingsSectionEntry[] = SETTINGS_SECTIONS.map((section) => ({
+  key: section.key,
+  labelKey: section.labelKey,
+  keywordKeys: section.keywordKeys,
+}))
 
 // ── dynamic snapshots ────────────────────────────────────────────────
 

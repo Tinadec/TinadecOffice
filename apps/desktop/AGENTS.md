@@ -1,5 +1,51 @@
 # DESKTOP APP KNOWLEDGE
 
+## 2026-12-31 设置中心重构：分组导航、设置搜索、Row Kit 与稀疏工具行为表单
+
+**目标仓库与入口**：仅主线 `TinadecOffice`（Vue 3 + Electron 渲染层，`apps/web` 复用同一渲染器）。设置页仍是 hash 路由 `/settings` 的全屏双岛页面 `src/pages/SettingsPage.vue`，不是 Modal；所有 17 个原一级 `SettingsSection` key 保持不变，另新增 9 个一级分类共 **26 个一级分类**，跨页深链继续走 `src/lib/pageRequests.ts` 的一次性请求通道（`requestSettingsSection` / `requestModelProvider` / `requestAgent` / `requestTool` / `requestCompanion` 等）。
+
+**信息架构（6 组 26 项）**：唯一注册表 `src/settings/navigation.ts`（`SETTINGS_NAV_GROUPS` + `SETTINGS_SECTIONS`），分组为：
+- 偏好设置：常规、外观、交互、编辑器与代码（`editor`）、终端与 Shell（`terminal`）、快捷键（`shortcuts`）。
+- 模型与智能体：模型、智能体、记忆与上下文。
+- 工具与权限（`automation`）：工具、工具行为（`toolBehavior`）、权限与审批（`permissions`）、运行与编排（`runtimePolicy`）、上下文与记忆策略（`contextPolicy`）。
+- 伙伴与协作：伙伴、伙伴形象、TinaChat、对等设备。
+- 系统与连接：存储、Web 与远程访问、日志与诊断（`logging`）、更新与启动（`updates`）、归档。
+- 账户与支持：个人、API 文档、关于。
+
+`layout: 'form'` 与 `'workbench'` 统一 780px 居中列。`src/lib/spotlight.ts` 的 `settingsSections` 直接由同一注册表派生。默认进入分区优先取 `settingsReveal.section`，其次 `sessionStorage['tinadec.settings.lastSection']`，兜底 `general`。
+
+**设置内搜索**：
+- 内存索引 `buildSettingsSearchCandidates`（`src/settings/searchIndex.ts`）= 26 个分区 + `EXTRA_SEARCH_ROWS` + 策略字段注册表（`runtimePolicyFields.ts`）+ `TOOL_BEHAVIOR_FIELDS`（工具字段统一指向一级「工具行为」页，避免与工具中心二级 tab 产生重复候选）。匹配为分词小写多词 AND。
+- 交互：侧栏顶部一行只有「返回按钮 + 搜索框」（**没有「设置」标题文字，也没有 `Ctrl+,` 或 `Ctrl+F` 常驻键帽字样**）；`Ctrl/Cmd+F` 或 `/` 聚焦；`↑/↓`、`Enter`、`Esc` 快捷键保留。`Mod+,` 全局快捷键功能保留，但不在界面上常驻教学字样。
+- 右侧内容区 `.settings-content` **彻底透明、无背景色/模糊色带、无边框、无内边距分割**，不绑定 `settingsContentStyle`/`data-panel-effect`（毛玻璃模式也不会在内层叠出模糊色块）；已删除右侧 `.settings-content-header` 重复顶栏。没有自带 `<h2>` 的分区由 `.settings-page-title` 在文档流顶部渲染唯一一个普通 18px 标题（非吸顶、无背景）。
+
+**Row Kit 与视觉对齐（`src/settings/ui/`）**：
+- 组件：`SettingsSection.vue`、`SettingRow.vue`（13px/500 标签、`tip` 渲染 `InfoTip.vue` 悬停揭示、非默认 `modified` 时仅显示行尾 ↺ 重置按钮——**绝不渲染左侧圆点 `.sr-dot`**）、`SettingsAdvanced.vue`。
+- 样式：`ui/row-kit.css` + `ui/shell.css`。Row Kit 不使用 Vapor 组件；材质只保留在外层左侧 `.settings-nav` 岛上，右侧 `.settings-content` 背景全透明沉浸。
+
+**第二批新增分类的数据源与真实性约束**：
+- `editor` / `terminal`（`src/settings/preferences/editorTerminal.ts` + `EditorTerminalSections.vue`）：Monaco 编辑器与 xterm.js 终端偏好存 `localStorage`，已接入 `CodeViewer`、`PatchPreview`、`TomlDocumentPanel`、`ToolJsonEditor`、`TerminalView` 的实例参数和 `watch` 实时更新。
+- `permissions` / `runtimePolicy` / `contextPolicy`（`documentId="runtime"`）与 `logging`（`documentId="logging"`）：统一走 `PolicyFormSection.vue` + `tomlDocumentForm.ts`，调 Core `validateConfigurationDocument` 校验后用 `If-Match` content-hash CAS `saveConfigurationDocument`。保存用 `buildMinimalTomlDocument` 最小差异改写：表已存在时只改用户改过的键、保留所有注释和未列字段；可选表（`[approval]`、`[triggers]`、`[orchestration]`）整表缺失时 Core 会切换到宿主回退（如 `Approval=null` → `AutoApproveOptions.AutoApproveEnabled=false/MaxPerRun=5`、`TriggersPolicy.Disabled`），因此首次创建可选表会原子写入该表全部草稿值，防止漏写的兄弟键跳变（尤其不能把 `human_only_tools` 写成 `[]`）。显示值优先取文件值，缺失时取 Core loader 真实回退（`loaderDefault` / `tableAbsentValue` / 兼容 `memory.candidate_only`）。
+- `shortcuts`：只列代码里真实绑定的快捷键（`Mod+,`、`Mod+K`、设置页搜索、`Mod+S` JSON 编辑器保存、终端面板 `Ctrl+Shift+T`/`Ctrl+W`/`Ctrl+Tab`/`Ctrl+\``），不伪造改键。
+- `updates`：接 `window.tinadec.updater`（`state/check/download/install`）与 `restartApp`、`revealInFolder`（UpdaterState 字段是 `version`/`error`，不是 `latestVersion`）。
+- 已迁移到 Row Kit 的分区：`GeneralSection`、`InteractionSection`、`WebAccessSection`、`StorageSection`、工具「行为参数」面板；`AppearanceSection`/`AboutSection` 已补 `data-setting-id` 锚点与统一卡片材质 token；模型中心、智能体中心、记忆、伙伴、对等设备保持各自工作台内部结构，仅统一外层壳宽度与页头。
+
+**新增设置项与行为修复（零虚构，全部接既有后端/IPC）**：
+1. **工具行为参数表单**（`src/settings/toolBehaviorFields.ts` + `src/settings/toolCenter/ToolBehaviorPanel.vue`）：工具分区新增「行为参数」tab（`toolsSettings.center.tabs.behavior`），把原本只能在 Monaco JSON 里改的 `ToolSettingsSchema` 字段（Shell/文件与搜索/Git/Web/Browser/MCP 与技能，共 45 项）做成 Switch/Select/Number 表单。只编辑用户级共享默认 scope（`saveToolSettingsDefaults` 不带 `project_id`，带 `If-Match` revision）；在 `document.settings` 稀疏覆盖文档上只写被改字段，重置 = 删除覆盖键并剪掉空父段（回落默认），保留 `document.settings` 里表单未覆盖的其它字段。安全敏感项（`shell.allow_long_lived`、`git.allow_hooks`、`browser.allow_private_hosts`）默认收进 Advanced 折叠。数字框本地草稿在 blur/Enter 校验整数与范围后才提交（合法才改父 draft）。表单 draft 与高级 JSON 的 `draft` 字符串共享同一份状态，切换 tab 不丢；切工具二级 tab 现在也走 `canLeave` 脏检查。
+2. **伙伴胶囊样式与露出比例**（`GeneralSection.vue`）：接上此前 `0` 调用的 `window.tinadec.saveCompanionCapsuleStyle`（`peek`/`grip`）与 `saveCompanionCapsuleReveal`（`10/50/100`），仅 `isElectron` 显示；`capsule_style === 'grip'` 时条件隐藏露出比例；乐观更新 + 失败回滚。
+3. **Web 访问**（`src/settings/webAccessForm.ts` + `WebAccessSection.vue`）：
+   - 补 `session_ttl_seconds` 输入（网关允许 300–2,592,000 秒，默认 604,800）；`trust_proxy` **在「高级选项」中只读展示来源与不可写原因**（Gateway PUT schema 不接受 `trust_proxy`，不能伪造开关）。
+   - 修复「注销全部 Web 会话」原先携带整张表单 `saveSettings(true)` 覆盖未保存修改的 bug：现在只 PUT `{ revoke_existing_sessions: true }` 并先二次确认。
+   - 清除密码增加二次确认；OIDC 白名单与 Cloudflare 域名/AUD 只在对应开关开启时渲染；接入 `canLeave` 脏守卫（与 `GeneralSection` 的 Gateway 地址草稿守卫一起并入 `SettingsPage` 切分区/关窗/路由离开三处统一入口 `canLeaveActiveSection()`）。
+4. **UI 偏好失败回滚**（`src/composables/useUiPreferences.ts`）：原先 `patchPreferences`/`replacePreferences` `catch` 后静默保留乐观值，导致「恢复默认偏好」断网也弹成功 toast。现在写请求前先快照 `beforeAppearance`/`beforeInteraction`，失败回滚到快照并记录 `lastWriteError`（`InteractionSection` 据此提示同步失败，不再假报成功）。离线 `preview` 模式仍保留纯本地乐观更新。
+5. **未做（后端无对应能力，严禁伪造开关）**：全局网络代理、通知声音/勿扰、快捷键自定义改键、自动更新通道、遥测/OTel 开关、Debug Studio 开关（当前 `/debug-studio` 路由已重定向 `/` 且后端 stub）。
+
+**测试与已修正的历史文档偏差**：
+- 当前 `src/pages/SettingsPage.smoke.test.ts` 与 `src/settings/settingsCssContract.test.ts` **已不存在**（下文历史条目中的引用仅作存档，勿按旧命令执行）；`settingsNavigation.test.ts` 仅测孤立 `createSettingsLeaveGuard` 纯函数，真实路由守卫在 `usePageTransition`。
+- 新增专项测试：`src/settings/navigation.test.ts`、`toolBehaviorFields.test.ts`、`webAccessForm.test.ts`、`settingsUi.test.ts`（含 Row Kit 交互、胶囊 IPC 条件显隐、偏好失败回滚）。运行方式：`bun x vitest run <files> --pool=threads`；类型门禁 `bun run --cwd apps/desktop typecheck`。工具链一律用 Bun，不要 `npm install` 或 `npx`。
+- 工具链与 i18n 硬约束不变：`docs/ui-copy-spec.zh-CN.md`（五语同步、CRLF、`zh-CN`/`en` 单引号、其余双引号、19 个 `settings.*` 受钉键行首 4 空格及兄弟键隔离、`settings.acpPermissionWarning` 与 `settings.tuiBackendUnavailable` 必须保留在面板内）。新增文案放在独立顶层命名空间 `settingsHub` 下。
+
+
 ## 2026-11-14 原生测试发现改为目录展开
 
 桌面 `node --test` 曾用手写文件清单，`electron/companionAvatars.test.cjs`（信任发送方校验，与 issue #33 同类安全边界）不在其中，因此本地与 CI 都没有跑过它。现改为 `vitest run && node ../../scripts/run-node-tests.mjs electron scripts ../../scripts/check-dependencies.test.mjs`：`run-node-tests.mjs`（仓库根 `scripts/`）把目录展开为其内部的 `*.test.js|cjs|mjs`，所以新增测试文件自动被发现（`mainStartup.test.cjs` 那条“已加入 `package.json` 的 `node --test` 清单”的历史记录自此不再需要手工登记）。跨包的 `../../scripts/check-dependencies.test.mjs` 仍显式列出，因为 `desktop-release.yml` 只跑本包的 test，而 root 的 `test:scripts` 不在那条链上。**未验证**：本轮终端不可用，未运行 vitest / `node --test`。

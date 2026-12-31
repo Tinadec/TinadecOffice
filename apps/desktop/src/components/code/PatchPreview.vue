@@ -4,6 +4,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { api, createUserToolActionForPath, type ApprovalDto, type UserToolActionDto } from '@/api'
 import { detectLanguage, useMonaco } from '@/composables/useMonaco'
+import { useEditorPreferences } from '@/settings/preferences/editorTerminal'
 import { UiButton } from '@/components/ui'
 import { useNotifications } from '@/composables/useNotifications'
 import {
@@ -33,6 +34,12 @@ const emit = defineEmits<{
 
 const { t, te } = useI18n()
 const { getMonaco, isDark } = useMonaco()
+const editorPrefs = useEditorPreferences().preferences
+watch(editorPrefs, (p) => {
+  diffEditor?.updateOptions({ fontSize: p.fontSize })
+  diffEditor?.getOriginalEditor().getModel()?.updateOptions({ tabSize: p.tabSize })
+  diffEditor?.getModifiedEditor().getModel()?.updateOptions({ tabSize: p.tabSize })
+}, { deep: true })
 const { notify } = useNotifications()
 
 const containerRef = ref<HTMLDivElement | null>(null)
@@ -136,6 +143,8 @@ async function renderDiff(): Promise<void> {
 
   originalModel = monaco.editor.createModel(props.originalContent, language.value)
   modifiedModel = monaco.editor.createModel(props.modifiedContent, language.value)
+  originalModel.updateOptions({ tabSize: editorPrefs.tabSize })
+  modifiedModel.updateOptions({ tabSize: editorPrefs.tabSize })
 
   if (diffEditor) {
     diffEditor.setModel({ original: originalModel, modified: modifiedModel })
@@ -147,7 +156,7 @@ async function renderDiff(): Promise<void> {
     readOnly: true,
     theme: isDark.value ? 'vs-dark' : 'vs',
     automaticLayout: true,
-    fontSize: 13,
+    fontSize: editorPrefs.fontSize,
     renderSideBySide: true,
     minimap: { enabled: false },
     scrollBeyondLastLine: false,

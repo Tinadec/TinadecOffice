@@ -207,13 +207,7 @@ public static class LiveExplainerEndpoints
         string? explicitModel = null;
         await using (var db = await modelDbFactory.CreateDbContextAsync(ct).ConfigureAwait(false))
         {
-            var route = await db.Routes.AsNoTracking()
-                .SingleOrDefaultAsync(
-                    x => x.Purpose == LiveExplainerModelSlot.Purpose
-                        && x.TenantId == scope.TenantId
-                        && x.WorkspaceId == scope.WorkspaceId
-                        && x.DeletedAt == null,
-                    ct)
+            var route = await ModelRouteLookup.FirstActiveAsync(db, scope.TenantId, scope.WorkspaceId, LiveExplainerModelSlot.Purpose, ct)
                 .ConfigureAwait(false);
             if (route is not null)
             {
@@ -252,13 +246,7 @@ public static class LiveExplainerEndpoints
         CancellationToken ct)
     {
         await using var db = await modelDbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var route = await db.Routes
-            .SingleOrDefaultAsync(
-                x => x.Purpose == LiveExplainerModelSlot.Purpose
-                    && x.TenantId == scope.TenantId
-                    && x.WorkspaceId == scope.WorkspaceId
-                    && x.DeletedAt == null,
-                ct)
+        var route = await ModelRouteLookup.FirstActiveAsync(db, scope.TenantId, scope.WorkspaceId, LiveExplainerModelSlot.Purpose, ct)
             .ConfigureAwait(false);
         if (route is null) return;
 

@@ -1,0 +1,46 @@
+{
+  "viewport": {
+    "width": 1223,
+    "height": 735
+  },
+  "assertions": {
+    "general": {
+      "hasCloseSwitch": true,
+      "closeSwitchChecked": "true",
+      "rowHasDot": false,
+      "rowHtmlSnippet": "<div class=\"sr-row-main\"><div class=\"sr-row-label-block\"><label for=\"close-to-tray\" class=\"sr-row-label\"><span class=\"sr-row-label-text\">关闭窗口后保持运行</span><span data-v-5240a104=\"\" class=\"relative inline-flex items-center align-middle\"><button data-v-5240a104=\"\" ",
+      "rightHeaderCount": 0,
+      "navTopText": "",
+      "navTopHasCtrlComma": false,
+      "contentBackground": "rgba(0, 0, 0, 0)",
+      "contentBackdropFilter": "none",
+      "contentBorderWidth": "0px",
+      "contentBorderRadius": "0px",
+      "h2Texts": [
+        {
+          "text": "常规",
+          "pos": "static",
+          "bg": "rgba(0, 0, 0, 0)"
+        }
+      ],
+      "navBtnCount": 26,
+      "navGroupCount": 6
+    },
+    "blurMaterialContent": {
+      "bg": "rgba(0, 0, 0, 0)",
+      "backdropFilter": "none",
+      "inlineStyle": null,
+      "hasDataPanelEffect": false
+    }
+  },
+  "screenshots": [
+    "C:\\git\\agent\\TinadecOffice\\.tinadec_dev\\evidence\\2026-12-31-settings-round2\\01-general-dark-1223x735.png",
+    "C:\\git\\agent\\TinadecOffice\\.tinadec_dev\\evidence\\2026-12-31-settings-round2\\02-general-blur-material-1223x735.png",
+    "C:\\git\\agent\\TinadecOffice\\.tinadec_dev\\evidence\\2026-12-31-settings-round2\\03-permissions-1223x735.png",
+    "C:\\git\\agent\\TinadecOffice\\.tinadec_dev\\evidence\\2026-12-31-settings-round2\\04-runtime-policy-1223x735.png",
+    "C:\\git\\agent\\TinadecOffice\\.tinadec_dev\\evidence\\2026-12-31-settings-round2\\05-context-policy-1223x735.png",
+    "C:\\git\\agent\\TinadecOffice\\.tinadec_dev\\evidence\\2026-12-31-settings-round2\\06-tool-behavior-1223x735.png",
+    "C:\\git\\agent\\TinadecOffice\\.tinadec_dev\\evidence\\2026-12-31-settings-round2\\07-shortcuts-1223x735.png",
+    "C:\\git\\agent\\TinadecOffice\\.tinadec_dev\\evidence\\2026-12-31-settings-round2\\08-updates-1223x735.png"
+  ]
+}

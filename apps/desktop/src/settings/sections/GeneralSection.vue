@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Radar, RefreshCw, Save, ShieldCheck } from '@lucide/vue'
-import { UiBadge, UiButton, UiInput, UiLabel, UiSelectField, UiSwitch } from '@/components/ui'
-import InfoTip from '@/components/ui/InfoTip.vue'
+import { Radar, RotateCcw, Save, ShieldCheck } from '@lucide/vue'
+import { UiButton, UiInput, UiSelectField, UiSwitch } from '@/components/ui'
 import { api as baseApi } from '@/api'
 import { scopedApi } from '@/lib/storageScope'
 const api = scopedApi(baseApi, () => 'user')
 import { useNotifications } from '@/composables/useNotifications'
 import { useConnection } from '@/composables/useConnection'
+import { useHostAccess } from '@/lib/hostAccess'
 import { getDispatchPref, setDispatchPref, type DispatchPref } from '@/lib/dispatchPref'
 import {
   CONVERSATION_FLOW_PRESETS,
@@ -17,33 +17,23 @@ import {
   type ConversationFlowPreset,
 } from '@/lib/conversationFlowStyle'
 import { SUPPORTED_LOCALES, setInterfaceLocale, type SupportedLocale } from '@/i18n'
+import SettingsSection from '@/settings/ui/SettingsSection.vue'
+import SettingRow from '@/settings/ui/SettingRow.vue'
 
-/**
- * General section extracted from SettingsPage (D7.2).
- *
- * Owns: Gateway connection config (Electron appConfig IPC), dispatch
- * behavior preferences (localStorage via dispatchPref), the interface
- * language (localStorage `tinadec-locale`, the key i18n.ts reads on boot), and
- * the window/tray preference in desktop.toml.
- * Workspace defaults remain Core-owned and are managed from Agent Center.
- */
+const DEFAULT_ENTER_PREF: DispatchPref = 'queued'
+const DEFAULT_FLOW_PRESET: ConversationFlowPreset = 'rich'
+
 const { t, locale } = useI18n()
-const { items: notificationItems, notify, banner, status, confirm: dismissConfirm, dismiss: dismissNotification, dismissByKey } =
+const { items: notificationItems, notify, banner, status, confirm, dismiss: dismissNotification, dismissByKey } =
   useNotifications()
 const { businessReady, hostStatus, retryConnection, syncConnectionNotifications } = useConnection()
+const { isElectron } = useHostAccess()
 
-/**
- * Switch the interface language. Every non-default bundle is a separate chunk now, so the switch waits
- * for it: setting `locale` first would repaint the window in a language whose bundle is still in flight.
- * The stored key is written only after the bundle arrives, so another window never switches to a
- * language this one could not load either.
- */
 async function setLocale(lang: SupportedLocale): Promise<void> {
   if (!(await setInterfaceLocale(lang))) return
   localStorage.setItem('tinadec-locale', lang)
 }
 
-/** Each language is named in itself, so a reader finds theirs whatever the interface is in now. */
 const languageOptions = SUPPORTED_LOCALES.map((code) => ({ code, label: t('common.languageName', {}, { locale: code }) }))
 
 interface DesktopAppConfig {
@@ -54,6 +44,8 @@ interface DesktopAppConfig {
   close_to_tray?: boolean
   launch_at_login?: boolean
   companion_mode_enabled?: boolean
+  companion_capsule_style?: 'peek' | 'grip'
+  companion_capsule_reveal?: number
   companion_speak_replies?: boolean
 }
 
@@ -63,33 +55,50 @@ const gatewayConfigBusy = ref(false)
 const gatewayConnectionState = ref<'idle' | 'testing' | 'ready' | 'failed'>('idle')
 const enterPrefDraft = ref<DispatchPref>(getDispatchPref())
 
-/** desktop.toml `[window] close_to_tray`: closing the main window hides it to the tray. */
 const closeToTray = ref(false)
 const closeToTrayBusy = ref(false)
-/** desktop.toml `[window] launch_at_login`: start at sign-in, the other half of running unattended. */
 const launchAtLogin = ref(false)
 const launchAtLoginBusy = ref(false)
-
-/** desktop.toml `[companion] enabled`: the docked capsule that expands into a panel. */
 const companionMode = ref(false)
 const companionModeBusy = ref(false)
-/** Reads new companion replies aloud; off by default so a companion never starts talking unasked. */
+const capsuleStyle = ref<'peek' | 'grip'>('peek')
+const capsuleStyleBusy = ref(false)
+const capsuleReveal = ref(50)
+const capsuleRevealBusy = ref(false)
 const speakReplies = ref(false)
 const speakRepliesBusy = ref(false)
 
+const savedGatewayUrl = computed(() => appConfig.value.gateway_url)
+const isGatewayDirty = computed(() =>
+  !appConfig.value.managed && !isSameGatewayUrl(gatewayUrlDraft.value, savedGatewayUrl.value),
+)
+
+const gatewaySourceLabel = computed(() => `${t('settings.gatewayConfigSource')}: ${t(`settings.gatewaySource_${appConfig.value.source}`)}`)
+const gatewayStatusLabel = computed(() => {
+  if (gatewayConnectionState.value === 'testing') return t('settings.gatewayTesting')
+  if (gatewayConnectionState.value === 'ready') return t('settings.gatewayConnected')
+  if (gatewayConnectionState.value === 'failed') return t('settings.gatewayUnreachable')
+  return undefined
+})
+
 async function loadAppConfig(): Promise<void> {
-  appConfig.value = await window.tinadec.getAppConfig()
-  gatewayUrlDraft.value = appConfig.value.gateway_url
-  closeToTray.value = appConfig.value.close_to_tray === true
-  launchAtLogin.value = appConfig.value.launch_at_login === true
-  companionMode.value = appConfig.value.companion_mode_enabled === true
-  speakReplies.value = appConfig.value.companion_speak_replies === true
+  if (!window.tinadec?.getAppConfig) return
+  try {
+    appConfig.value = await window.tinadec.getAppConfig()
+    gatewayUrlDraft.value = appConfig.value.gateway_url
+    closeToTray.value = appConfig.value.close_to_tray === true
+    launchAtLogin.value = appConfig.value.launch_at_login === true
+    companionMode.value = appConfig.value.companion_mode_enabled === true
+    capsuleStyle.value = appConfig.value.companion_capsule_style === 'grip' ? 'grip' : 'peek'
+    capsuleReveal.value = [10, 50, 100].includes(Number(appConfig.value.companion_capsule_reveal))
+      ? Number(appConfig.value.companion_capsule_reveal)
+      : 50
+    speakReplies.value = appConfig.value.companion_speak_replies === true
+  } catch {
+    // Keep local defaults when the host bridge is unavailable (e.g. bare Vite preview).
+  }
 }
 
-/**
- * The tray checkbox writes the same preference, so a change made there arrives as a broadcast while
- * this section is mounted. Both sides read the stored value back instead of assuming the write won.
- */
 async function setCloseToTray(enabled: boolean): Promise<void> {
   if (closeToTrayBusy.value) return
   const previous = closeToTray.value
@@ -105,10 +114,6 @@ async function setCloseToTray(enabled: boolean): Promise<void> {
   }
 }
 
-/**
- * The stored flag and the OS login item are two records of one intent; the main process writes both
- * and answers with the stored value, so this reads it back instead of trusting the toggle.
- */
 async function setLaunchAtLogin(enabled: boolean): Promise<void> {
   if (launchAtLoginBusy.value) return
   const previous = launchAtLogin.value
@@ -139,10 +144,6 @@ async function setSpeakReplies(enabled: boolean): Promise<void> {
   }
 }
 
-/**
- * The flag is stored first and the window is created from it, so a failure to show the window
- * arrives as a rejected call instead of a stored preference that silently does nothing.
- */
 async function setCompanionMode(enabled: boolean): Promise<void> {
   if (companionModeBusy.value) return
   const previous = companionMode.value
@@ -158,7 +159,41 @@ async function setCompanionMode(enabled: boolean): Promise<void> {
   }
 }
 
-/** The same rules the main process enforces, worded in the interface language before the IPC call. */
+async function setCapsuleStyle(style: 'peek' | 'grip'): Promise<void> {
+  if (capsuleStyleBusy.value || style === capsuleStyle.value) return
+  const previous = capsuleStyle.value
+  capsuleStyle.value = style
+  capsuleStyleBusy.value = true
+  try {
+    const result = await window.tinadec.saveCompanionCapsuleStyle(style)
+    if (result.companion_capsule_style === 'grip' || result.companion_capsule_style === 'peek') {
+      capsuleStyle.value = result.companion_capsule_style
+    }
+  } catch (error) {
+    capsuleStyle.value = previous
+    notify.error(error, { title: t('settingsHub.capsuleSaveFailed') })
+  } finally {
+    capsuleStyleBusy.value = false
+  }
+}
+
+async function setCapsuleReveal(reveal: number): Promise<void> {
+  if (capsuleRevealBusy.value || reveal === capsuleReveal.value) return
+  const previous = capsuleReveal.value
+  capsuleReveal.value = reveal
+  capsuleRevealBusy.value = true
+  try {
+    const result = await window.tinadec.saveCompanionCapsuleReveal(reveal)
+    const next = Number(result.companion_capsule_reveal)
+    if ([10, 50, 100].includes(next)) capsuleReveal.value = next
+  } catch (error) {
+    capsuleReveal.value = previous
+    notify.error(error, { title: t('settingsHub.capsuleSaveFailed') })
+  } finally {
+    capsuleRevealBusy.value = false
+  }
+}
+
 function normalizedGatewayDraft(): string {
   let url: URL
   try { url = new URL(gatewayUrlDraft.value.trim()) } catch { throw new Error(t('settings.gatewayUrlInvalid')) }
@@ -216,7 +251,6 @@ async function testGatewayConnection(): Promise<void> {
     gatewayConnectionState.value = 'ready'
     notify.success({ message: t('settings.gatewayConnectionReady'), source: 'gateway' })
   } catch (error) {
-    // The browser's own wording ("Failed to fetch", a timeout) stays as detail under a translated message.
     gatewayConnectionState.value = 'failed'
     status.error(error, { key: 'gateway-config', source: 'gateway', title: t('settings.gatewayConnectionFailed') })
   }
@@ -231,7 +265,6 @@ async function saveGatewayConfiguration(): Promise<void> {
     return
   }
   gatewayConfigBusy.value = true
-  dismissByKey('gateway-config')
   try {
     appConfig.value = await window.tinadec.saveGatewayUrl(gatewayUrlDraft.value)
     gatewayUrlDraft.value = appConfig.value.gateway_url
@@ -329,19 +362,12 @@ function onEnterPrefChange(value: string): void {
   setDispatchPref(value as DispatchPref)
 }
 
-/**
- * How much of a run's work the conversation shows, as one five-step ladder. The control is a
- * segmented switch of density words, and the line underneath describes only the chosen step:
- * five parallel descriptions read as five recommendations rather than one setting.
- */
 const flowStyleOptions = CONVERSATION_FLOW_PRESETS.map((entry) => entry.preset)
-const flowStyleDescription = computed(() => t(`settings.conversationFlowPresets.${conversationFlowPreset.value}.summary`))
 
 function chooseFlowStyle(next: ConversationFlowPreset): void {
   setConversationFlowPreset(next)
 }
 
-/** Segmented keys: the arrows move the choice and the focus together, as a radio group does. */
 function onFlowStyleKeydown(event: KeyboardEvent, index: number): void {
   const step = event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1
     : event.key === 'ArrowUp' || event.key === 'ArrowLeft' ? -1
@@ -354,18 +380,30 @@ function onFlowStyleKeydown(event: KeyboardEvent, index: number): void {
   radios?.[next]?.focus()
 }
 
+async function canLeave(): Promise<boolean> {
+  if (!isGatewayDirty.value) return true
+  const discard = await confirm({
+    title: t('settingsHub.unsavedGatewayTitle'),
+    message: t('settingsHub.unsavedGatewayMessage'),
+    confirmLabel: t('toolsSettings.discard'),
+    destructive: true,
+  })
+  if (discard) gatewayUrlDraft.value = savedGatewayUrl.value
+  return discard
+}
+
 let disposeCloseToTray: (() => void) | undefined
 let disposeLaunchAtLogin: (() => void) | undefined
 let disposeSpeakReplies: (() => void) | undefined
 onMounted(() => {
   void loadAppConfig()
-  disposeCloseToTray = window.tinadec.onCloseToTrayChanged(({ close_to_tray }) => {
+  disposeCloseToTray = window.tinadec?.onCloseToTrayChanged?.(({ close_to_tray }) => {
     closeToTray.value = close_to_tray === true
   })
-  disposeLaunchAtLogin = window.tinadec.onLaunchAtLoginChanged(({ launch_at_login }) => {
+  disposeLaunchAtLogin = window.tinadec?.onLaunchAtLoginChanged?.(({ launch_at_login }) => {
     launchAtLogin.value = launch_at_login === true
   })
-  disposeSpeakReplies = window.tinadec.onCompanionSpeakRepliesChanged(({ speak_replies }) => {
+  disposeSpeakReplies = window.tinadec?.onCompanionSpeakRepliesChanged?.(({ speak_replies }) => {
     speakReplies.value = speak_replies === true
   })
 })
@@ -379,129 +417,50 @@ onUnmounted(() => {
   disposeSpeakReplies = undefined
 })
 
-// Re-exported for template type inference only.
-void dismissConfirm
+defineExpose({ canLeave })
 </script>
 
 <template>
-  <div>
-    <div class="general-settings-heading">
-      <div>
-        <h2>{{ t('settings.general') }}</h2>
-      </div>
-    </div>
-
-    <section class="general-settings-group" aria-labelledby="gateway-settings-title">
-      <div class="general-settings-group-heading">
-        <div>
-          <h3 id="gateway-settings-title">{{ t('settings.gatewayConnection') }}</h3>
-        </div>
-        <UiBadge :variant="gatewayConnectionState === 'ready' ? 'secondary' : gatewayConnectionState === 'failed' ? 'destructive' : 'outline'">
-          {{ gatewayConnectionState === 'testing'
-            ? t('settings.gatewayTesting')
-            : gatewayConnectionState === 'ready'
-              ? t('settings.gatewayConnected')
-              : gatewayConnectionState === 'failed'
-                ? t('settings.gatewayUnreachable')
-                : t('settings.gatewayNotTested') }}
-        </UiBadge>
-      </div>
-
-      <div class="gateway-config-field service-discovery-field">
-        <div class="service-discovery-heading">
-          <div>
-            <UiLabel>{{ t('settings.serviceDiscovery') }}</UiLabel>
-          </div>
-          <UiButton
-            variant="outline"
-            :disabled="scanState === 'scanning' || appConfig.managed"
-            @click="scanServices"
+  <div class="general-section" data-testid="general-section">
+    <SettingsSection :title="t('settings.language')">
+      <SettingRow
+        anchor="language"
+        :label="t('settingsHub.interfaceLanguage')"
+        :tip="t('settingsHub.languageTip')"
+        :modified="locale !== 'zh-CN'"
+        :reset-label="t('settingsHub.resetToDefault')"
+        stacked
+        @reset="setLocale('zh-CN')"
+      >
+        <div class="sr-segment" role="radiogroup" :aria-label="t('settings.language')" data-testid="language-options">
+          <button
+            v-for="option in languageOptions"
+            :key="option.code"
+            type="button"
+            role="radio"
+            class="sr-segment-btn"
+            :aria-checked="locale === option.code"
+            :aria-pressed="locale === option.code"
+            :lang="option.code"
+            :data-testid="`lang-${option.code}`"
+            @click="setLocale(option.code)"
           >
-            <Radar :size="14" :class="{ spinning: scanState === 'scanning' }" />
-            {{ scanState === 'scanning' ? t('settings.scanningServices') : t('settings.scanServices') }}
-          </UiButton>
+            {{ option.label }}
+          </button>
         </div>
+      </SettingRow>
+    </SettingsSection>
 
-        <p v-if="appConfig.managed" class="gateway-config-managed">
-          <ShieldCheck :size="14" />
-          {{ t('settings.gatewayManaged') }}
-        </p>
-        <ul v-else-if="discoveredServices.length > 0" class="service-discovery-list">
-          <li v-for="service in discoveredServices" :key="service.url">
-            <button
-              v-if="service.service === 'gateway'"
-              type="button"
-              class="service-discovery-row"
-              :class="{ selected: gatewayUrlDraft.trim().replace(/\/$/, '') === service.url }"
-              @click="selectDiscoveredService(service)"
-            >
-              <UiBadge variant="secondary">{{ t('settings.serviceBadgeGateway') }}</UiBadge>
-              <span class="service-discovery-url">{{ service.url }}</span>
-              <UiBadge :variant="service.core_status === 'ready' ? 'outline' : 'destructive'">
-                {{ service.core_status === 'ready' ? t('settings.serviceCoreReady') : t('settings.serviceCoreUnreachable') }}
-              </UiBadge>
-              <UiBadge v-if="service.current" variant="outline">{{ t('settings.serviceCurrent') }}</UiBadge>
-              <span v-if="service.mode" class="service-discovery-meta">{{ t(`settings.serviceMode.${service.mode}`, service.mode) }}</span>
-            </button>
-            <div v-else class="service-discovery-row service-discovery-row-core">
-              <UiBadge variant="outline">{{ t('settings.serviceBadgeCore') }}</UiBadge>
-              <span class="service-discovery-url">{{ service.url }}</span>
-              <span class="service-discovery-meta">{{ t('settings.serviceCoreDirectHint') }}</span>
-            </div>
-          </li>
-        </ul>
-        <div v-else-if="scanState === 'scanned'" class="gateway-config-meta">
-          <span>{{ t('settings.serviceDiscoveryEmpty') }}</span>
-        </div>
-      </div>
-
-      <div class="gateway-config-field">
-        <UiLabel for="gateway-url" class="inline-flex items-center gap-1.5">
-          {{ t('settings.gatewayUrl') }}
-          <InfoTip :text="t('settings.gatewayHttpsHint')" />
-        </UiLabel>
-        <UiInput
-          id="gateway-url"
-          v-model="gatewayUrlDraft"
-          type="url"
-          :disabled="appConfig.managed || gatewayConfigBusy"
-          placeholder="https://tinadec.example.com"
-          @keydown.enter="testGatewayConnection"
-        />
-        <div class="gateway-config-meta">
-          <span>{{ t('settings.gatewayConfigSource') }}: {{ t(`settings.gatewaySource_${appConfig.source}`) }}</span>
-          <code v-if="appConfig.path">{{ appConfig.path }}</code>
-        </div>
-      </div>
-
-      <p v-if="appConfig.managed" class="gateway-config-managed">
-        <ShieldCheck :size="14" />
-        {{ t('settings.gatewayManaged') }}
-      </p>
-
-      <div class="gateway-config-actions">
-        <UiButton variant="ghost" size="icon" :disabled="gatewayConnectionState === 'testing'" :title="t('settings.testConnection')" :aria-label="t('settings.testConnection')" @click="testGatewayConnection">
-          <RefreshCw :size="14" :class="{ spinning: gatewayConnectionState === 'testing' }" />
-        </UiButton>
-        <UiButton variant="outline" :disabled="appConfig.managed || gatewayConfigBusy" @click="resetGatewayConfiguration">
-          {{ t('settings.restoreDefault') }}
-        </UiButton>
-        <UiButton :disabled="appConfig.managed || gatewayConfigBusy" @click="saveGatewayConfiguration">
-          <Save :size="14" />
-          {{ t('settings.save') }}
-        </UiButton>
-      </div>
-    </section>
-
-    <section class="general-settings-group" aria-labelledby="dispatch-settings-title">
-      <div class="general-settings-group-heading">
-        <div>
-          <h3 id="dispatch-settings-title">{{ t('settings.dispatchBehavior') }}</h3>
-        </div>
-      </div>
-
-      <div class="gateway-config-field">
-        <UiLabel for="enter-pref">{{ t('settings.enterKeyBehavior') }}</UiLabel>
+    <SettingsSection :title="t('settingsHub.behaviorGroup')">
+      <SettingRow
+        anchor="enter-pref"
+        :label="t('settings.enterKeyBehavior')"
+        :tip="t('settingsHub.enterPrefTip')"
+        :modified="enterPrefDraft !== DEFAULT_ENTER_PREF"
+        :reset-label="t('settingsHub.resetToDefault')"
+        for-id="enter-pref"
+        @reset="onEnterPrefChange(DEFAULT_ENTER_PREF)"
+      >
         <UiSelectField
           id="enter-pref"
           :value="enterPrefDraft"
@@ -512,144 +471,382 @@ void dismissConfirm
           ]"
           @change="onEnterPrefChange"
         />
-      </div>
-    </section>
+      </SettingRow>
 
-    <section class="general-settings-group" aria-labelledby="conversation-flow-title">
-      <div class="general-settings-group-heading">
-        <div>
-          <h3 id="conversation-flow-title">{{ t('settings.conversationFlow') }}</h3>
-        </div>
-      </div>
-
-      <div
-        class="flow-style-switch gateway-config-field"
-        role="radiogroup"
-        aria-orientation="horizontal"
-        :aria-label="t('settings.conversationFlow')"
-        aria-describedby="flow-style-description"
-        data-testid="conversation-flow-options"
+      <SettingRow
+        anchor="conversation-flow"
+        :label="t('settings.conversationFlow')"
+        :tip="t('settingsHub.conversationFlowTip')"
+        :modified="conversationFlowPreset !== DEFAULT_FLOW_PRESET"
+        :reset-label="t('settingsHub.resetToDefault')"
+        stacked
+        @reset="chooseFlowStyle(DEFAULT_FLOW_PRESET)"
       >
-        <button
-          v-for="(preset, index) in flowStyleOptions"
-          :key="preset"
-          type="button"
-          role="radio"
-          class="flow-style-segment"
-          :class="{ active: conversationFlowPreset === preset }"
-          :aria-checked="conversationFlowPreset === preset"
-          :tabindex="conversationFlowPreset === preset ? 0 : -1"
-          :data-testid="`flow-style-${preset}`"
-          @click="chooseFlowStyle(preset)"
-          @keydown="onFlowStyleKeydown($event, index)"
-        >{{ t(`settings.conversationFlowPresets.${preset}.label`) }}</button>
-      </div>
-      <p id="flow-style-description" class="flow-style-description" data-testid="flow-style-description">
-        {{ flowStyleDescription }}
-      </p>
-    </section>
-
-    <section class="general-settings-group" aria-labelledby="window-settings-title">
-      <div class="general-settings-group-heading">
-        <div>
-          <h3 id="window-settings-title">{{ t('settings.windowAndTray') }}</h3>
-        </div>
-      </div>
-
-      <div class="gateway-config-field">
-        <div class="setting-switch-row">
-          <div>
-            <UiLabel>{{ t('settings.closeToTray') }}</UiLabel>
-          </div>
-          <UiSwitch
-            id="close-to-tray"
-            :model-value="closeToTray"
-            :disabled="closeToTrayBusy"
-            :aria-label="t('settings.closeToTray')"
-            data-testid="close-to-tray-switch"
-            @update:model-value="setCloseToTray"
-          />
-        </div>
-      </div>
-
-      <div class="gateway-config-field">
-        <div class="setting-switch-row">
-          <div>
-            <UiLabel>{{ t('settings.launchAtLogin') }}</UiLabel>
-          </div>
-          <UiSwitch
-            id="launch-at-login"
-            :model-value="launchAtLogin"
-            :disabled="launchAtLoginBusy"
-            :aria-label="t('settings.launchAtLogin')"
-            data-testid="launch-at-login-switch"
-            @update:model-value="setLaunchAtLogin"
-          />
-        </div>
-      </div>
-    </section>
-
-    <section class="general-settings-group" aria-labelledby="companion-settings-title">
-      <div class="general-settings-group-heading">
-        <div>
-          <h3 id="companion-settings-title">{{ t('settings.companionMode') }}</h3>
-        </div>
-      </div>
-
-      <div class="gateway-config-field">
-        <div class="setting-switch-row">
-          <div>
-            <UiLabel>{{ t('settings.companionModeEnable') }}</UiLabel>
-          </div>
-          <UiSwitch
-            id="companion-mode"
-            :model-value="companionMode"
-            :disabled="companionModeBusy"
-            :aria-label="t('settings.companionModeEnable')"
-            data-testid="companion-mode-switch"
-            @update:model-value="setCompanionMode"
-          />
-        </div>
-      </div>
-
-      <div class="gateway-config-field">
-        <div class="setting-switch-row">
-          <div>
-            <UiLabel>{{ t('settings.speakReplies') }}</UiLabel>
-          </div>
-          <UiSwitch
-            id="companion-speak-replies"
-            :model-value="speakReplies"
-            :disabled="speakRepliesBusy"
-            :aria-label="t('settings.speakReplies')"
-            data-testid="companion-speak-replies-switch"
-            @update:model-value="setSpeakReplies"
-          />
-        </div>
-      </div>
-    </section>
-
-    <section class="general-settings-group" aria-labelledby="language-settings-title">
-      <div class="general-settings-group-heading">
-        <div>
-          <h3 id="language-settings-title">{{ t('settings.language') }}</h3>
-        </div>
-      </div>
-
-      <div class="lang-options gateway-config-field" data-testid="language-options">
-        <UiButton
-          v-for="option in languageOptions"
-          :key="option.code"
-          variant="outline"
-          :class="['lang-option', { active: locale === option.code }]"
-          :lang="option.code"
-          :aria-pressed="locale === option.code"
-          :data-testid="`lang-${option.code}`"
-          @click="setLocale(option.code)"
+        <div
+          class="sr-segment"
+          role="radiogroup"
+          aria-orientation="horizontal"
+          :aria-label="t('settings.conversationFlow')"
+          data-testid="conversation-flow-options"
         >
-          {{ option.label }}
-        </UiButton>
-      </div>
-    </section>
+          <button
+            v-for="(preset, index) in flowStyleOptions"
+            :key="preset"
+            type="button"
+            role="radio"
+            class="sr-segment-btn"
+            :aria-checked="conversationFlowPreset === preset"
+            :tabindex="conversationFlowPreset === preset ? 0 : -1"
+            :data-testid="`flow-style-${preset}`"
+            @click="chooseFlowStyle(preset)"
+            @keydown="onFlowStyleKeydown($event, index)"
+          >
+            {{ t(`settings.conversationFlowPresets.${preset}.label`) }}
+          </button>
+        </div>
+      </SettingRow>
+    </SettingsSection>
+
+    <SettingsSection :title="t('settings.windowAndTray')">
+      <SettingRow
+        anchor="close-to-tray"
+        :label="t('settings.closeToTray')"
+        :tip="t('settingsHub.closeToTrayTip')"
+        :modified="closeToTray"
+        :disabled="closeToTrayBusy"
+        :reset-label="t('settingsHub.resetToDefault')"
+        for-id="close-to-tray"
+        @reset="setCloseToTray(false)"
+      >
+        <UiSwitch
+          id="close-to-tray"
+          :model-value="closeToTray"
+          :disabled="closeToTrayBusy"
+          :aria-label="t('settings.closeToTray')"
+          data-testid="close-to-tray-switch"
+          @update:model-value="setCloseToTray"
+        />
+      </SettingRow>
+
+      <SettingRow
+        anchor="launch-at-login"
+        :label="t('settings.launchAtLogin')"
+        :tip="t('settingsHub.launchAtLoginTip')"
+        :modified="launchAtLogin"
+        :disabled="launchAtLoginBusy"
+        :reset-label="t('settingsHub.resetToDefault')"
+        for-id="launch-at-login"
+        @reset="setLaunchAtLogin(false)"
+      >
+        <UiSwitch
+          id="launch-at-login"
+          :model-value="launchAtLogin"
+          :disabled="launchAtLoginBusy"
+          :aria-label="t('settings.launchAtLogin')"
+          data-testid="launch-at-login-switch"
+          @update:model-value="setLaunchAtLogin"
+        />
+      </SettingRow>
+    </SettingsSection>
+
+    <SettingsSection v-if="isElectron" :title="t('settings.companionMode')">
+      <SettingRow
+        anchor="companion-mode"
+        :label="t('settings.companionModeEnable')"
+        :tip="t('settingsHub.companionModeTip')"
+        :modified="companionMode"
+        :disabled="companionModeBusy"
+        :reset-label="t('settingsHub.resetToDefault')"
+        for-id="companion-mode"
+        @reset="setCompanionMode(false)"
+      >
+        <UiSwitch
+          id="companion-mode"
+          :model-value="companionMode"
+          :disabled="companionModeBusy"
+          :aria-label="t('settings.companionModeEnable')"
+          data-testid="companion-mode-switch"
+          @update:model-value="setCompanionMode"
+        />
+      </SettingRow>
+
+      <SettingRow
+        anchor="capsule-style"
+        :label="t('settingsHub.capsuleStyle')"
+        :tip="t('settingsHub.capsuleStyleTip')"
+        :modified="capsuleStyle !== 'peek'"
+        :disabled="capsuleStyleBusy"
+        :reset-label="t('settingsHub.resetToDefault')"
+        @reset="setCapsuleStyle('peek')"
+      >
+        <div class="sr-segment" role="radiogroup" :aria-label="t('settingsHub.capsuleStyle')">
+          <button
+            type="button"
+            role="radio"
+            class="sr-segment-btn"
+            :aria-checked="capsuleStyle === 'peek'"
+            data-testid="capsule-style-peek"
+            @click="setCapsuleStyle('peek')"
+          >
+            {{ t('settingsHub.capsuleStylePeek') }}
+          </button>
+          <button
+            type="button"
+            role="radio"
+            class="sr-segment-btn"
+            :aria-checked="capsuleStyle === 'grip'"
+            data-testid="capsule-style-grip"
+            @click="setCapsuleStyle('grip')"
+          >
+            {{ t('settingsHub.capsuleStyleGrip') }}
+          </button>
+        </div>
+      </SettingRow>
+
+      <SettingRow
+        v-if="capsuleStyle === 'peek'"
+        anchor="capsule-reveal"
+        :label="t('settingsHub.capsuleReveal')"
+        :tip="t('settingsHub.capsuleRevealTip')"
+        :modified="capsuleReveal !== 50"
+        :disabled="capsuleRevealBusy"
+        :reset-label="t('settingsHub.resetToDefault')"
+        data-testid="capsule-reveal-row"
+        @reset="setCapsuleReveal(50)"
+      >
+        <div class="sr-segment" role="radiogroup" :aria-label="t('settingsHub.capsuleReveal')">
+          <button
+            v-for="step in [10, 50, 100]"
+            :key="step"
+            type="button"
+            role="radio"
+            class="sr-segment-btn"
+            :aria-checked="capsuleReveal === step"
+            :data-testid="`capsule-reveal-${step}`"
+            @click="setCapsuleReveal(step)"
+          >
+            {{ step }}%
+          </button>
+        </div>
+      </SettingRow>
+
+      <SettingRow
+        anchor="speak-replies"
+        :label="t('settings.speakReplies')"
+        :tip="t('settingsHub.speakRepliesTip')"
+        :modified="speakReplies"
+        :disabled="speakRepliesBusy"
+        :reset-label="t('settingsHub.resetToDefault')"
+        for-id="companion-speak-replies"
+        @reset="setSpeakReplies(false)"
+      >
+        <UiSwitch
+          id="companion-speak-replies"
+          :model-value="speakReplies"
+          :disabled="speakRepliesBusy"
+          :aria-label="t('settings.speakReplies')"
+          data-testid="companion-speak-replies-switch"
+          @update:model-value="setSpeakReplies"
+        />
+      </SettingRow>
+    </SettingsSection>
+
+    <SettingsSection :title="t('settings.gatewayConnection')">
+      <template #actions>
+        <span class="settings-hub-status-pill" :data-state="gatewayConnectionState">
+          <ShieldCheck v-if="appConfig.managed" :size="12" aria-hidden="true" />
+          {{ appConfig.managed ? t('settings.gatewayManaged') : (gatewayStatusLabel || t('settings.gatewayNotTested')) }}
+        </span>
+      </template>
+
+      <SettingRow
+        v-if="!appConfig.managed"
+        anchor="service-discovery"
+        :label="t('settings.serviceDiscovery')"
+        :tip="t('settingsHub.discoveryTip')"
+        stacked
+      >
+        <div class="settings-hub-discovery-controls">
+          <UiButton
+            variant="outline"
+            size="sm"
+            :disabled="scanState === 'scanning' || appConfig.managed"
+            @click="scanServices"
+          >
+            <Radar :size="14" :class="{ spinning: scanState === 'scanning' }" />
+            {{ scanState === 'scanning' ? t('settings.scanningServices') : t('settings.scanServices') }}
+          </UiButton>
+        </div>
+
+        <ul v-if="discoveredServices.length > 0" class="service-discovery-list settings-hub-discovery-list">
+          <li v-for="service in discoveredServices" :key="service.url">
+            <button
+              v-if="service.service === 'gateway'"
+              type="button"
+              class="service-discovery-row"
+              :class="{ selected: gatewayUrlDraft.trim().replace(/\/$/, '') === service.url }"
+              @click="selectDiscoveredService(service)"
+            >
+              <span class="settings-hub-inline-badge">{{ t('settings.serviceBadgeGateway') }}</span>
+              <span class="service-discovery-url">{{ service.url }}</span>
+              <span class="settings-hub-inline-badge" :data-tone="service.core_status === 'ready' ? 'ok' : 'warn'">
+                {{ service.core_status === 'ready' ? t('settings.serviceCoreReady') : t('settings.serviceCoreUnreachable') }}
+              </span>
+              <span v-if="service.current" class="settings-hub-inline-badge" data-tone="current">{{ t('settings.serviceCurrent') }}</span>
+              <span v-if="service.mode" class="service-discovery-meta">{{ t(`settings.serviceMode.${service.mode}`, service.mode) }}</span>
+            </button>
+            <div v-else class="service-discovery-row service-discovery-row-core">
+              <span class="settings-hub-inline-badge" data-tone="muted">{{ t('settings.serviceBadgeCore') }}</span>
+              <span class="service-discovery-url">{{ service.url }}</span>
+              <span class="service-discovery-meta">{{ t('settings.serviceCoreDirectHint') }}</span>
+            </div>
+          </li>
+        </ul>
+      </SettingRow>
+
+      <SettingRow
+        anchor="gateway-url"
+        :label="t('settings.gatewayUrl')"
+        :tip="t('settings.gatewayHttpsHint')"
+        :source="isGatewayDirty ? t('settingsHub.unsavedChangesLabel') : gatewaySourceLabel"
+        :modified="isGatewayDirty"
+        :disabled="appConfig.managed || gatewayConfigBusy"
+        :reset-label="t('settings.restoreDefault')"
+        for-id="gateway-url"
+        stacked
+        @reset="resetGatewayConfiguration"
+      >
+        <div class="settings-hub-gateway-form">
+          <UiInput
+            id="gateway-url"
+            v-model="gatewayUrlDraft"
+            type="url"
+            :disabled="appConfig.managed || gatewayConfigBusy"
+            placeholder="https://tinadec.example.com"
+            @keydown.enter="testGatewayConnection"
+          />
+          <div class="settings-hub-gateway-actions">
+            <UiButton
+              v-if="appConfig.source !== 'default'"
+              variant="ghost"
+              size="icon"
+              :disabled="appConfig.managed || gatewayConfigBusy"
+              :title="t('settings.restoreDefault')"
+              :aria-label="t('settings.restoreDefault')"
+              @click="resetGatewayConfiguration"
+            >
+              <RotateCcw :size="14" />
+            </UiButton>
+            <UiButton
+              variant="outline"
+              size="sm"
+              :disabled="gatewayConnectionState === 'testing'"
+              @click="testGatewayConnection"
+            >
+              {{ t('settings.testConnection') }}
+            </UiButton>
+            <UiButton
+              size="sm"
+              :disabled="!isGatewayDirty || appConfig.managed || gatewayConfigBusy"
+              @click="saveGatewayConfiguration"
+            >
+              <Save :size="14" />
+              {{ t('settings.save') }}
+            </UiButton>
+          </div>
+        </div>
+        <template #below>
+          <p v-if="appConfig.path" class="settings-hub-path-line">
+            <code :title="appConfig.path">{{ appConfig.path }}</code>
+          </p>
+        </template>
+      </SettingRow>
+    </SettingsSection>
   </div>
 </template>
+
+<style>
+.general-section .settings-hub-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+.general-section .settings-hub-status-pill[data-state='ready'] {
+  color: var(--accent-success, var(--text-secondary));
+}
+.general-section .settings-hub-status-pill[data-state='failed'] {
+  color: var(--accent-danger);
+}
+.general-section .lang-options {
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+.general-section .settings-hub-discovery-controls {
+  width: 100%;
+}
+.general-section .settings-hub-discovery-list {
+  width: 100%;
+  margin-top: 10px;
+}
+.general-section .settings-hub-inline-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 16px;
+  border: 1px solid var(--border-muted);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.general-section .settings-hub-inline-badge[data-tone='ok'] {
+  border-color: color-mix(in srgb, var(--accent-success, #22c55e) 40%, transparent);
+  color: var(--accent-success, var(--text-primary));
+}
+.general-section .settings-hub-inline-badge[data-tone='warn'] {
+  border-color: color-mix(in srgb, var(--accent-warning, #f59e0b) 40%, transparent);
+  color: var(--accent-warning, var(--text-primary));
+}
+.general-section .settings-hub-inline-badge[data-tone='current'] {
+  border-color: var(--accent-primary);
+  color: var(--text-primary);
+}
+.general-section .settings-hub-gateway-form {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+.general-section .settings-hub-gateway-form .ui-input {
+  flex: 1 1 auto;
+  height: var(--control-height-sm, 30px);
+}
+.general-section .settings-hub-gateway-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.general-section .settings-hub-path-line {
+  margin: 8px 0 0;
+  font-size: 11px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+.general-section .settings-hub-path-line code {
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+}
+@media (max-width: 680px) {
+  .general-section .settings-hub-gateway-form {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .general-section .settings-hub-gateway-actions {
+    justify-content: flex-end;
+  }
+}
+</style>

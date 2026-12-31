@@ -127,37 +127,43 @@ export function isStrictLoopbackRequest(request: Request, server?: ServerLike | 
 export function isSameOriginForMutation(request: Request, hostHeader: string | null): boolean {
   if (!MUTATING_METHODS.has(request.method.toUpperCase())) return true;
 
+  const origin = request.headers.get('origin')?.trim();
+  if (origin) {
+    if (origin === 'null') return false;
+    let originUrl: URL;
+    try {
+      originUrl = new URL(origin);
+    } catch {
+      return false;
+    }
+    if (originUrl.protocol !== 'http:' && originUrl.protocol !== 'https:') return false;
+
+    const reqUrl = new URL(request.url);
+    const expectedHost = (hostHeader ?? reqUrl.host).toLowerCase();
+    if (originUrl.host.toLowerCase() === expectedHost) {
+      const secFetchSite = request.headers.get('sec-fetch-site')?.trim().toLowerCase();
+      return !secFetchSite || secFetchSite === 'same-origin' || secFetchSite === 'same-site' || secFetchSite === 'none';
+    }
+
+    // Allow Vite dev servers (5173/5174) on loopback talking to local Gateway on loopback.
+    // Must run BEFORE the Sec-Fetch-Site check: a page opened at http://localhost:5173 talking to
+    // http://127.0.0.1:48730 is same-machine loopback-to-loopback, which Chromium labels
+    // `sec-fetch-site: cross-site` because localhost and 127.0.0.1 are different host strings.
+    // Non-loopback origins (evil.example etc.) still fail isLoopbackHostHeader below.
+    if (
+      isLoopbackHostHeader(originUrl.hostname) &&
+      (isLoopbackHostHeader(expectedHost) || expectedHost === 'gateway.local') &&
+      (originUrl.port === '5173' || originUrl.port === '5174' || originUrl.port === reqUrl.port)
+    ) {
+      return true;
+    }
+  }
+
   const secFetchSite = request.headers.get('sec-fetch-site')?.trim().toLowerCase();
   if (secFetchSite && secFetchSite !== 'same-origin' && secFetchSite !== 'same-site' && secFetchSite !== 'none') {
     return false;
   }
-
-  const origin = request.headers.get('origin')?.trim();
-  if (!origin) return true;
-  if (origin === 'null') return false;
-
-  let originUrl: URL;
-  try {
-    originUrl = new URL(origin);
-  } catch {
-    return false;
-  }
-  if (originUrl.protocol !== 'http:' && originUrl.protocol !== 'https:') return false;
-
-  const reqUrl = new URL(request.url);
-  const expectedHost = (hostHeader ?? reqUrl.host).toLowerCase();
-  if (originUrl.host.toLowerCase() === expectedHost) return true;
-
-  // Allow Vite dev servers (5173/5174) on loopback talking to local Gateway on loopback.
-  if (
-    isLoopbackHostHeader(originUrl.hostname) &&
-    (isLoopbackHostHeader(expectedHost) || expectedHost === 'gateway.local') &&
-    (originUrl.port === '5173' || originUrl.port === '5174' || originUrl.port === reqUrl.port)
-  ) {
-    return true;
-  }
-
-  return false;
+  return true;
 }
 
 export function isHttpsRequest(request: Request, trustProxy: TrustProxyMode): boolean {

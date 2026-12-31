@@ -1,0 +1,1200 @@
+schema_version = 1
+version = 96
+[[model_provider_instances]]
+id = "96156005-6549-4bd0-b1fa-88b779980b21"
+connection_kind = "api-key"
+created_at = "2026-10-09T06:15:59.8220026+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+current_version_id = "deeb6a72-be1c-44e4-8a02-2b4fde91d9da"
+display_name = "OpenAI (dev default)"
+driver = "openai"
+enabled = true
+revision = 1
+scope = "workspace"
+secret_reference = "provider-9615600565494bd0b1fa88b779980b21"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+updated_at = "2026-12-31T06:24:59.4308078+00:00"
+updated_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+deleted_at = "2026-12-31T06:24:59.4308078+00:00"
+
+[[model_provider_instances]]
+id = "382344d6-fb21-486d-b164-7e39795065c8"
+connection_kind = "api-key"
+created_at = "2026-10-12T01:07:44.5241630+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+current_version_id = "32793bbd-a455-4103-88b7-ab974d6669a5"
+display_name = "xxy"
+driver = "openai-compatible"
+enabled = true
+revision = 27
+scope = "workspace"
+secret_reference = "provider-382344d6fb21486db1647e39795065c8"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+updated_at = "2026-12-31T06:25:08.3889751+00:00"
+updated_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+deleted_at = "2026-12-31T06:25:08.3889751+00:00"
+
+[[model_provider_instances]]
+id = "5d0b67c2-b1c5-4c1f-8e5e-630b9b89106c"
+connection_kind = "api-key"
+created_at = "2026-10-30T14:37:52.0966295+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+current_version_id = "0a6e0728-8ac6-4249-9250-b74f113fb088"
+display_name = "xxy 扩散"
+driver = "openai-compatible"
+enabled = true
+revision = 6
+scope = "workspace"
+secret_reference = "provider-5d0b67c2b1c54c1f8e5e630b9b89106c"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+updated_at = "2026-11-16T14:56:29.0274155+00:00"
+updated_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+deleted_at = "2026-11-16T14:56:29.0274119+00:00"
+
+[[model_provider_instances]]
+id = "b7774208-69bd-4953-88c0-34a0a68269c7"
+connection_kind = "api-key"
+created_at = "2026-11-16T14:57:18.0515426+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+current_version_id = "058325ad-5379-44dd-a4d5-c7c54d9134ac"
+display_name = "magpie"
+driver = "anthropic"
+enabled = true
+revision = 3
+scope = "workspace"
+secret_reference = "provider-b777420869bd495388c034a0a68269c7"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+updated_at = "2026-12-04T11:28:03.6853332+00:00"
+updated_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+
+[[model_provider_instances]]
+id = "f771f933-c451-4384-b42a-f92be7edbf0b"
+connection_kind = "cli"
+created_at = "2026-11-23T13:10:03.1859741+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+current_version_id = "d4dd5a0e-c19b-4e0e-91f7-03bd9edb28d0"
+display_name = "DeepSeek Harness"
+driver = "dsh"
+enabled = true
+revision = 2
+scope = "workspace"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+updated_at = "2026-11-28T14:38:36.0808861+00:00"
+updated_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+
+[[model_provider_instances]]
+id = "cbc82c2e-f6da-4b84-907c-c5c60e43a1e8"
+connection_kind = "cli"
+created_at = "2026-11-28T14:38:19.6474347+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+current_version_id = "8bf3ce21-8c7c-4de0-83aa-58bc1e7f8a97"
+display_name = "OpenCode"
+driver = "opencode"
+enabled = true
+revision = 1
+scope = "workspace"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+updated_at = "2026-12-07T12:50:49.1428981+00:00"
+updated_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+deleted_at = "2026-12-07T12:50:49.1427803+00:00"
+
+[[model_provider_instances]]
+id = "14e5385a-6f13-4e13-a8bb-1577b1741d3f"
+connection_kind = "cli"
+created_at = "2026-11-28T14:39:21.5845207+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+current_version_id = "f86f3404-bec4-4284-8e8f-47494450910b"
+display_name = "ZCode"
+driver = "zcode"
+enabled = true
+revision = 1
+scope = "workspace"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+updated_at = "2026-11-28T14:39:21.5845207+00:00"
+updated_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+
+[[model_provider_instances]]
+id = "d409a0d2-b3f9-4685-8e85-5a1bc0a78e35"
+connection_kind = "api-key"
+created_at = "2026-12-05T08:10:27.2173663+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+current_version_id = "634983b9-a2c9-4f7e-82e1-714b8a24f135"
+display_name = "OpenAI 兼容"
+driver = "openai-compatible"
+enabled = true
+revision = 3
+scope = "workspace"
+secret_reference = "provider-d409a0d2b3f946858e855a1bc0a78e35"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+updated_at = "2026-12-31T06:24:52.8558343+00:00"
+updated_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+deleted_at = "2026-12-31T06:24:52.8558343+00:00"
+
+[[model_provider_instances]]
+id = "1a3ea6c3-12b5-4f31-b16f-2783f3113d4a"
+connection_kind = "api-key"
+created_at = "2026-12-26T20:00:16.8599414+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+current_version_id = "93472b39-fa61-4b6c-b4a2-92f504b31138"
+display_name = "Mode Audit Mock LLM"
+driver = "openai"
+enabled = true
+revision = 2
+scope = "workspace"
+secret_reference = "provider-1a3ea6c312b54f31b16f2783f3113d4a"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+updated_at = "2026-12-30T17:18:20.7252594+00:00"
+updated_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+deleted_at = "2026-12-30T17:18:20.7250434+00:00"
+
+[[model_provider_instances]]
+id = "092fefd8-cb49-492b-8d5c-9ab55b1ae382"
+connection_kind = "cli"
+created_at = "2026-12-30T17:18:45.5951827+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+current_version_id = "b75b849b-5a68-461c-be1e-50885f21bff6"
+display_name = "OpenCode"
+driver = "opencode"
+enabled = true
+revision = 1
+scope = "workspace"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+updated_at = "2026-12-30T17:18:45.5951827+00:00"
+updated_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+[[model_provider_versions]]
+id = "f1e8d2b2-9575-4789-b26c-dadadf746362"
+content_hash = "83aada1c474692668444918c3597f4036d7ee179d32f0d2f471482edbf80ef7b"
+content_length = 86
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/83aada1c474692668444918c3597f4036d7ee179d32f0d2f471482edbf80ef7b"
+content = "{\"base_url\":\"https://api.openai.com/v1\",\"model\":\"gpt-4o-mini\",\"capabilities\":[\"chat\"]}"
+created_at = "2026-10-09T06:15:59.8220026+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "96156005-6549-4bd0-b1fa-88b779980b21"
+version = 1
+
+[[model_provider_versions]]
+id = "d8e88af4-1eb4-4982-ab3e-13f227693fb2"
+content_hash = "26c8d861ba438de0f318c96b0bbf6e8c92eaf67986d1d5313e323bfa57992fe8"
+content_length = 224
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/26c8d861ba438de0f318c96b0bbf6e8c92eaf67986d1d5313e323bfa57992fe8"
+content = "{\"driver\":\"openai-compatible\",\"display_name\":\"xxy\",\"connection_kind\":\"api-key\",\"protocol\":\"openai-responses\",\"base_url\":\"https://api.xxyapi.com/v1\",\"models\":[],\"capabilities\":[\"chat\",\"streaming\",\"tool-calls\"],\"enabled\":true}"
+created_at = "2026-10-12T01:07:44.5241630+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "382344d6-fb21-486d-b164-7e39795065c8"
+version = 1
+
+[[model_provider_versions]]
+id = "a53d5ef6-7e79-4007-b788-7357e6dd6ff6"
+content_hash = "26a5b91034f80affc0d1f9b72831142acad8a1ad2a752fcd162eacb3776aede4"
+content_length = 319
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/26a5b91034f80affc0d1f9b72831142acad8a1ad2a752fcd162eacb3776aede4"
+content = "{\"driver\":\"openai-compatible\",\"display_name\":\"xxy\",\"connection_kind\":\"api-key\",\"protocol\":\"openai-responses\",\"base_url\":\"https://api.xxyapi.com/v1\",\"models\":[\"deepseek-v4.1-flash\"],\"capabilities\":[\"chat\",\"streaming\",\"tool-calls\"],\"enabled\":true,\"id\":\"382344d6-fb21-486d-b164-7e39795065c8\",\"model\":\"deepseek-v4.1-flash\"}"
+created_at = "2026-10-12T01:09:06.7134365+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "382344d6-fb21-486d-b164-7e39795065c8"
+version = 2
+
+[[model_provider_versions]]
+id = "deeb6a72-be1c-44e4-8a02-2b4fde91d9da"
+content_hash = "4002ea3bff6a86c12957e904c10514c2d6225fc6d0376309809225065a05c292"
+content_length = 219
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/4002ea3bff6a86c12957e904c10514c2d6225fc6d0376309809225065a05c292"
+content = "{\"base_url\":\"https://api.openai.com/v1\",\"models\":[],\"capabilities\":[\"chat\"],\"id\":\"96156005-6549-4bd0-b1fa-88b779980b21\",\"driver\":\"openai\",\"display_name\":\"OpenAI (dev default)\",\"connection_kind\":\"api-key\",\"enabled\":true}"
+created_at = "2026-10-12T01:09:21.8071487+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "96156005-6549-4bd0-b1fa-88b779980b21"
+version = 2
+
+[[model_provider_versions]]
+id = "7958d24f-3e95-4067-95c2-534ff9999ba2"
+content_hash = "b699c083dae22a7b4d57070cd9012820e370e6703330890e16c757d8e4f8f77c"
+content_length = 390
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/b699c083dae22a7b4d57070cd9012820e370e6703330890e16c757d8e4f8f77c"
+content = "{\"driver\":\"openai-compatible\",\"display_name\":\"xxy\",\"connection_kind\":\"api-key\",\"protocol\":\"openai-responses\",\"base_url\":\"https://api.xxyapi.com/v1\",\"models\":[\"deepseek-v4.1-flash\"],\"capabilities\":[\"chat\",\"streaming\",\"tool-calls\"],\"enabled\":true,\"id\":\"382344d6-fb21-486d-b164-7e39795065c8\",\"model\":\"deepseek-v4.1-flash\",\"model_parameters\":{\"deepseek-v4.1-flash\":{\"reasoning_effort\":\"high\"}}}"
+created_at = "2026-10-12T01:09:50.5609372+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "382344d6-fb21-486d-b164-7e39795065c8"
+version = 3
+
+[[model_provider_versions]]
+id = "74a6f061-ba0e-47b9-bb0e-6d93484f7dcb"
+content_hash = "b699c083dae22a7b4d57070cd9012820e370e6703330890e16c757d8e4f8f77c"
+content_length = 390
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/b699c083dae22a7b4d57070cd9012820e370e6703330890e16c757d8e4f8f77c"
+content = "{\"driver\":\"openai-compatible\",\"display_name\":\"xxy\",\"connection_kind\":\"api-key\",\"protocol\":\"openai-responses\",\"base_url\":\"https://api.xxyapi.com/v1\",\"models\":[\"deepseek-v4.1-flash\"],\"capabilities\":[\"chat\",\"streaming\",\"tool-calls\"],\"enabled\":true,\"id\":\"382344d6-fb21-486d-b164-7e39795065c8\",\"model\":\"deepseek-v4.1-flash\",\"model_parameters\":{\"deepseek-v4.1-flash\":{\"reasoning_effort\":\"high\"}}}"
+created_at = "2026-10-13T03:16:04.2642184+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "382344d6-fb21-486d-b164-7e39795065c8"
+version = 4
+
+[[model_provider_versions]]
+id = "ca6b0f7b-a128-4cbf-8aed-043c6d859ad2"
+content_hash = "8439310932a4268405cf1d13771b67bce159dcaab79bbbcc8c7e08b47ad67674"
+content_length = 389
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/8439310932a4268405cf1d13771b67bce159dcaab79bbbcc8c7e08b47ad67674"
+content = "{\"driver\":\"openai-compatible\",\"display_name\":\"xxy\",\"connection_kind\":\"api-key\",\"protocol\":\"openai-responses\",\"base_url\":\"https://api.xxyapi.com/v1\",\"models\":[\"deepseek-v4.1-flash\"],\"capabilities\":[\"chat\",\"streaming\",\"tool-calls\"],\"enabled\":true,\"id\":\"382344d6-fb21-486d-b164-7e39795065c8\",\"model\":\"deepseek-v4.1-flash\",\"model_parameters\":{\"deepseek-v4.1-flash\":{\"reasoning_effort\":\"low\"}}}"
+created_at = "2026-10-16T12:50:33.1573124+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "382344d6-fb21-486d-b164-7e39795065c8"
+version = 5
+
+[[model_provider_versions]]
+id = "b963e139-a6f5-4a1e-9fcd-b0b9f23582e7"
+content_hash = "0cc39f3ac9f29c0323755a94d833115f93e69e6f180591df0e2b2394c37c01e7"
+content_length = 392
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/0cc39f3ac9f29c0323755a94d833115f93e69e6f180591df0e2b2394c37c01e7"
+content = "{\"driver\":\"openai-compatible\",\"display_name\":\"xxy\",\"connection_kind\":\"api-key\",\"protocol\":\"openai-responses\",\"base_url\":\"https://api.xxyapi.com/v1\",\"models\":[\"deepseek-v4.1-flash\"],\"capabilities\":[\"chat\",\"streaming\",\"tool-calls\"],\"enabled\":true,\"id\":\"382344d6-fb21-486d-b164-7e39795065c8\",\"model\":\"deepseek-v4.1-flash\",\"model_parameters\":{\"deepseek-v4.1-flash\":{\"reasoning_effort\":\"medium\"}}}"
+created_at = "2026-10-16T12:50:34.8507470+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "382344d6-fb21-486d-b164-7e39795065c8"
+version = 6
+
+[[model_provider_versions]]
+id = "48a9f262-50d1-4976-a012-ad07e8f981d7"
+content_hash = "7220ac7d64b511afa2a03d9ce544ad5a341b045319c71e75385c55b4aa9f5f04"
+content_length = 391
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/7220ac7d64b511afa2a03d9ce544ad5a341b045319c71e75385c55b4aa9f5f04"
+content = "{\"driver\":\"openai-compatible\",\"display_name\":\"xxy\",\"connection_kind\":\"api-key\",\"protocol\":\"openai-responses\",\"base_url\":\"https://api.xxyapi.com/v1\",\"models\":[\"deepseek-v4.1-flash\"],\"capabilities\":[\"chat\",\"streaming\",\"tool-calls\"],\"enabled\":true,\"id\":\"382344d6-fb21-486d-b164-7e39795065c8\",\"model\":\"deepseek-v4.1-flash\",\"model_parameters\":{\"deepseek-v4.1-flash\":{\"reasoning_effort\":\"xhigh\"}}}"
+created_at = "2026-10-23T00:14:04.0470065+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "382344d6-fb21-486d-b164-7e39795065c8"
+version = 7
+
+[[model_provider_versions]]
+id = "c0a08eb7-8230-467c-81c7-389e47333925"
+content_hash = "0cc39f3ac9f29c0323755a94d833115f93e69e6f180591df0e2b2394c37c01e7"
+content_length = 392
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/0cc39f3ac9f29c0323755a94d833115f93e69e6f180591df0e2b2394c37c01e7"
+content = "{\"driver\":\"openai-compatible\",\"display_name\":\"xxy\",\"connection_kind\":\"api-key\",\"protocol\":\"openai-responses\",\"base_url\":\"https://api.xxyapi.com/v1\",\"models\":[\"deepseek-v4.1-flash\"],\"capabilities\":[\"chat\",\"streaming\",\"tool-calls\"],\"enabled\":true,\"id\":\"382344d6-fb21-486d-b164-7e39795065c8\",\"model\":\"deepseek-v4.1-flash\",\"model_parameters\":{\"deepseek-v4.1-flash\":{\"reasoning_effort\":\"medium\"}}}"
+created_at = "2026-10-23T00:15:43.7965261+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "382344d6-fb21-486d-b164-7e39795065c8"
+version = 8
+
+[[model_provider_versions]]
+id = "b5e55173-ca0d-43cc-b79c-23658f948035"
+content_hash = "7220ac7d64b511afa2a03d9ce544ad5a341b045319c71e75385c55b4aa9f5f04"
+content_length = 391
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/7220ac7d64b511afa2a03d9ce544ad5a341b045319c71e75385c55b4aa9f5f04"
+content = "{\"driver\":\"openai-compatible\",\"display_name\":\"xxy\",\"connection_kind\":\"api-key\",\"protocol\":\"openai-responses\",\"base_url\":\"https://api.xxyapi.com/v1\",\"models\":[\"deepseek-v4.1-flash\"],\"capabilities\":[\"chat\",\"streaming\",\"tool-calls\"],\"enabled\":true,\"id\":\"382344d6-fb21-486d-b164-7e39795065c8\",\"model\":\"deepseek-v4.1-flash\",\"model_parameters\":{\"deepseek-v4.1-flash\":{\"reasoning_effort\":\"xhigh\"}}}"
+created_at = "2026-10-23T00:16:33.8738590+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "382344d6-fb21-486d-b164-7e39795065c8"
+version = 9
+
+[[model_provider_versions]]
+id = "da235f08-dcbc-42fa-8650-86c8d7eacb7a"
+content_hash = "b699c083dae22a7b4d57070cd9012820e370e6703330890e16c757d8e4f8f77c"
+content_length = 390
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/b699c083dae22a7b4d57070cd9012820e370e6703330890e16c757d8e4f8f77c"
+content = "{\"driver\":\"openai-compatible\",\"display_name\":\"xxy\",\"connection_kind\":\"api-key\",\"protocol\":\"openai-responses\",\"base_url\":\"https://api.xxyapi.com/v1\",\"models\":[\"deepseek-v4.1-flash\"],\"capabilities\":[\"chat\",\"streaming\",\"tool-calls\"],\"enabled\":true,\"id\":\"382344d6-fb21-486d-b164-7e39795065c8\",\"model\":\"deepseek-v4.1-flash\",\"model_parameters\":{\"deepseek-v4.1-flash\":{\"reasoning_effort\":\"high\"}}}"
+created_at = "2026-10-23T00:24:29.1480531+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "382344d6-fb21-486d-b164-7e39795065c8"
+version = 10
+
+[[model_provider_versions]]
+id = "c2f091f6-e5c7-45b0-821d-9f53ebaf4f59"
+content_hash = "7220ac7d64b511afa2a03d9ce544ad5a341b045319c71e75385c55b4aa9f5f04"
+content_length = 391
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/7220ac7d64b511afa2a03d9ce544ad5a341b045319c71e75385c55b4aa9f5f04"
+content = "{\"driver\":\"openai-compatible\",\"display_name\":\"xxy\",\"connection_kind\":\"api-key\",\"protocol\":\"openai-responses\",\"base_url\":\"https://api.xxyapi.com/v1\",\"models\":[\"deepseek-v4.1-flash\"],\"capabilities\":[\"chat\",\"streaming\",\"tool-calls\"],\"enabled\":true,\"id\":\"382344d6-fb21-486d-b164-7e39795065c8\",\"model\":\"deepseek-v4.1-flash\",\"model_parameters\":{\"deepseek-v4.1-flash\":{\"reasoning_effort\":\"xhigh\"}}}"
+created_at = "2026-10-23T00:28:17.6008194+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "382344d6-fb21-486d-b164-7e39795065c8"
+version = 11
+
+[[model_provider_versions]]
+id = "2a306768-f911-4386-9968-db2bd44b4bb8"
+content_hash = "0cc39f3ac9f29c0323755a94d833115f93e69e6f180591df0e2b2394c37c01e7"
+content_length = 392
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/0cc39f3ac9f29c0323755a94d833115f93e69e6f180591df0e2b2394c37c01e7"
+content = "{\"driver\":\"openai-compatible\",\"display_name\":\"xxy\",\"connection_kind\":\"api-key\",\"protocol\":\"openai-responses\",\"base_url\":\"https://api.xxyapi.com/v1\",\"models\":[\"deepseek-v4.1-flash\"],\"capabilities\":[\"chat\",\"streaming\",\"tool-calls\"],\"enabled\":true,\"id\":\"382344d6-fb21-486d-b164-7e39795065c8\",\"model\":\"deepseek-v4.1-flash\",\"model_parameters\":{\"deepseek-v4.1-flash\":{\"reasoning_effort\":\"medium\"}}}"
+created_at = "2026-10-23T00:32:34.6232291+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "382344d6-fb21-486d-b164-7e39795065c8"
+version = 12
+
+[[model_provider_versions]]
+id = "9f693dec-69ec-4a68-86be-f386723ddf95"
+content_hash = "b699c083dae22a7b4d57070cd9012820e370e6703330890e16c757d8e4f8f77c"
+content_length = 390
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/b699c083dae22a7b4d57070cd9012820e370e6703330890e16c757d8e4f8f77c"
+content = "{\"driver\":\"openai-compatible\",\"display_name\":\"xxy\",\"connection_kind\":\"api-key\",\"protocol\":\"openai-responses\",\"base_url\":\"https://api.xxyapi.com/v1\",\"models\":[\"deepseek-v4.1-flash\"],\"capabilities\":[\"chat\",\"streaming\",\"tool-calls\"],\"enabled\":true,\"id\":\"382344d6-fb21-486d-b164-7e39795065c8\",\"model\":\"deepseek-v4.1-flash\",\"model_parameters\":{\"deepseek-v4.1-flash\":{\"reasoning_effort\":\"high\"}}}"
+created_at = "2026-10-23T00:32:45.7131217+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "382344d6-fb21-486d-b164-7e39795065c8"
+version = 13
+
+[[model_provider_versions]]
+id = "bf495488-c581-44c9-87aa-01b7d2a2f0e6"
+content_hash = "7220ac7d64b511afa2a03d9ce544ad5a341b045319c71e75385c55b4aa9f5f04"
+content_length = 391
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/7220ac7d64b511afa2a03d9ce544ad5a341b045319c71e75385c55b4aa9f5f04"
+content = "{\"driver\":\"openai-compatible\",\"display_name\":\"xxy\",\"connection_kind\":\"api-key\",\"protocol\":\"openai-responses\",\"base_url\":\"https://api.xxyapi.com/v1\",\"models\":[\"deepseek-v4.1-flash\"],\"capabilities\":[\"chat\",\"streaming\",\"tool-calls\"],\"enabled\":true,\"id\":\"382344d6-fb21-486d-b164-7e39795065c8\",\"model\":\"deepseek-v4.1-flash\",\"model_parameters\":{\"deepseek-v4.1-flash\":{\"reasoning_effort\":\"xhigh\"}}}"
+created_at = "2026-10-23T00:44:59.4960014+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "382344d6-fb21-486d-b164-7e39795065c8"
+version = 14
+
+[[model_provider_versions]]
+id = "d5ec679f-10e0-44db-8c47-8a931534de48"
+content_hash = "b699c083dae22a7b4d57070cd9012820e370e6703330890e16c757d8e4f8f77c"
+content_length = 390
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/b699c083dae22a7b4d57070cd9012820e370e6703330890e16c757d8e4f8f77c"
+content = "{\"driver\":\"openai-compatible\",\"display_name\":\"xxy\",\"connection_kind\":\"api-key\",\"protocol\":\"openai-responses\",\"base_url\":\"https://api.xxyapi.com/v1\",\"models\":[\"deepseek-v4.1-flash\"],\"capabilities\":[\"chat\",\"streaming\",\"tool-calls\"],\"enabled\":true,\"id\":\"382344d6-fb21-486d-b164-7e39795065c8\",\"model\":\"deepseek-v4.1-flash\",\"model_parameters\":{\"deepseek-v4.1-flash\":{\"reasoning_effort\":\"high\"}}}"
+created_at = "2026-10-23T00:49:42.7608942+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "382344d6-fb21-486d-b164-7e39795065c8"
+version = 15
+
+[[model_provider_versions]]
+id = "6c3ce6a6-1088-4b97-89cb-9ba0e7f76d09"
+content_hash = "7220ac7d64b511afa2a03d9ce544ad5a341b045319c71e75385c55b4aa9f5f04"
+content_length = 391
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/7220ac7d64b511afa2a03d9ce544ad5a341b045319c71e75385c55b4aa9f5f04"
+content = "{\"driver\":\"openai-compatible\",\"display_name\":\"xxy\",\"connection_kind\":\"api-key\",\"protocol\":\"openai-responses\",\"base_url\":\"https://api.xxyapi.com/v1\",\"models\":[\"deepseek-v4.1-flash\"],\"capabilities\":[\"chat\",\"streaming\",\"tool-calls\"],\"enabled\":true,\"id\":\"382344d6-fb21-486d-b164-7e39795065c8\",\"model\":\"deepseek-v4.1-flash\",\"model_parameters\":{\"deepseek-v4.1-flash\":{\"reasoning_effort\":\"xhigh\"}}}"
+created_at = "2026-10-23T00:49:45.7957606+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "382344d6-fb21-486d-b164-7e39795065c8"
+version = 16
+
+[[model_provider_versions]]
+id = "fb520c98-5af8-4aee-9622-f1e9333da66f"
+content_hash = "b699c083dae22a7b4d57070cd9012820e370e6703330890e16c757d8e4f8f77c"
+content_length = 390
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/b699c083dae22a7b4d57070cd9012820e370e6703330890e16c757d8e4f8f77c"
+content = "{\"driver\":\"openai-compatible\",\"display_name\":\"xxy\",\"connection_kind\":\"api-key\",\"protocol\":\"openai-responses\",\"base_url\":\"https://api.xxyapi.com/v1\",\"models\":[\"deepseek-v4.1-flash\"],\"capabilities\":[\"chat\",\"streaming\",\"tool-calls\"],\"enabled\":true,\"id\":\"382344d6-fb21-486d-b164-7e39795065c8\",\"model\":\"deepseek-v4.1-flash\",\"model_parameters\":{\"deepseek-v4.1-flash\":{\"reasoning_effort\":\"high\"}}}"
+created_at = "2026-10-23T00:57:19.3190072+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "382344d6-fb21-486d-b164-7e39795065c8"
+version = 17
+
+[[model_provider_versions]]
+id = "d69ffc3c-fa6e-4037-b206-a1e79dacdaf2"
+content_hash = "7220ac7d64b511afa2a03d9ce544ad5a341b045319c71e75385c55b4aa9f5f04"
+content_length = 391
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/7220ac7d64b511afa2a03d9ce544ad5a341b045319c71e75385c55b4aa9f5f04"
+content = "{\"driver\":\"openai-compatible\",\"display_name\":\"xxy\",\"connection_kind\":\"api-key\",\"protocol\":\"openai-responses\",\"base_url\":\"https://api.xxyapi.com/v1\",\"models\":[\"deepseek-v4.1-flash\"],\"capabilities\":[\"chat\",\"streaming\",\"tool-calls\"],\"enabled\":true,\"id\":\"382344d6-fb21-486d-b164-7e39795065c8\",\"model\":\"deepseek-v4.1-flash\",\"model_parameters\":{\"deepseek-v4.1-flash\":{\"reasoning_effort\":\"xhigh\"}}}"
+created_at = "2026-10-23T00:57:23.0110321+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "382344d6-fb21-486d-b164-7e39795065c8"
+version = 18
+
+[[model_provider_versions]]
+id = "ee0c7d37-174e-432a-b037-de4151611dcb"
+content_hash = "7220ac7d64b511afa2a03d9ce544ad5a341b045319c71e75385c55b4aa9f5f04"
+content_length = 391
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/7220ac7d64b511afa2a03d9ce544ad5a341b045319c71e75385c55b4aa9f5f04"
+content = "{\"driver\":\"openai-compatible\",\"display_name\":\"xxy\",\"connection_kind\":\"api-key\",\"protocol\":\"openai-responses\",\"base_url\":\"https://api.xxyapi.com/v1\",\"models\":[\"deepseek-v4.1-flash\"],\"capabilities\":[\"chat\",\"streaming\",\"tool-calls\"],\"enabled\":true,\"id\":\"382344d6-fb21-486d-b164-7e39795065c8\",\"model\":\"deepseek-v4.1-flash\",\"model_parameters\":{\"deepseek-v4.1-flash\":{\"reasoning_effort\":\"xhigh\"}}}"
+created_at = "2026-10-23T03:57:44.8585261+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "382344d6-fb21-486d-b164-7e39795065c8"
+version = 19
+
+[[model_provider_versions]]
+id = "07dc0f29-0b0d-4f7c-ba9b-a071b1390abe"
+content_hash = "0cc39f3ac9f29c0323755a94d833115f93e69e6f180591df0e2b2394c37c01e7"
+content_length = 392
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/0cc39f3ac9f29c0323755a94d833115f93e69e6f180591df0e2b2394c37c01e7"
+content = "{\"driver\":\"openai-compatible\",\"display_name\":\"xxy\",\"connection_kind\":\"api-key\",\"protocol\":\"openai-responses\",\"base_url\":\"https://api.xxyapi.com/v1\",\"models\":[\"deepseek-v4.1-flash\"],\"capabilities\":[\"chat\",\"streaming\",\"tool-calls\"],\"enabled\":true,\"id\":\"382344d6-fb21-486d-b164-7e39795065c8\",\"model\":\"deepseek-v4.1-flash\",\"model_parameters\":{\"deepseek-v4.1-flash\":{\"reasoning_effort\":\"medium\"}}}"
+created_at = "2026-10-23T03:58:22.7443094+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "382344d6-fb21-486d-b164-7e39795065c8"
+version = 20
+
+[[model_provider_versions]]
+id = "58fd94a2-e4c4-4b87-afea-81249cef1a20"
+content_hash = "b699c083dae22a7b4d57070cd9012820e370e6703330890e16c757d8e4f8f77c"
+content_length = 390
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/b699c083dae22a7b4d57070cd9012820e370e6703330890e16c757d8e4f8f77c"
+content = "{\"driver\":\"openai-compatible\",\"display_name\":\"xxy\",\"connection_kind\":\"api-key\",\"protocol\":\"openai-responses\",\"base_url\":\"https://api.xxyapi.com/v1\",\"models\":[\"deepseek-v4.1-flash\"],\"capabilities\":[\"chat\",\"streaming\",\"tool-calls\"],\"enabled\":true,\"id\":\"382344d6-fb21-486d-b164-7e39795065c8\",\"model\":\"deepseek-v4.1-flash\",\"model_parameters\":{\"deepseek-v4.1-flash\":{\"reasoning_effort\":\"high\"}}}"
+created_at = "2026-10-23T08:00:32.4755846+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "382344d6-fb21-486d-b164-7e39795065c8"
+version = 21
+
+[[model_provider_versions]]
+id = "4c2fe8a2-72d1-4223-bd47-515a8a9e725f"
+content_hash = "7220ac7d64b511afa2a03d9ce544ad5a341b045319c71e75385c55b4aa9f5f04"
+content_length = 391
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/7220ac7d64b511afa2a03d9ce544ad5a341b045319c71e75385c55b4aa9f5f04"
+content = "{\"driver\":\"openai-compatible\",\"display_name\":\"xxy\",\"connection_kind\":\"api-key\",\"protocol\":\"openai-responses\",\"base_url\":\"https://api.xxyapi.com/v1\",\"models\":[\"deepseek-v4.1-flash\"],\"capabilities\":[\"chat\",\"streaming\",\"tool-calls\"],\"enabled\":true,\"id\":\"382344d6-fb21-486d-b164-7e39795065c8\",\"model\":\"deepseek-v4.1-flash\",\"model_parameters\":{\"deepseek-v4.1-flash\":{\"reasoning_effort\":\"xhigh\"}}}"
+created_at = "2026-10-23T08:00:33.9861042+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "382344d6-fb21-486d-b164-7e39795065c8"
+version = 22
+
+[[model_provider_versions]]
+id = "9d8edb3b-db85-4ba1-ae6e-2030c342d29b"
+content_hash = "43780f13539cb2154aa85f3e016afabf8267fce7e285909cc694def0185df805"
+content_length = 418
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/43780f13539cb2154aa85f3e016afabf8267fce7e285909cc694def0185df805"
+content = "{\"driver\":\"openai-compatible\",\"display_name\":\"xxy\",\"connection_kind\":\"api-key\",\"protocol\":\"openai-responses\",\"base_url\":\"https://api.xxyapi.com/v1\",\"models\":[\"deepseek-v4.1-flash\",\"deepseek-v4.1-flash-1017\"],\"capabilities\":[\"chat\",\"streaming\",\"tool-calls\"],\"enabled\":true,\"id\":\"382344d6-fb21-486d-b164-7e39795065c8\",\"model\":\"deepseek-v4.1-flash\",\"model_parameters\":{\"deepseek-v4.1-flash\":{\"reasoning_effort\":\"xhigh\"}}}"
+created_at = "2026-10-30T14:35:21.9738247+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "382344d6-fb21-486d-b164-7e39795065c8"
+version = 23
+
+[[model_provider_versions]]
+id = "decc36fd-4399-453d-8b4b-e090666bfbf3"
+content_hash = "406e79b92af54335d524efc306b5d0b40bb5846da2fbabc6e9657946af7618d8"
+content_length = 237
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/406e79b92af54335d524efc306b5d0b40bb5846da2fbabc6e9657946af7618d8"
+content = "{\"driver\":\"openai-compatible\",\"display_name\":\"xxy \\u6269\\u6563\",\"connection_kind\":\"api-key\",\"protocol\":\"openai-responses\",\"base_url\":\"https://api.xxyapi.com/v1\",\"models\":[],\"capabilities\":[\"chat\",\"streaming\",\"tool-calls\"],\"enabled\":true}"
+created_at = "2026-10-30T14:37:52.0966295+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "5d0b67c2-b1c5-4c1f-8e5e-630b9b89106c"
+version = 1
+
+[[model_provider_versions]]
+id = "a778a35a-d64a-4bac-93b9-715ba7ad5bad"
+content_hash = "08d32079e99fb2ce907ac6d0d3751f38cf11df705ca8164fc62faee734279d12"
+content_length = 338
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/08d32079e99fb2ce907ac6d0d3751f38cf11df705ca8164fc62faee734279d12"
+content = "{\"driver\":\"openai-compatible\",\"display_name\":\"xxy \\u6269\\u6563\",\"connection_kind\":\"api-key\",\"protocol\":\"openai-responses\",\"base_url\":\"https://api.xxyapi.com/v1\",\"models\":[\"mercury-2\",\"mercury-2.5\",\"mercury-3\"],\"capabilities\":[\"chat\",\"streaming\",\"tool-calls\"],\"enabled\":true,\"id\":\"5d0b67c2-b1c5-4c1f-8e5e-630b9b89106c\",\"model\":\"mercury-2\"}"
+created_at = "2026-10-30T14:39:55.3694924+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "5d0b67c2-b1c5-4c1f-8e5e-630b9b89106c"
+version = 2
+
+[[model_provider_versions]]
+id = "b4c6b514-0768-47ed-9dce-609040d48c8d"
+content_hash = "255003ef0b65a4c073ce56a84bb7e0a4382fe913dea0d05d4d8d03d84fdada02"
+content_length = 400
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/255003ef0b65a4c073ce56a84bb7e0a4382fe913dea0d05d4d8d03d84fdada02"
+content = "{\"driver\":\"openai-compatible\",\"display_name\":\"xxy \\u6269\\u6563\",\"connection_kind\":\"api-key\",\"protocol\":\"openai-responses\",\"base_url\":\"https://api.xxyapi.com/v1\",\"models\":[\"mercury-2\",\"mercury-2.5\",\"mercury-3\"],\"capabilities\":[\"chat\",\"streaming\",\"tool-calls\"],\"enabled\":true,\"id\":\"5d0b67c2-b1c5-4c1f-8e5e-630b9b89106c\",\"model\":\"mercury-2\",\"model_parameters\":{\"mercury-3\":{\"reasoning_effort\":\"xhigh\"}}}"
+created_at = "2026-11-16T09:48:16.2910991+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "5d0b67c2-b1c5-4c1f-8e5e-630b9b89106c"
+version = 3
+
+[[model_provider_versions]]
+id = "de8ef397-aceb-4637-a988-30b9a9beac9d"
+content_hash = "b33cd683a96ba4de0b2e850588bdc3d605670c8a338fcb500cd618474a6099fb"
+content_length = 399
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/b33cd683a96ba4de0b2e850588bdc3d605670c8a338fcb500cd618474a6099fb"
+content = "{\"driver\":\"openai-compatible\",\"display_name\":\"xxy \\u6269\\u6563\",\"connection_kind\":\"api-key\",\"protocol\":\"openai-responses\",\"base_url\":\"https://api.xxyapi.com/v1\",\"models\":[\"mercury-2\",\"mercury-2.5\",\"mercury-3\"],\"capabilities\":[\"chat\",\"streaming\",\"tool-calls\"],\"enabled\":true,\"id\":\"5d0b67c2-b1c5-4c1f-8e5e-630b9b89106c\",\"model\":\"mercury-2\",\"model_parameters\":{\"mercury-3\":{\"reasoning_effort\":\"high\"}}}"
+created_at = "2026-11-16T09:48:18.5276601+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "5d0b67c2-b1c5-4c1f-8e5e-630b9b89106c"
+version = 4
+
+[[model_provider_versions]]
+id = "bc3c9e12-1006-4eb2-a934-02bc74ad9ee1"
+content_hash = "255003ef0b65a4c073ce56a84bb7e0a4382fe913dea0d05d4d8d03d84fdada02"
+content_length = 400
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/255003ef0b65a4c073ce56a84bb7e0a4382fe913dea0d05d4d8d03d84fdada02"
+content = "{\"driver\":\"openai-compatible\",\"display_name\":\"xxy \\u6269\\u6563\",\"connection_kind\":\"api-key\",\"protocol\":\"openai-responses\",\"base_url\":\"https://api.xxyapi.com/v1\",\"models\":[\"mercury-2\",\"mercury-2.5\",\"mercury-3\"],\"capabilities\":[\"chat\",\"streaming\",\"tool-calls\"],\"enabled\":true,\"id\":\"5d0b67c2-b1c5-4c1f-8e5e-630b9b89106c\",\"model\":\"mercury-2\",\"model_parameters\":{\"mercury-3\":{\"reasoning_effort\":\"xhigh\"}}}"
+created_at = "2026-11-16T09:48:20.1253375+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "5d0b67c2-b1c5-4c1f-8e5e-630b9b89106c"
+version = 5
+
+[[model_provider_versions]]
+id = "0a6e0728-8ac6-4249-9250-b74f113fb088"
+content_hash = "b33cd683a96ba4de0b2e850588bdc3d605670c8a338fcb500cd618474a6099fb"
+content_length = 399
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/b33cd683a96ba4de0b2e850588bdc3d605670c8a338fcb500cd618474a6099fb"
+content = "{\"driver\":\"openai-compatible\",\"display_name\":\"xxy \\u6269\\u6563\",\"connection_kind\":\"api-key\",\"protocol\":\"openai-responses\",\"base_url\":\"https://api.xxyapi.com/v1\",\"models\":[\"mercury-2\",\"mercury-2.5\",\"mercury-3\"],\"capabilities\":[\"chat\",\"streaming\",\"tool-calls\"],\"enabled\":true,\"id\":\"5d0b67c2-b1c5-4c1f-8e5e-630b9b89106c\",\"model\":\"mercury-2\",\"model_parameters\":{\"mercury-3\":{\"reasoning_effort\":\"high\"}}}"
+created_at = "2026-11-16T09:48:22.9846282+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "5d0b67c2-b1c5-4c1f-8e5e-630b9b89106c"
+version = 6
+
+[[model_provider_versions]]
+id = "0daff53b-2771-410d-8b5d-2c44607df075"
+content_hash = "f40e5e141d0d8b86afaa2263933e9f89d478a912f2fdce67e974774d10ee54a4"
+content_length = 229
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/f40e5e141d0d8b86afaa2263933e9f89d478a912f2fdce67e974774d10ee54a4"
+content = "{\"driver\":\"anthropic\",\"display_name\":\"magpie\",\"connection_kind\":\"api-key\",\"protocol\":\"anthropic-messages\",\"base_url\":\"http://127.0.0.1:3425\",\"models\":[],\"capabilities\":[\"chat\",\"streaming\",\"reasoning\",\"tool-calls\"],\"enabled\":true}"
+created_at = "2026-11-16T14:57:18.0515426+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "b7774208-69bd-4953-88c0-34a0a68269c7"
+version = 1
+
+[[model_provider_versions]]
+id = "284b385d-b51c-4bf9-8acb-2553cc788f6b"
+content_hash = "51b57edb79576e906e1db4625edc95c745be7e0ffcb221db8eedb81c7b84a345"
+content_length = 1866
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/51b57edb79576e906e1db4625edc95c745be7e0ffcb221db8eedb81c7b84a345"
+content = "{\"driver\":\"anthropic\",\"display_name\":\"magpie\",\"connection_kind\":\"api-key\",\"protocol\":\"anthropic-messages\",\"base_url\":\"http://127.0.0.1:3425\",\"models\":[\"auto/deepseek-v4.1-flash\",\"group/chinaai\",\"auto/glm-5.3-flash\",\"group/codex\",\"auto/qwen3.8-flash\",\"auto/glm-5.2\",\"auto/hy4std\",\"auto/minimax-m3.1-flash\",\"auto/hy4flash-free\",\"auto/hy4flash\",\"xxy/deepseek-v4.1-flash-1017-economy-peak\",\"xxy/deepseek-v4.1-flash-1017-economy\",\"api/deepseek-v4.1-flash-1017\",\"api/glm-5.3\",\"xxy-2/gpt-6.1-sol\",\"xxy-2/gpt-6-astra\",\"zcode/GLM-5.2\",\"zcode/GLM-5-Turbo\",\"zcode/GLM-5.3-Flash\",\"workbuddy/hy4std\",\"workbuddy/deepseek-v4.1-flash\",\"workbuddy/glm-5.3-flash\",\"workbuddy/minimax-m3.1-flash\",\"workbuddy/step-5-preview\",\"workbuddy/mimo-v2.6-pro\",\"workbuddy/hy4flash-free\",\"workbuddy/hy4flash\",\"workbuddy-ai/hy4std\",\"workbuddy-ai/deepseek-v4.1-flash-sg\",\"workbuddy-ai/hy4flash\",\"workbuddy-ai/hy4flash-free\",\"catpaw/glm-5.3-flash\",\"catpaw/longcat-2.5\",\"catpaw/deepseek-v4.1-flash\",\"codearts/GLM-5.2\",\"codearts/openpangu-2.0-pro\",\"codearts/glm-5.3-flash\",\"codearts/deepseek-v4.1-flash\",\"lobster/deepseek-flash\",\"lobster/glm-5.3-flash\",\"lobster/qwen3.8-flash\",\"lobster/qwen3.8-omni-flash\",\"minimax-code/MiniMax-M3.1-Flash\",\"minimax-code-global/MiniMax-M3.1-Flash\",\"loomy/GLM-5.3-Flash\",\"loomy/qwen3.8-flash\",\"loomy/spark-x\",\"loomy/deepseek-v4-flash-1017\",\"loomy/Hy-Image-3.5-preview\",\"loomy/doubao-seedream-5-lite\",\"loomy/qwen-image-3.0-pro\",\"loomy/DeepSeek-V4.1-Flash\",\"joycode/JoyAI-Code-1.6\",\"joycode/GLM-5.3-agent\",\"joycode/MiniMax-M3-agent\",\"marvis/deepseek-v4-1-flash-261017\",\"marvis/claude-opus-4-6\",\"marvis/claude-sonnet-4-6\",\"marvis/gpt-5.4-2026-03-05\",\"marvis/HY-Vision-2.0-instruct\",\"marvis/deepseek-v4-flash-ga-260731\"],\"capabilities\":[\"chat\",\"streaming\",\"reasoning\",\"tool-calls\"],\"enabled\":true,\"id\":\"b7774208-69bd-4953-88c0-34a0a68269c7\",\"model\":\"auto/deepseek-v4.1-flash\"}"
+created_at = "2026-11-16T14:57:25.2122787+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "b7774208-69bd-4953-88c0-34a0a68269c7"
+version = 2
+
+[[model_provider_versions]]
+id = "bfe2f69a-6fb5-4d6c-86d7-e94473ba17d9"
+content_hash = "28e82e66cdc8e3d97136b578835dc721fe2094aedd571a03bc24c19d03d992e8"
+content_length = 335
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/28e82e66cdc8e3d97136b578835dc721fe2094aedd571a03bc24c19d03d992e8"
+content = "{\"driver\":\"dsh\",\"display_name\":\"DeepSeek Harness\",\"connection_kind\":\"cli\",\"protocol\":\"acp\",\"channel\":\"acp\",\"models\":[],\"binary_path\":\"C:\\\\Users\\\\lincu\\\\AppData\\\\Roaming\\\\npm\\\\dsh.cmd\",\"launch_args\":\"--profile acp\",\"_capabilities\":{\"image_input\":false,\"load_session\":false,\"session_fork\":false,\"source\":\"acp_initialize\"},\"enabled\":true}"
+created_at = "2026-11-23T13:10:03.1859741+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "f771f933-c451-4384-b42a-f92be7edbf0b"
+version = 1
+
+[[model_provider_versions]]
+id = "17c52463-195d-44d9-847e-5863715da4aa"
+content_hash = "67384cd0d5ccc6b8d1e26b675218a802bf93728195df687e0e6c00c9030c1024"
+content_length = 533
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/67384cd0d5ccc6b8d1e26b675218a802bf93728195df687e0e6c00c9030c1024"
+content = "{\"driver\":\"openai-compatible\",\"display_name\":\"xxy\",\"connection_kind\":\"api-key\",\"protocol\":\"openai-responses\",\"base_url\":\"https://api.xxyapi.com/v1\",\"models\":[\"deepseek-v4.1-flash\"],\"capabilities\":[\"chat\",\"streaming\",\"tool-calls\"],\"enabled\":true,\"id\":\"382344d6-fb21-486d-b164-7e39795065c8\",\"model\":\"deepseek-v4.1-flash\",\"model_parameters\":{\"deepseek-v4.1-flash\":{\"reasoning_effort\":\"xhigh\"}},\"model_profiles\":{\"deepseek-v4.1-flash\":{\"specialties\":[\"fast_qa\",\"tool_calling\",\"coding\",\"vision\",\"long_context\"],\"tier\":\"fast\",\"notes\":\"\"}}}"
+created_at = "2026-11-23T14:37:46.8201648+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "382344d6-fb21-486d-b164-7e39795065c8"
+version = 24
+
+[[model_provider_versions]]
+id = "18c4fa91-fa34-4d20-a66b-dd6afaef8d40"
+content_hash = "02284d1202c3cf695add5bfaf0bd3f22ddb241650baa3c780a13b4f0ba60b8bd"
+content_length = 677
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/02284d1202c3cf695add5bfaf0bd3f22ddb241650baa3c780a13b4f0ba60b8bd"
+content = "{\"driver\":\"openai-compatible\",\"display_name\":\"xxy\",\"connection_kind\":\"api-key\",\"protocol\":\"openai-responses\",\"base_url\":\"https://api.xxyapi.com/v1\",\"models\":[\"deepseek-v4.1-flash\",\"deepseek-v4.1-flash-1017\"],\"capabilities\":[\"chat\",\"streaming\",\"tool-calls\"],\"enabled\":true,\"id\":\"382344d6-fb21-486d-b164-7e39795065c8\",\"model\":\"deepseek-v4.1-flash\",\"model_parameters\":{\"deepseek-v4.1-flash\":{\"reasoning_effort\":\"xhigh\"}},\"model_profiles\":{\"deepseek-v4.1-flash\":{\"specialties\":[\"fast_qa\",\"tool_calling\",\"coding\",\"vision\",\"long_context\"],\"tier\":\"fast\"},\"deepseek-v4.1-flash-1017\":{\"specialties\":[\"fast_qa\",\"tool_calling\",\"coding\",\"vision\",\"long_context\"],\"tier\":\"fast\",\"notes\":\"\"}}}"
+created_at = "2026-11-23T14:37:54.9763375+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "382344d6-fb21-486d-b164-7e39795065c8"
+version = 25
+
+[[model_provider_versions]]
+id = "f17723a9-5fb2-4e5e-88b2-fb46ad992324"
+content_hash = "59a224ed5b04198b6036be65795c201978b806417495977c726ad33d0d8d4aba"
+content_length = 649
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/59a224ed5b04198b6036be65795c201978b806417495977c726ad33d0d8d4aba"
+content = "{\"driver\":\"openai-compatible\",\"display_name\":\"xxy\",\"connection_kind\":\"api-key\",\"protocol\":\"openai-responses\",\"base_url\":\"https://api.xxyapi.com/v1\",\"models\":[\"deepseek-v4.1-flash-1017\"],\"capabilities\":[\"chat\",\"streaming\",\"tool-calls\"],\"enabled\":true,\"id\":\"382344d6-fb21-486d-b164-7e39795065c8\",\"model\":\"deepseek-v4.1-flash-1017\",\"model_parameters\":{\"deepseek-v4.1-flash\":{\"reasoning_effort\":\"xhigh\"}},\"model_profiles\":{\"deepseek-v4.1-flash\":{\"specialties\":[\"fast_qa\",\"tool_calling\",\"coding\",\"vision\",\"long_context\"],\"tier\":\"fast\"},\"deepseek-v4.1-flash-1017\":{\"specialties\":[\"fast_qa\",\"tool_calling\",\"coding\",\"vision\",\"long_context\"],\"tier\":\"fast\"}}}"
+created_at = "2026-11-23T14:38:01.4353853+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "382344d6-fb21-486d-b164-7e39795065c8"
+version = 26
+
+[[model_provider_versions]]
+id = "32793bbd-a455-4103-88b7-ab974d6669a5"
+content_hash = "e783d7b45463f68c1136f51fd946ba11acfb7973c7209097c31a5b93a6efbfe1"
+content_length = 671
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/e783d7b45463f68c1136f51fd946ba11acfb7973c7209097c31a5b93a6efbfe1"
+content = "{\"driver\":\"openai-compatible\",\"display_name\":\"xxy\",\"connection_kind\":\"api-key\",\"protocol\":\"openai-responses\",\"base_url\":\"https://api.xxyapi.com/v1\",\"models\":[\"deepseek-v4.1-flash-1017\",\"deepseek-v4.1-flash\"],\"capabilities\":[\"chat\",\"streaming\",\"tool-calls\"],\"enabled\":true,\"id\":\"382344d6-fb21-486d-b164-7e39795065c8\",\"model\":\"deepseek-v4.1-flash-1017\",\"model_parameters\":{\"deepseek-v4.1-flash\":{\"reasoning_effort\":\"xhigh\"}},\"model_profiles\":{\"deepseek-v4.1-flash\":{\"specialties\":[\"fast_qa\",\"tool_calling\",\"coding\",\"vision\",\"long_context\"],\"tier\":\"fast\"},\"deepseek-v4.1-flash-1017\":{\"specialties\":[\"fast_qa\",\"tool_calling\",\"coding\",\"vision\",\"long_context\"],\"tier\":\"fast\"}}}"
+created_at = "2026-11-23T14:38:05.2077288+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "382344d6-fb21-486d-b164-7e39795065c8"
+version = 27
+
+[[model_provider_versions]]
+id = "8bf3ce21-8c7c-4de0-83aa-58bc1e7f8a97"
+content_hash = "046da69b8c29d3bd88f883a5e4406e9650215a96bb7cddbd055376a578a3b446"
+content_length = 267
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/046da69b8c29d3bd88f883a5e4406e9650215a96bb7cddbd055376a578a3b446"
+content = "{\"driver\":\"opencode\",\"display_name\":\"OpenCode\",\"connection_kind\":\"cli\",\"protocol\":\"opencode-serve\",\"models\":[],\"binary_path\":\"C:\\\\Users\\\\lincu\\\\AppData\\\\Roaming\\\\npm\\\\opencode.cmd\",\"server_url\":\"http://127.0.0.1:4096\",\"launch_args\":\"serve --port 4096\",\"enabled\":true}"
+created_at = "2026-11-28T14:38:19.6474347+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "cbc82c2e-f6da-4b84-907c-c5c60e43a1e8"
+version = 1
+
+[[model_provider_versions]]
+id = "d4dd5a0e-c19b-4e0e-91f7-03bd9edb28d0"
+content_hash = "28e82e66cdc8e3d97136b578835dc721fe2094aedd571a03bc24c19d03d992e8"
+content_length = 335
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/28e82e66cdc8e3d97136b578835dc721fe2094aedd571a03bc24c19d03d992e8"
+content = "{\"driver\":\"dsh\",\"display_name\":\"DeepSeek Harness\",\"connection_kind\":\"cli\",\"protocol\":\"acp\",\"channel\":\"acp\",\"models\":[],\"binary_path\":\"C:\\\\Users\\\\lincu\\\\AppData\\\\Roaming\\\\npm\\\\dsh.cmd\",\"launch_args\":\"--profile acp\",\"_capabilities\":{\"image_input\":false,\"load_session\":false,\"session_fork\":false,\"source\":\"acp_initialize\"},\"enabled\":true}"
+created_at = "2026-11-28T14:38:36.0808861+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "f771f933-c451-4384-b42a-f92be7edbf0b"
+version = 2
+
+[[model_provider_versions]]
+id = "f86f3404-bec4-4284-8e8f-47494450910b"
+content_hash = "c2c4769e66ad513683d25330ab758cc48b84d266df03d348eb16d921304d1980"
+content_length = 249
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/c2c4769e66ad513683d25330ab758cc48b84d266df03d348eb16d921304d1980"
+content = "{\"driver\":\"zcode\",\"display_name\":\"ZCode\",\"connection_kind\":\"cli\",\"protocol\":\"headless-cli\",\"channel\":\"cli\",\"models\":[],\"binary_path\":\"C:\\\\Users\\\\lincu\\\\AppData\\\\Roaming\\\\npm\\\\zcode.cmd\",\"launch_args\":\"-p {prompt} --json --mode build\",\"enabled\":true}"
+created_at = "2026-11-28T14:39:21.5845207+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "14e5385a-6f13-4e13-a8bb-1577b1741d3f"
+version = 1
+
+[[model_provider_versions]]
+id = "058325ad-5379-44dd-a4d5-c7c54d9134ac"
+content_hash = "c76ecb77c083c6bbe1f2b5224fe8a059a07746e97847e7551118ad274a541274"
+content_length = 9065
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/c76ecb77c083c6bbe1f2b5224fe8a059a07746e97847e7551118ad274a541274"
+content = "{\"driver\":\"anthropic\",\"display_name\":\"magpie\",\"connection_kind\":\"api-key\",\"protocol\":\"anthropic-messages\",\"base_url\":\"http://127.0.0.1:3425\",\"models\":[\"auto/deepseek-v4.1-flash\",\"group/chinaai\",\"auto/glm-5.3-flash\",\"group/codex\",\"auto/qwen3.8-flash\",\"auto/hy4std\",\"auto/minimax-m3.1-flash\",\"auto/hy4flash-free\",\"auto/hy4flash\",\"xxy/deepseek-v4.1-flash-1017-economy-peak\",\"xxy/deepseek-v4.1-flash-1017-economy\",\"api/deepseek-v4.1-flash-1017\",\"api/glm-5.3\",\"xxy-2/gpt-6.1-sol\",\"xxy-2/gpt-6-astra\",\"zcode/GLM-5.2\",\"zcode/GLM-5-Turbo\",\"zcode/GLM-5.3-Flash\",\"workbuddy/hy4std\",\"workbuddy/deepseek-v4.1-flash\",\"workbuddy/glm-5.3-flash\",\"workbuddy/minimax-m3.1-flash\",\"workbuddy/step-5-preview\",\"workbuddy/mimo-v2.6-pro\",\"workbuddy/hy4flash-free\",\"workbuddy/hy4flash\",\"workbuddy-ai/hy4std\",\"workbuddy-ai/deepseek-v4.1-flash-sg\",\"workbuddy-ai/hy4flash\",\"workbuddy-ai/hy4flash-free\",\"catpaw/glm-5.3-flash\",\"catpaw/longcat-2.5\",\"catpaw/deepseek-v4.1-flash\",\"codearts/GLM-5.2\",\"codearts/openpangu-2.0-pro\",\"codearts/glm-5.3-flash\",\"codearts/deepseek-v4.1-flash\",\"lobster/deepseek-flash\",\"lobster/glm-5.3-flash\",\"lobster/qwen3.8-flash\",\"lobster/qwen3.8-omni-flash\",\"minimax-code/MiniMax-M3.1-Flash\",\"minimax-code-global/MiniMax-M3.1-Flash\",\"loomy/GLM-5.3-Flash\",\"loomy/qwen3.8-flash\",\"loomy/spark-x\",\"loomy/deepseek-v4-flash-1017\",\"loomy/Hy-Image-3.5-preview\",\"loomy/doubao-seedream-5-lite\",\"loomy/qwen-image-3.0-pro\",\"loomy/DeepSeek-V4.1-Flash\",\"joycode/JoyAI-Code-1.6\",\"joycode/GLM-5.3-agent\",\"joycode/MiniMax-M3-agent\",\"marvis/deepseek-v4-1-flash-261017\",\"marvis/claude-opus-4-6\",\"marvis/claude-sonnet-4-6\",\"marvis/gpt-5.4-2026-03-05\",\"marvis/HY-Vision-2.0-instruct\",\"marvis/deepseek-v4-flash-ga-260731\"],\"capabilities\":[\"chat\",\"streaming\",\"reasoning\",\"tool-calls\"],\"enabled\":true,\"id\":\"b7774208-69bd-4953-88c0-34a0a68269c7\",\"model\":\"auto/deepseek-v4.1-flash\",\"model_profiles\":{\"auto/deepseek-v4.1-flash\":{\"specialties\":[\"fast_qa\",\"tool_calling\",\"coding\",\"vision\",\"long_context\"],\"tier\":\"fast\",\"notes\":\"\"},\"group/chinaai\":{\"specialties\":[\"coding\",\"research\",\"tool_calling\"],\"tier\":\"balanced\",\"notes\":\"\"},\"auto/glm-5.3-flash\":{\"specialties\":[\"fast_qa\",\"tool_calling\",\"coding\",\"vision\",\"long_context\"],\"tier\":\"fast\",\"notes\":\"\"},\"group/codex\":{\"specialties\":[\"coding\",\"review\",\"tool_calling\"],\"tier\":\"balanced\",\"notes\":\"\"},\"auto/qwen3.8-flash\":{\"specialties\":[\"fast_qa\",\"tool_calling\",\"coding\",\"vision\",\"long_context\"],\"tier\":\"fast\",\"notes\":\"\"},\"auto/hy4std\":{\"specialties\":[\"coding\",\"research\",\"tool_calling\"],\"tier\":\"balanced\",\"notes\":\"\"},\"auto/minimax-m3.1-flash\":{\"specialties\":[\"fast_qa\",\"tool_calling\",\"coding\",\"vision\",\"long_context\"],\"tier\":\"fast\",\"notes\":\"\"},\"auto/hy4flash-free\":{\"specialties\":[\"fast_qa\",\"tool_calling\",\"coding\",\"vision\",\"long_context\"],\"tier\":\"fast\",\"notes\":\"\"},\"auto/hy4flash\":{\"specialties\":[\"fast_qa\",\"tool_calling\",\"coding\",\"vision\",\"long_context\"],\"tier\":\"fast\",\"notes\":\"\"},\"xxy/deepseek-v4.1-flash-1017-economy-peak\":{\"specialties\":[\"fast_qa\",\"tool_calling\",\"coding\",\"vision\",\"long_context\"],\"tier\":\"fast\",\"notes\":\"\"},\"xxy/deepseek-v4.1-flash-1017-economy\":{\"specialties\":[\"fast_qa\",\"tool_calling\",\"coding\",\"vision\",\"long_context\"],\"tier\":\"fast\",\"notes\":\"\"},\"api/deepseek-v4.1-flash-1017\":{\"specialties\":[\"fast_qa\",\"tool_calling\",\"coding\",\"vision\",\"long_context\"],\"tier\":\"fast\",\"notes\":\"\"},\"api/glm-5.3\":{\"specialties\":[\"coding\",\"research\",\"tool_calling\"],\"tier\":\"balanced\",\"notes\":\"\"},\"xxy-2/gpt-6.1-sol\":{\"specialties\":[\"coding\",\"research\",\"tool_calling\"],\"tier\":\"balanced\",\"notes\":\"\"},\"xxy-2/gpt-6-astra\":{\"specialties\":[\"coding\",\"research\",\"tool_calling\"],\"tier\":\"balanced\",\"notes\":\"\"},\"zcode/GLM-5.2\":{\"specialties\":[\"coding\",\"research\",\"tool_calling\"],\"tier\":\"balanced\",\"notes\":\"\"},\"zcode/GLM-5-Turbo\":{\"specialties\":[\"fast_qa\",\"tool_calling\",\"coding\"],\"tier\":\"fast\",\"notes\":\"\"},\"zcode/GLM-5.3-Flash\":{\"specialties\":[\"fast_qa\",\"tool_calling\",\"coding\",\"vision\",\"long_context\"],\"tier\":\"fast\",\"notes\":\"\"},\"workbuddy/hy4std\":{\"specialties\":[\"coding\",\"research\",\"tool_calling\"],\"tier\":\"balanced\",\"notes\":\"\"},\"workbuddy/deepseek-v4.1-flash\":{\"specialties\":[\"fast_qa\",\"tool_calling\",\"coding\",\"vision\",\"long_context\"],\"tier\":\"fast\",\"notes\":\"\"},\"workbuddy/glm-5.3-flash\":{\"specialties\":[\"fast_qa\",\"tool_calling\",\"coding\",\"vision\",\"long_context\"],\"tier\":\"fast\",\"notes\":\"\"},\"workbuddy/minimax-m3.1-flash\":{\"specialties\":[\"fast_qa\",\"tool_calling\",\"coding\",\"vision\",\"long_context\"],\"tier\":\"fast\",\"notes\":\"\"},\"workbuddy/step-5-preview\":{\"specialties\":[\"coding\",\"research\",\"tool_calling\"],\"tier\":\"balanced\",\"notes\":\"\"},\"workbuddy/mimo-v2.6-pro\":{\"specialties\":[\"coding\",\"research\",\"tool_calling\"],\"tier\":\"balanced\",\"notes\":\"\"},\"workbuddy/hy4flash-free\":{\"specialties\":[\"fast_qa\",\"tool_calling\",\"coding\",\"vision\",\"long_context\"],\"tier\":\"fast\",\"notes\":\"\"},\"workbuddy/hy4flash\":{\"specialties\":[\"fast_qa\",\"tool_calling\",\"coding\",\"vision\",\"long_context\"],\"tier\":\"fast\",\"notes\":\"\"},\"workbuddy-ai/hy4std\":{\"specialties\":[\"coding\",\"research\",\"tool_calling\"],\"tier\":\"balanced\",\"notes\":\"\"},\"workbuddy-ai/deepseek-v4.1-flash-sg\":{\"specialties\":[\"fast_qa\",\"tool_calling\",\"coding\",\"vision\",\"long_context\"],\"tier\":\"fast\",\"notes\":\"\"},\"workbuddy-ai/hy4flash\":{\"specialties\":[\"fast_qa\",\"tool_calling\",\"coding\",\"vision\",\"long_context\"],\"tier\":\"fast\",\"notes\":\"\"},\"workbuddy-ai/hy4flash-free\":{\"specialties\":[\"fast_qa\",\"tool_calling\",\"coding\",\"vision\",\"long_context\"],\"tier\":\"fast\",\"notes\":\"\"},\"catpaw/glm-5.3-flash\":{\"specialties\":[\"fast_qa\",\"tool_calling\",\"coding\",\"vision\",\"long_context\"],\"tier\":\"fast\",\"notes\":\"\"},\"catpaw/longcat-2.5\":{\"specialties\":[\"coding\",\"research\",\"tool_calling\"],\"tier\":\"balanced\",\"notes\":\"\"},\"catpaw/deepseek-v4.1-flash\":{\"specialties\":[\"fast_qa\",\"tool_calling\",\"coding\",\"vision\",\"long_context\"],\"tier\":\"fast\",\"notes\":\"\"},\"codearts/GLM-5.2\":{\"specialties\":[\"coding\",\"research\",\"tool_calling\"],\"tier\":\"balanced\",\"notes\":\"\"},\"codearts/openpangu-2.0-pro\":{\"specialties\":[\"coding\",\"research\",\"tool_calling\"],\"tier\":\"balanced\",\"notes\":\"\"},\"codearts/glm-5.3-flash\":{\"specialties\":[\"fast_qa\",\"tool_calling\",\"coding\",\"vision\",\"long_context\"],\"tier\":\"fast\",\"notes\":\"\"},\"codearts/deepseek-v4.1-flash\":{\"specialties\":[\"fast_qa\",\"tool_calling\",\"coding\",\"vision\",\"long_context\"],\"tier\":\"fast\",\"notes\":\"\"},\"lobster/deepseek-flash\":{\"specialties\":[\"fast_qa\",\"tool_calling\",\"coding\",\"vision\",\"long_context\"],\"tier\":\"fast\",\"notes\":\"\"},\"lobster/glm-5.3-flash\":{\"specialties\":[\"fast_qa\",\"tool_calling\",\"coding\",\"vision\",\"long_context\"],\"tier\":\"fast\",\"notes\":\"\"},\"lobster/qwen3.8-flash\":{\"specialties\":[\"fast_qa\",\"tool_calling\",\"coding\",\"vision\",\"long_context\"],\"tier\":\"fast\",\"notes\":\"\"},\"lobster/qwen3.8-omni-flash\":{\"specialties\":[\"fast_qa\",\"tool_calling\",\"coding\",\"vision\",\"long_context\"],\"tier\":\"fast\",\"notes\":\"\"},\"minimax-code/MiniMax-M3.1-Flash\":{\"specialties\":[\"fast_qa\",\"tool_calling\",\"coding\",\"vision\",\"long_context\"],\"tier\":\"fast\",\"notes\":\"\"},\"minimax-code-global/MiniMax-M3.1-Flash\":{\"specialties\":[\"fast_qa\",\"tool_calling\",\"coding\",\"vision\",\"long_context\"],\"tier\":\"fast\",\"notes\":\"\"},\"loomy/GLM-5.3-Flash\":{\"specialties\":[\"fast_qa\",\"tool_calling\",\"coding\",\"vision\",\"long_context\"],\"tier\":\"fast\",\"notes\":\"\"},\"loomy/qwen3.8-flash\":{\"specialties\":[\"fast_qa\",\"tool_calling\",\"coding\",\"vision\",\"long_context\"],\"tier\":\"fast\",\"notes\":\"\"},\"loomy/spark-x\":{\"specialties\":[\"coding\",\"research\",\"tool_calling\"],\"tier\":\"balanced\",\"notes\":\"\"},\"loomy/deepseek-v4-flash-1017\":{\"specialties\":[\"fast_qa\",\"tool_calling\",\"coding\",\"vision\",\"long_context\"],\"tier\":\"fast\",\"notes\":\"\"},\"loomy/Hy-Image-3.5-preview\":{\"specialties\":[\"coding\",\"research\",\"tool_calling\"],\"tier\":\"balanced\",\"notes\":\"\"},\"loomy/doubao-seedream-5-lite\":{\"specialties\":[\"fast_qa\",\"tool_calling\",\"coding\"],\"tier\":\"fast\",\"notes\":\"\"},\"loomy/qwen-image-3.0-pro\":{\"specialties\":[\"coding\",\"research\",\"tool_calling\"],\"tier\":\"balanced\",\"notes\":\"\"},\"loomy/DeepSeek-V4.1-Flash\":{\"specialties\":[\"fast_qa\",\"tool_calling\",\"coding\",\"vision\",\"long_context\"],\"tier\":\"fast\",\"notes\":\"\"},\"joycode/JoyAI-Code-1.6\":{\"specialties\":[\"coding\",\"research\",\"tool_calling\"],\"tier\":\"balanced\",\"notes\":\"\"},\"joycode/GLM-5.3-agent\":{\"specialties\":[\"coding\",\"research\",\"tool_calling\"],\"tier\":\"balanced\",\"notes\":\"\"},\"joycode/MiniMax-M3-agent\":{\"specialties\":[\"fast_qa\",\"tool_calling\",\"coding\"],\"tier\":\"fast\",\"notes\":\"\"},\"marvis/deepseek-v4-1-flash-261017\":{\"specialties\":[\"fast_qa\",\"tool_calling\",\"coding\",\"vision\",\"long_context\"],\"tier\":\"fast\",\"notes\":\"\"},\"marvis/claude-opus-4-6\":{\"specialties\":[\"architecture\",\"coding\",\"review\",\"research\",\"tool_calling\",\"writing\",\"long_context\"],\"tier\":\"deep\",\"notes\":\"\"},\"marvis/claude-sonnet-4-6\":{\"specialties\":[\"coding\",\"architecture\",\"review\",\"writing\",\"vision\",\"tool_calling\",\"long_context\"],\"tier\":\"balanced\",\"notes\":\"\"},\"marvis/gpt-5.4-2026-03-05\":{\"specialties\":[\"coding\",\"research\",\"writing\",\"vision\",\"tool_calling\"],\"tier\":\"deep\",\"notes\":\"\"},\"marvis/HY-Vision-2.0-instruct\":{\"specialties\":[\"vision\",\"research\",\"fast_qa\"],\"tier\":\"balanced\",\"notes\":\"\"},\"marvis/deepseek-v4-flash-ga-260731\":{\"specialties\":[\"fast_qa\",\"tool_calling\",\"coding\",\"vision\",\"long_context\"],\"tier\":\"fast\",\"notes\":\"\"}}}"
+created_at = "2026-12-04T11:28:03.6853332+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "b7774208-69bd-4953-88c0-34a0a68269c7"
+version = 3
+
+[[model_provider_versions]]
+id = "ff57310b-ed39-492d-9109-2a2c417e379f"
+content_hash = "6a40cdce4f33c15e243fabecec8a2d993e37e14c115abe43188cf693110bcb08"
+content_length = 245
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/6a40cdce4f33c15e243fabecec8a2d993e37e14c115abe43188cf693110bcb08"
+content = "{\"driver\":\"openai-compatible\",\"display_name\":\"OpenAI \\u517C\\u5BB9\",\"connection_kind\":\"api-key\",\"protocol\":\"openai-responses\",\"base_url\":\"https://codexfree.xiaotuxp.com\",\"models\":[],\"capabilities\":[\"chat\",\"streaming\",\"tool-calls\"],\"enabled\":true}"
+created_at = "2026-12-05T08:10:27.2173663+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "d409a0d2-b3f9-4685-8e85-5a1bc0a78e35"
+version = 1
+
+[[model_provider_versions]]
+id = "97a4ba63-6497-4802-9057-84b08b9c1903"
+content_hash = "321971b3d566a553add608d988394073847746a94b42c5ca0e8da6cb43644bb0"
+content_length = 1005
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/321971b3d566a553add608d988394073847746a94b42c5ca0e8da6cb43644bb0"
+content = "{\"driver\":\"openai-compatible\",\"display_name\":\"OpenAI \\u517C\\u5BB9\",\"connection_kind\":\"api-key\",\"protocol\":\"openai-responses\",\"base_url\":\"https://codexfree.xiaotuxp.com\",\"models\":[\"gpt-5.6-luna\",\"gpt-6-astra\",\"gpt-6-luna\",\"gpt-6-sol\",\"gpt-6.1-sol\",\"gpt-6.1-terra\"],\"capabilities\":[\"chat\",\"streaming\",\"tool-calls\"],\"enabled\":true,\"id\":\"d409a0d2-b3f9-4685-8e85-5a1bc0a78e35\",\"model\":\"gpt-5.6-luna\",\"model_profiles\":{\"gpt-5.6-luna\":{\"specialties\":[\"coding\",\"research\",\"writing\",\"vision\",\"tool_calling\"],\"tier\":\"deep\",\"notes\":\"\"},\"gpt-6-astra\":{\"specialties\":[\"coding\",\"research\",\"tool_calling\"],\"tier\":\"balanced\",\"notes\":\"\"},\"gpt-6-luna\":{\"specialties\":[\"coding\",\"research\",\"tool_calling\"],\"tier\":\"balanced\",\"notes\":\"\"},\"gpt-6-sol\":{\"specialties\":[\"coding\",\"research\",\"tool_calling\"],\"tier\":\"balanced\",\"notes\":\"\"},\"gpt-6.1-sol\":{\"specialties\":[\"coding\",\"research\",\"tool_calling\"],\"tier\":\"balanced\",\"notes\":\"\"},\"gpt-6.1-terra\":{\"specialties\":[\"coding\",\"research\",\"tool_calling\"],\"tier\":\"balanced\",\"notes\":\"\"}}}"
+created_at = "2026-12-05T08:10:33.3300970+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "d409a0d2-b3f9-4685-8e85-5a1bc0a78e35"
+version = 2
+
+[[model_provider_versions]]
+id = "634983b9-a2c9-4f7e-82e1-714b8a24f135"
+content_hash = "adafc8161f264778e634833e8a6c8500aa136d1078070e5d4dba4c53048ff628"
+content_length = 1173
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/adafc8161f264778e634833e8a6c8500aa136d1078070e5d4dba4c53048ff628"
+content = "{\"driver\":\"openai-compatible\",\"display_name\":\"OpenAI \\u517C\\u5BB9\",\"connection_kind\":\"api-key\",\"protocol\":\"openai-responses\",\"base_url\":\"https://codexfree.xiaotuxp.com\",\"models\":[\"gpt-5.6-luna\",\"gpt-6-astra\",\"gpt-6-luna\",\"gpt-6-sol\",\"gpt-6.1-sol\",\"gpt-6.1-terra\"],\"capabilities\":[\"chat\",\"streaming\",\"tool-calls\"],\"enabled\":true,\"id\":\"d409a0d2-b3f9-4685-8e85-5a1bc0a78e35\",\"model\":\"gpt-5.6-luna\",\"model_profiles\":{\"gpt-5.6-luna\":{\"specialties\":[\"coding\",\"research\",\"writing\",\"vision\",\"tool_calling\"],\"tier\":\"deep\",\"notes\":\"\"},\"gpt-6-astra\":{\"specialties\":[\"coding\",\"research\",\"tool_calling\"],\"tier\":\"balanced\",\"notes\":\"\"},\"gpt-6-luna\":{\"specialties\":[\"coding\",\"research\",\"tool_calling\"],\"tier\":\"balanced\",\"notes\":\"\"},\"gpt-6-sol\":{\"specialties\":[\"coding\",\"research\",\"tool_calling\"],\"tier\":\"balanced\",\"notes\":\"\"},\"gpt-6.1-sol\":{\"specialties\":[\"coding\",\"research\",\"tool_calling\"],\"tier\":\"balanced\",\"notes\":\"\"},\"gpt-6.1-terra\":{\"specialties\":[\"coding\",\"research\",\"tool_calling\"],\"tier\":\"balanced\",\"notes\":\"\"}},\"model_parameters\":{\"gpt-6-astra\":{\"reasoning_effort\":\"xhigh\"}},\"image_input\":{\"enabled\":false,\"max_image_bytes\":20971520,\"max_images_per_turn\":8,\"model_overrides\":{}}}"
+created_at = "2026-12-05T08:10:44.2387112+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "d409a0d2-b3f9-4685-8e85-5a1bc0a78e35"
+version = 3
+
+[[model_provider_versions]]
+id = "81d85bbd-0e7c-426e-9793-4d359117ef2d"
+content_hash = "a17f396668ca8c03378a66aa556201a86a6fdaec98197f24e6b5a926619accd5"
+content_length = 185
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/a17f396668ca8c03378a66aa556201a86a6fdaec98197f24e6b5a926619accd5"
+content = "{\"driver\":\"openai\",\"display_name\":\"Mode Audit Mock LLM\",\"connection_kind\":\"api-key\",\"base_url\":\"http://127.0.0.1:19721/v1\",\"model\":\"mock-llm-api\",\"capabilities\":[\"chat\"],\"enabled\":true}"
+created_at = "2026-12-26T20:00:16.8599414+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "1a3ea6c3-12b5-4f31-b16f-2783f3113d4a"
+version = 1
+
+[[model_provider_versions]]
+id = "93472b39-fa61-4b6c-b4a2-92f504b31138"
+content_hash = "a17f396668ca8c03378a66aa556201a86a6fdaec98197f24e6b5a926619accd5"
+content_length = 185
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/a17f396668ca8c03378a66aa556201a86a6fdaec98197f24e6b5a926619accd5"
+content = "{\"driver\":\"openai\",\"display_name\":\"Mode Audit Mock LLM\",\"connection_kind\":\"api-key\",\"base_url\":\"http://127.0.0.1:19721/v1\",\"model\":\"mock-llm-api\",\"capabilities\":[\"chat\"],\"enabled\":true}"
+created_at = "2026-12-26T20:01:01.9571500+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "1a3ea6c3-12b5-4f31-b16f-2783f3113d4a"
+version = 2
+
+[[model_provider_versions]]
+id = "b75b849b-5a68-461c-be1e-50885f21bff6"
+content_hash = "046da69b8c29d3bd88f883a5e4406e9650215a96bb7cddbd055376a578a3b446"
+content_length = 267
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/046da69b8c29d3bd88f883a5e4406e9650215a96bb7cddbd055376a578a3b446"
+content = "{\"driver\":\"opencode\",\"display_name\":\"OpenCode\",\"connection_kind\":\"cli\",\"protocol\":\"opencode-serve\",\"models\":[],\"binary_path\":\"C:\\\\Users\\\\lincu\\\\AppData\\\\Roaming\\\\npm\\\\opencode.cmd\",\"server_url\":\"http://127.0.0.1:4096\",\"launch_args\":\"serve --port 4096\",\"enabled\":true}"
+created_at = "2026-12-30T17:18:45.5951827+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "092fefd8-cb49-492b-8d5c-9ab55b1ae382"
+version = 1
+[[model_routes]]
+id = "52371d14-7830-4183-9cf8-f8f98a922edc"
+created_at = "2026-10-09T06:15:59.8220026+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+current_version_id = "f1211ca4-e674-40cd-b133-7d201cd89982"
+purpose = "chat"
+revision = 15
+scope = "workspace"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+updated_at = "2026-12-31T06:25:21.4326378+00:00"
+updated_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+
+[[model_routes]]
+id = "3677648b-5be2-4300-8c2f-2998056abfee"
+created_at = "2026-12-07T04:00:39.4055771+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+current_version_id = "5673d643-c108-48ef-884a-bddeb9277870"
+purpose = "live_explainer"
+revision = 1
+scope = "workspace"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+updated_at = "2026-12-07T04:00:39.4055771+00:00"
+updated_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+
+[[model_routes]]
+id = "cbe0c6e2-6a25-4c00-a16b-517523a49cdf"
+created_at = "2026-12-26T20:00:17.4134785+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+current_version_id = "03118e3d-eb01-4aed-b25a-360d1f47e1db"
+purpose = "chat"
+revision = 3
+scope = "workspace"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+updated_at = "2026-12-31T04:20:52.1349131+00:00"
+updated_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+deleted_at = "2026-12-31T04:20:52.1349131+00:00"
+
+[[model_routes]]
+id = "8a226e81-9731-4d0f-8944-dc323420fe1b"
+created_at = "2026-12-26T20:02:30.0000346+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+current_version_id = "da1f1837-a3b7-463b-ada3-e5d2eb5564ec"
+purpose = "advisor"
+revision = 2
+scope = "workspace"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+updated_at = "2026-12-31T04:20:52.1349131+00:00"
+updated_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+deleted_at = "2026-12-31T04:20:52.1349131+00:00"
+[[model_route_versions]]
+id = "6bcc530e-d7e0-44cb-8d23-611d6e5d8525"
+created_at = "2026-10-09T06:15:59.8220026+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+route_id = "52371d14-7830-4183-9cf8-f8f98a922edc"
+version = 1
+
+[[model_route_versions]]
+id = "cfb7c78a-2b83-473d-9ca7-86320b2666d0"
+created_at = "2026-10-12T01:09:14.9073481+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+route_id = "52371d14-7830-4183-9cf8-f8f98a922edc"
+version = 2
+
+[[model_route_versions]]
+id = "051483ee-9a1a-4323-a460-a5edfc9c3665"
+created_at = "2026-10-12T01:09:26.9118262+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+route_id = "52371d14-7830-4183-9cf8-f8f98a922edc"
+version = 3
+
+[[model_route_versions]]
+id = "4583f9ed-115c-42d1-afe1-f84a7dc59342"
+created_at = "2026-10-12T02:51:19.2418863+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+route_id = "52371d14-7830-4183-9cf8-f8f98a922edc"
+version = 4
+
+[[model_route_versions]]
+id = "14138a87-d18b-42d1-ab13-47b53d0997e2"
+created_at = "2026-10-13T03:14:50.7367770+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+route_id = "52371d14-7830-4183-9cf8-f8f98a922edc"
+version = 5
+
+[[model_route_versions]]
+id = "b318eb7f-21a6-4eb1-9b5e-4c06c9812b82"
+created_at = "2026-10-13T03:27:37.6446028+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+route_id = "52371d14-7830-4183-9cf8-f8f98a922edc"
+version = 6
+
+[[model_route_versions]]
+id = "5ae735fc-c4bd-44f6-a9dc-ab8f25d0ef23"
+created_at = "2026-11-16T14:57:41.0020325+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+route_id = "52371d14-7830-4183-9cf8-f8f98a922edc"
+version = 7
+
+[[model_route_versions]]
+id = "40ff4942-fdd7-4f1a-ad52-f68cfbbd11c7"
+created_at = "2026-11-16T14:57:43.0939902+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+route_id = "52371d14-7830-4183-9cf8-f8f98a922edc"
+version = 8
+
+[[model_route_versions]]
+id = "489d0111-4b62-4f89-b3ec-b39f7ef6be40"
+created_at = "2026-11-16T14:57:48.6988534+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+route_id = "52371d14-7830-4183-9cf8-f8f98a922edc"
+version = 9
+
+[[model_route_versions]]
+id = "feda3cf9-f85b-42de-a623-34025493b3a0"
+created_at = "2026-11-23T13:10:04.5030098+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+route_id = "52371d14-7830-4183-9cf8-f8f98a922edc"
+version = 10
+
+[[model_route_versions]]
+id = "2351d5f8-06ae-43a3-a2e2-2302db103956"
+created_at = "2026-11-28T14:39:21.7086106+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+route_id = "52371d14-7830-4183-9cf8-f8f98a922edc"
+version = 11
+
+[[model_route_versions]]
+id = "7934c85d-28a8-477a-bd2d-48b7e22bc510"
+created_at = "2026-12-05T08:08:42.5718472+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+route_id = "52371d14-7830-4183-9cf8-f8f98a922edc"
+version = 12
+
+[[model_route_versions]]
+id = "888910b2-a9fb-4226-a798-73f866fa903e"
+created_at = "2026-12-05T08:10:38.8268471+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+route_id = "52371d14-7830-4183-9cf8-f8f98a922edc"
+version = 13
+
+[[model_route_versions]]
+id = "8196ccd2-c129-4c36-83fe-79636aad6165"
+created_at = "2026-12-07T04:00:30.8481973+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+route_id = "52371d14-7830-4183-9cf8-f8f98a922edc"
+version = 14
+
+[[model_route_versions]]
+id = "5673d643-c108-48ef-884a-bddeb9277870"
+created_at = "2026-12-07T04:00:39.4055771+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+route_id = "3677648b-5be2-4300-8c2f-2998056abfee"
+version = 1
+
+[[model_route_versions]]
+id = "5dc1c62d-4868-4004-be27-1f4344578491"
+created_at = "2026-12-26T20:00:17.4134785+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+route_id = "cbe0c6e2-6a25-4c00-a16b-517523a49cdf"
+version = 1
+
+[[model_route_versions]]
+id = "03118e3d-eb01-4aed-b25a-360d1f47e1db"
+created_at = "2026-12-26T20:01:22.0726921+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+route_id = "cbe0c6e2-6a25-4c00-a16b-517523a49cdf"
+version = 2
+
+[[model_route_versions]]
+id = "da1f1837-a3b7-463b-ada3-e5d2eb5564ec"
+created_at = "2026-12-26T20:02:30.0000346+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+route_id = "8a226e81-9731-4d0f-8944-dc323420fe1b"
+version = 1
+
+[[model_route_versions]]
+id = "4c3e90ff-95df-485c-b737-3091252ddf86"
+created_at = "2026-12-31T06:24:52.8558343+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+route_id = "52371d14-7830-4183-9cf8-f8f98a922edc"
+version = 15
+
+[[model_route_versions]]
+id = "f1211ca4-e674-40cd-b133-7d201cd89982"
+created_at = "2026-12-31T06:25:21.4326378+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+route_id = "52371d14-7830-4183-9cf8-f8f98a922edc"
+version = 16
+[[model_route_candidates]]
+id = "4f27f8c6-be22-4c0b-bf5d-bd2dc94c6710"
+model = "gpt-4o-mini"
+position = 0
+provider_instance_id = "96156005-6549-4bd0-b1fa-88b779980b21"
+route_version_id = "6bcc530e-d7e0-44cb-8d23-611d6e5d8525"
+
+[[model_route_candidates]]
+id = "bfa95a72-dc1c-4d88-a7ee-5329868ed174"
+model = "deepseek-v4.1-flash"
+position = 0
+provider_instance_id = "382344d6-fb21-486d-b164-7e39795065c8"
+route_version_id = "cfb7c78a-2b83-473d-9ca7-86320b2666d0"
+
+[[model_route_candidates]]
+id = "65153791-2fe8-41dd-9e09-5a1fdf2d2ca4"
+model = "deepseek-v4.1-flash"
+position = 0
+provider_instance_id = "382344d6-fb21-486d-b164-7e39795065c8"
+route_version_id = "051483ee-9a1a-4323-a460-a5edfc9c3665"
+
+[[model_route_candidates]]
+id = "3b9eead0-0bf5-40b5-b622-0c5a4f214857"
+model = "deepseek-v4.1-flash"
+position = 0
+provider_instance_id = "382344d6-fb21-486d-b164-7e39795065c8"
+route_version_id = "4583f9ed-115c-42d1-afe1-f84a7dc59342"
+
+[[model_route_candidates]]
+id = "c025cee1-969a-491a-9f49-5fef5a85c6ca"
+model = "deepseek-v4.1-flash"
+position = 0
+provider_instance_id = "382344d6-fb21-486d-b164-7e39795065c8"
+route_version_id = "14138a87-d18b-42d1-ab13-47b53d0997e2"
+
+[[model_route_candidates]]
+id = "87cfc460-2f0b-4ed9-a791-1293d5d554e2"
+model = "deepseek-v4.1-flash"
+position = 0
+provider_instance_id = "382344d6-fb21-486d-b164-7e39795065c8"
+route_version_id = "b318eb7f-21a6-4eb1-9b5e-4c06c9812b82"
+
+[[model_route_candidates]]
+id = "2b265328-11d8-4fac-94fb-12e11ea94848"
+model = "api/deepseek-v4.1-flash-1017"
+position = 0
+provider_instance_id = "b7774208-69bd-4953-88c0-34a0a68269c7"
+route_version_id = "5ae735fc-c4bd-44f6-a9dc-ab8f25d0ef23"
+
+[[model_route_candidates]]
+id = "c1641cfa-8c76-4c72-8ded-670fc364a5a6"
+model = "auto/deepseek-v4.1-flash"
+position = 0
+provider_instance_id = "b7774208-69bd-4953-88c0-34a0a68269c7"
+route_version_id = "40ff4942-fdd7-4f1a-ad52-f68cfbbd11c7"
+
+[[model_route_candidates]]
+id = "b54e03f9-8a57-4476-972e-b2ef7d515ca4"
+model = "auto/deepseek-v4.1-flash"
+position = 0
+provider_instance_id = "b7774208-69bd-4953-88c0-34a0a68269c7"
+route_version_id = "489d0111-4b62-4f89-b3ec-b39f7ef6be40"
+
+[[model_route_candidates]]
+id = "54e6d76d-226c-4c6a-9df8-414e0bc12b38"
+position = 0
+provider_instance_id = "f771f933-c451-4384-b42a-f92be7edbf0b"
+route_version_id = "feda3cf9-f85b-42de-a623-34025493b3a0"
+
+[[model_route_candidates]]
+id = "db5cda4b-d50e-4814-95ca-c71b23da9411"
+model = "auto/deepseek-v4.1-flash"
+position = 1
+provider_instance_id = "b7774208-69bd-4953-88c0-34a0a68269c7"
+route_version_id = "feda3cf9-f85b-42de-a623-34025493b3a0"
+
+[[model_route_candidates]]
+id = "afa541ce-1c48-4ebc-866e-a2a045000cae"
+position = 0
+provider_instance_id = "14e5385a-6f13-4e13-a8bb-1577b1741d3f"
+route_version_id = "2351d5f8-06ae-43a3-a2e2-2302db103956"
+
+[[model_route_candidates]]
+id = "500c577b-40c3-4703-8ded-05008d039d18"
+position = 1
+provider_instance_id = "f771f933-c451-4384-b42a-f92be7edbf0b"
+route_version_id = "2351d5f8-06ae-43a3-a2e2-2302db103956"
+
+[[model_route_candidates]]
+id = "1c39d705-c451-4af4-8a2d-423e63d66278"
+model = "auto/deepseek-v4.1-flash"
+position = 2
+provider_instance_id = "b7774208-69bd-4953-88c0-34a0a68269c7"
+route_version_id = "2351d5f8-06ae-43a3-a2e2-2302db103956"
+
+[[model_route_candidates]]
+id = "224c3b07-838b-4c74-8bec-9bbd9f64c891"
+model = "workbuddy/deepseek-v4.1-flash"
+position = 0
+provider_instance_id = "b7774208-69bd-4953-88c0-34a0a68269c7"
+route_version_id = "7934c85d-28a8-477a-bd2d-48b7e22bc510"
+
+[[model_route_candidates]]
+id = "736a78bb-60c8-4473-ab7f-d6b4cf4c774c"
+position = 1
+provider_instance_id = "14e5385a-6f13-4e13-a8bb-1577b1741d3f"
+route_version_id = "7934c85d-28a8-477a-bd2d-48b7e22bc510"
+
+[[model_route_candidates]]
+id = "9f4fa6a9-6f97-461e-ba3c-a4b8e027edd5"
+position = 2
+provider_instance_id = "f771f933-c451-4384-b42a-f92be7edbf0b"
+route_version_id = "7934c85d-28a8-477a-bd2d-48b7e22bc510"
+
+[[model_route_candidates]]
+id = "52904943-f0fb-4149-9ca4-f63b01a3b92c"
+model = "auto/deepseek-v4.1-flash"
+position = 3
+provider_instance_id = "b7774208-69bd-4953-88c0-34a0a68269c7"
+route_version_id = "7934c85d-28a8-477a-bd2d-48b7e22bc510"
+
+[[model_route_candidates]]
+id = "a017f176-cc3d-474b-89f9-e60b4238aaaa"
+model = "gpt-6-astra"
+position = 0
+provider_instance_id = "d409a0d2-b3f9-4685-8e85-5a1bc0a78e35"
+route_version_id = "888910b2-a9fb-4226-a798-73f866fa903e"
+
+[[model_route_candidates]]
+id = "67ced709-be26-4191-a546-6d9ad06db316"
+model = "workbuddy/deepseek-v4.1-flash"
+position = 1
+provider_instance_id = "b7774208-69bd-4953-88c0-34a0a68269c7"
+route_version_id = "888910b2-a9fb-4226-a798-73f866fa903e"
+
+[[model_route_candidates]]
+id = "d5799c0d-a29c-420c-8a4b-46112f97c456"
+position = 2
+provider_instance_id = "14e5385a-6f13-4e13-a8bb-1577b1741d3f"
+route_version_id = "888910b2-a9fb-4226-a798-73f866fa903e"
+
+[[model_route_candidates]]
+id = "51807533-62a6-4eb2-8f77-9792cbce5676"
+position = 3
+provider_instance_id = "f771f933-c451-4384-b42a-f92be7edbf0b"
+route_version_id = "888910b2-a9fb-4226-a798-73f866fa903e"
+
+[[model_route_candidates]]
+id = "a8cfe66f-f0c9-433f-803b-b34051cfea83"
+model = "auto/deepseek-v4.1-flash"
+position = 4
+provider_instance_id = "b7774208-69bd-4953-88c0-34a0a68269c7"
+route_version_id = "888910b2-a9fb-4226-a798-73f866fa903e"
+
+[[model_route_candidates]]
+id = "bb5cfbd8-abb1-42f3-a963-d00cda8d0337"
+model = "api/deepseek-v4.1-flash-1017"
+position = 0
+provider_instance_id = "b7774208-69bd-4953-88c0-34a0a68269c7"
+route_version_id = "8196ccd2-c129-4c36-83fe-79636aad6165"
+
+[[model_route_candidates]]
+id = "16cf1361-7279-4510-b1f3-ef2b58b81877"
+model = "gpt-6-astra"
+position = 1
+provider_instance_id = "d409a0d2-b3f9-4685-8e85-5a1bc0a78e35"
+route_version_id = "8196ccd2-c129-4c36-83fe-79636aad6165"
+
+[[model_route_candidates]]
+id = "7894dbd0-a837-4177-843d-3c1dd459e20d"
+model = "workbuddy/deepseek-v4.1-flash"
+position = 2
+provider_instance_id = "b7774208-69bd-4953-88c0-34a0a68269c7"
+route_version_id = "8196ccd2-c129-4c36-83fe-79636aad6165"
+
+[[model_route_candidates]]
+id = "c63c36f0-0a79-4701-a371-8c4c685b53d7"
+position = 3
+provider_instance_id = "14e5385a-6f13-4e13-a8bb-1577b1741d3f"
+route_version_id = "8196ccd2-c129-4c36-83fe-79636aad6165"
+
+[[model_route_candidates]]
+id = "4b94794b-389b-4a4f-90b2-ac87e0fac415"
+position = 4
+provider_instance_id = "f771f933-c451-4384-b42a-f92be7edbf0b"
+route_version_id = "8196ccd2-c129-4c36-83fe-79636aad6165"
+
+[[model_route_candidates]]
+id = "4d509bd7-1481-4ac0-825c-9233624da36e"
+model = "auto/deepseek-v4.1-flash"
+position = 5
+provider_instance_id = "b7774208-69bd-4953-88c0-34a0a68269c7"
+route_version_id = "8196ccd2-c129-4c36-83fe-79636aad6165"
+
+[[model_route_candidates]]
+id = "00f035e7-3880-4675-9447-4a17fd9b857f"
+model = "api/deepseek-v4.1-flash-1017"
+position = 0
+provider_instance_id = "b7774208-69bd-4953-88c0-34a0a68269c7"
+route_version_id = "5673d643-c108-48ef-884a-bddeb9277870"
+
+[[model_route_candidates]]
+id = "5b2fa0dd-8ee7-4889-ab06-d0a2f1f2c71f"
+model = "mock-llm-api"
+position = 0
+provider_instance_id = "1a3ea6c3-12b5-4f31-b16f-2783f3113d4a"
+route_version_id = "5dc1c62d-4868-4004-be27-1f4344578491"
+
+[[model_route_candidates]]
+id = "9abe3534-2f6c-47dd-ae67-9b62b09ec778"
+model = "mock-llm-api"
+position = 0
+provider_instance_id = "1a3ea6c3-12b5-4f31-b16f-2783f3113d4a"
+route_version_id = "03118e3d-eb01-4aed-b25a-360d1f47e1db"
+
+[[model_route_candidates]]
+id = "54cf9534-ddec-43ee-8413-ab3da416f183"
+model = "advisor-opus-4-6"
+position = 0
+provider_instance_id = "1a3ea6c3-12b5-4f31-b16f-2783f3113d4a"
+route_version_id = "da1f1837-a3b7-463b-ada3-e5d2eb5564ec"
+
+[[model_route_candidates]]
+id = "dd9aa7ea-018e-4d28-80dd-b39328c31099"
+model = "api/deepseek-v4.1-flash-1017"
+position = 0
+provider_instance_id = "b7774208-69bd-4953-88c0-34a0a68269c7"
+route_version_id = "4c3e90ff-95df-485c-b737-3091252ddf86"
+
+[[model_route_candidates]]
+id = "50ff079e-2a40-45df-8ffa-f6c752b7347b"
+model = "workbuddy/deepseek-v4.1-flash"
+position = 1
+provider_instance_id = "b7774208-69bd-4953-88c0-34a0a68269c7"
+route_version_id = "4c3e90ff-95df-485c-b737-3091252ddf86"
+
+[[model_route_candidates]]
+id = "5906ab83-ae99-401e-aac0-3438f37b558d"
+position = 2
+provider_instance_id = "14e5385a-6f13-4e13-a8bb-1577b1741d3f"
+route_version_id = "4c3e90ff-95df-485c-b737-3091252ddf86"
+
+[[model_route_candidates]]
+id = "94400008-211b-4f1c-a07c-3bac72ebb037"
+position = 3
+provider_instance_id = "f771f933-c451-4384-b42a-f92be7edbf0b"
+route_version_id = "4c3e90ff-95df-485c-b737-3091252ddf86"
+
+[[model_route_candidates]]
+id = "529136d6-dfd2-4aec-98ff-2ab5afb3ea3f"
+model = "auto/deepseek-v4.1-flash"
+position = 4
+provider_instance_id = "b7774208-69bd-4953-88c0-34a0a68269c7"
+route_version_id = "4c3e90ff-95df-485c-b737-3091252ddf86"
+
+[[model_route_candidates]]
+id = "6568ba34-3acf-470c-9939-5783f83c9b09"
+model = "auto/deepseek-v4.1-flash"
+position = 0
+provider_instance_id = "b7774208-69bd-4953-88c0-34a0a68269c7"
+route_version_id = "f1211ca4-e674-40cd-b133-7d201cd89982"
+
+[[model_route_candidates]]
+id = "9f82e3e2-d112-4359-9e91-cd2359944aab"
+model = "api/deepseek-v4.1-flash-1017"
+position = 1
+provider_instance_id = "b7774208-69bd-4953-88c0-34a0a68269c7"
+route_version_id = "f1211ca4-e674-40cd-b133-7d201cd89982"
+
+[[model_route_candidates]]
+id = "5cb286eb-f704-4085-8ee8-ae38eee1a883"
+model = "workbuddy/deepseek-v4.1-flash"
+position = 2
+provider_instance_id = "b7774208-69bd-4953-88c0-34a0a68269c7"
+route_version_id = "f1211ca4-e674-40cd-b133-7d201cd89982"
+
+[[model_route_candidates]]
+id = "64efd644-eeba-423e-976d-4baf99ca2770"
+position = 3
+provider_instance_id = "14e5385a-6f13-4e13-a8bb-1577b1741d3f"
+route_version_id = "f1211ca4-e674-40cd-b133-7d201cd89982"
+
+[[model_route_candidates]]
+id = "5ebb97d5-ac18-4f78-a025-9cf9c0da38d8"
+position = 4
+provider_instance_id = "f771f933-c451-4384-b42a-f92be7edbf0b"
+route_version_id = "f1211ca4-e674-40cd-b133-7d201cd89982"
+[[model_health]]
+id = "5cbb7695-ed59-4550-9c78-1f27bd69253c"
+consecutive_failures = 0
+last_category = "provider_server_error"
+model = "deepseek-v4.1-flash"
+provider_instance_id = "382344d6-fb21-486d-b164-7e39795065c8"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+updated_at = "2026-10-24T13:37:24.3681268+00:00"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+cooling_until = "2026-10-24T13:38:24.3681268+00:00"
+
+[[model_health]]
+id = "a16757cc-caf2-4045-9892-81145d3c62f7"
+consecutive_failures = 1
+last_category = "timeout"
+model = "dsh"
+provider_instance_id = "f771f933-c451-4384-b42a-f92be7edbf0b"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+updated_at = "2026-12-04T12:49:04.9071715+00:00"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+cooling_until = "2026-12-04T12:49:43.1019673+00:00"

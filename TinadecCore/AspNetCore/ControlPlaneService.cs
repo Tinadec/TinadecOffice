@@ -834,15 +834,114 @@ public sealed class ControlPlaneService
             var purposes = await ReferencingRoutePurposesAsync(db, row.Id, ct);
             if (purposes.Count > 0) return ProviderInUse(purposes);
         }
-        row.DeletedAt = DateTimeOffset.UtcNow; row.UpdatedAt = DateTimeOffset.UtcNow; await db.SaveChangesAsync(ct); return Results.NoContent();
+        var now = DateTimeOffset.UtcNow;
+        if (force) await DetachProviderFromRoutesAsync(db, row.Id, now, ct);
+        row.DeletedAt = now; row.UpdatedAt = now; await db.SaveChangesAsync(ct); return Results.NoContent();
     }
+
+    // A forced delete must not leave dangling candidates behind: SaveRoute rejects deleted providers,
+    // so any route still naming one could never be edited again until repaired by hand.
+    private async Task DetachProviderFromRoutesAsync(ModelControlDbContext db, Guid providerId, DateTimeOffset now, CancellationToken ct)
+    {
+        var versionIds = await db.RouteCandidates.AsNoTracking()
+            .Where(x => x.ProviderInstanceId == providerId)
+            .Select(x => x.RouteVersionId).Distinct().ToListAsync(ct);
+        if (versionIds.Count == 0) return;
+        var routes = await ModelRouteLookup.ActiveAll(db, Tenant.TenantId, Tenant.WorkspaceId)
+            .Where(x => versionIds.Contains(x.CurrentVersionId))
+            .ToListAsync(ct);
+        long deleteOffset = 0;
+        foreach (var route in routes)
+        {
+            var candidates = await db.RouteCandidates.AsNoTracking()
+                .Where(x => x.RouteVersionId == route.CurrentVersionId)
+                .OrderBy(x => x.Position).ToListAsync(ct);
+            var remaining = candidates.Where(x => x.ProviderInstanceId != providerId).ToList();
+            if (remaining.Count == 0)
+            {
+                ModelRouteLookup.SoftDelete(route, now.AddTicks(deleteOffset++), Tenant.PrincipalId);
+                continue;
+            }
+            await WriteRouteVersionAsync(db, route, remaining, now, ct);
+        }
+    }
+
+    private async Task WriteRouteVersionAsync(ModelControlDbContext db, ModelRouteRecord route, List<ModelRouteCandidateRecord> kept, DateTimeOffset now, CancellationToken ct)
+    {
+        var maxVersion = await db.RouteVersions.Where(v => v.RouteId == route.Id).MaxAsync(v => (int?)v.Version, ct) ?? 0;
+        var version = new ModelRouteVersionRecord
+        {
+            Id = Guid.NewGuid(), RouteId = route.Id, Version = maxVersion + 1,
+            CreatedByPrincipalId = Tenant.PrincipalId, CreatedAt = now,
+        };
+        db.RouteVersions.Add(version);
+        for (var i = 0; i < kept.Count; i++)
+        {
+            db.RouteCandidates.Add(new ModelRouteCandidateRecord
+            {
+                Id = Guid.NewGuid(), RouteVersionId = version.Id, Position = i,
+                ProviderInstanceId = kept[i].ProviderInstanceId, Model = kept[i].Model,
+            });
+        }
+        route.CurrentVersionId = version.Id;
+        route.Revision++;
+        route.UpdatedAt = now;
+        route.UpdatedByPrincipalId = Tenant.PrincipalId;
+    }
+
     public async Task<IResult> ListRoutes(CancellationToken ct)
     {
         await using var db = await _models.CreateDbContextAsync(ct);
-        var rows = await db.Routes.AsNoTracking()
-            .Where(x => x.TenantId == Tenant.TenantId && x.WorkspaceId == Tenant.WorkspaceId && x.DeletedAt == null)
-            .OrderBy(x => x.Purpose)
-            .ToListAsync(ct);
+        var now = DateTimeOffset.UtcNow;
+        var all = await ModelRouteLookup.ActiveAll(db, Tenant.TenantId, Tenant.WorkspaceId).ToListAsync(ct);
+        var canonical = ModelRouteLookup.CanonicalRows(all).ToList();
+        var canonicalIds = canonical.Select(x => x.Id).ToHashSet();
+        var dirty = false;
+        var duplicateRows = all.Where(x => !canonicalIds.Contains(x.Id)).ToList();
+        if (duplicateRows.Count > 0)
+        {
+            ModelRouteLookup.SoftDeleteDuplicates(duplicateRows, now, Tenant.PrincipalId);
+            dirty = true;
+        }
+        // Legacy dangling references (e.g. from force-deletes before route detachment) block SaveRoute
+        // with HTTP 400. Heal them on read through the same TOML-backed SaveChanges path.
+        var activeVersionIds = canonical.Select(x => x.CurrentVersionId).Distinct().ToArray();
+        var routeCandidates = activeVersionIds.Length == 0
+            ? new List<ModelRouteCandidateRecord>()
+            : await db.RouteCandidates.AsNoTracking().Where(x => activeVersionIds.Contains(x.RouteVersionId)).ToListAsync(ct);
+        var referencedIds = routeCandidates.Select(x => x.ProviderInstanceId).Distinct().ToArray();
+        var liveIds = referencedIds.Length == 0
+            ? new HashSet<Guid>()
+            : (await db.Providers.AsNoTracking().Where(x => referencedIds.Contains(x.Id) && x.DeletedAt == null).Select(x => x.Id).ToListAsync(ct)).ToHashSet();
+        var byVersion = routeCandidates.GroupBy(x => x.RouteVersionId).ToDictionary(g => g.Key, g => g.ToList());
+        long deleteOffset = 0;
+        foreach (var route in canonical)
+        {
+            if (!byVersion.TryGetValue(route.CurrentVersionId, out var candidates)) continue;
+            var kept = candidates.Where(c => liveIds.Contains(c.ProviderInstanceId)).ToList();
+            if (kept.Count == candidates.Count) continue;
+            if (kept.Count == 0) ModelRouteLookup.SoftDelete(route, now.AddTicks(deleteOffset++), Tenant.PrincipalId);
+            else await WriteRouteVersionAsync(db, route, kept, now, ct);
+            dirty = true;
+        }
+        if (dirty)
+        {
+            try { await db.SaveChangesAsync(ct); }
+            catch (ConfigurationDocumentException ex) when (ex.Code == "configuration_conflict")
+            {
+                // Another GET or writer saved this document first; return the canonical view of the newest state.
+                await using var fresh = await _models.CreateDbContextAsync(ct);
+                var freshRows = ModelRouteLookup.CanonicalRows(await ModelRouteLookup.ActiveAll(fresh, Tenant.TenantId, Tenant.WorkspaceId).ToListAsync(ct)).ToList();
+                return await BuildRoutesResultAsync(fresh, freshRows, ct);
+            }
+        }
+        var rows = canonical.Where(x => x.DeletedAt == null)
+            .OrderBy(x => x.Purpose, StringComparer.Ordinal).ToList();
+        return await BuildRoutesResultAsync(db, rows, ct);
+    }
+
+    private async Task<IResult> BuildRoutesResultAsync(ModelControlDbContext db, List<ModelRouteRecord> rows, CancellationToken ct)
+    {
         if (rows.Count == 0) return Results.Ok(Array.Empty<ModelRouteDto>());
         var versionIds = rows.Select(x => x.CurrentVersionId).Distinct().ToArray();
         var versions = await db.RouteVersions.AsNoTracking()
@@ -882,8 +981,11 @@ public sealed class ControlPlaneService
                 return Results.BadRequest(new { code = "invalid_model_route", message = $"Provider '{candidate.ProviderInstanceId}' requires a model id." });
         }
 
-        var row = await db.Routes.SingleOrDefaultAsync(x => x.Purpose == purpose && x.TenantId == Tenant.TenantId && x.WorkspaceId == Tenant.WorkspaceId && x.DeletedAt == null, ct);
+        var activeMatches = await ModelRouteLookup.Active(db, Tenant.TenantId, Tenant.WorkspaceId, purpose).ToListAsync(ct);
+        var matches = activeMatches.OrderBy(x => x.CreatedAt).ThenBy(x => x.Id).ToList();
+        var row = matches.FirstOrDefault();
         var now = DateTimeOffset.UtcNow;
+        ModelRouteLookup.SoftDeleteDuplicates(matches.Skip(1), now, Tenant.PrincipalId);
         if (row != null)
         {
             var precondition = CheckPrecondition(row.Revision, ifMatch);

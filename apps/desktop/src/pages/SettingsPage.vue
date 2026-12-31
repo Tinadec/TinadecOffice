@@ -1,47 +1,38 @@
 <script setup lang="ts">
 import {
-  Archive,
   ArrowLeft,
-  Bot,
-  Brain,
-  Database,
-  FileText,
-  Globe,
-  Info,
-  KeyRound,
-  MessagesSquare,
+  ChevronRight,
   Minus,
-  MonitorSmartphone,
-  Palette,
-  PawPrint,
-  Settings2,
-  SlidersHorizontal,
+  Search,
   Sparkles,
   Square,
-  Terminal,
-  UserRound,
-  Workflow,
   X,
 } from '@lucide/vue'
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import AboutSection from '@/settings/sections/AboutSection.vue'
-import ArchiveTrashSection from '@/settings/sections/ArchiveTrashSection.vue'
 import GeneralSection from '@/settings/sections/GeneralSection.vue'
-import StorageSection from '@/settings/sections/StorageSection.vue'
-import ModelCenterSection from '@/settings/sections/ModelCenterSection.vue'
-import ApiDocsSection from '@/settings/sections/ApiDocsSection.vue'
-import AppearanceSection from '@/settings/sections/AppearanceSection.vue'
-import InteractionSection from '@/settings/sections/InteractionSection.vue'
-import PersonalSection from '@/settings/sections/PersonalSection.vue'
-import PetsSection from '@/settings/sections/PetsSection.vue'
-import ToolCenterSection from '@/settings/sections/ToolCenterSection.vue'
-import TinaChatSection from '@/settings/sections/TinaChatSection.vue'
-import CompanionSection from '@/settings/sections/CompanionSection.vue'
-import MemoryContextSection from '@/settings/sections/MemoryContextSection.vue'
-import WebAccessSection from '@/settings/sections/WebAccessSection.vue'
-import PeerDevicesSection from '@/settings/sections/PeerDevicesSection.vue'
+const AboutSection = defineAsyncComponent(() => import('@/settings/sections/AboutSection.vue'))
+const ArchiveTrashSection = defineAsyncComponent(() => import('@/settings/sections/ArchiveTrashSection.vue'))
+const StorageSection = defineAsyncComponent(() => import('@/settings/sections/StorageSection.vue'))
+const ModelCenterSection = defineAsyncComponent(() => import('@/settings/sections/ModelCenterSection.vue'))
+const ApiDocsSection = defineAsyncComponent(() => import('@/settings/sections/ApiDocsSection.vue'))
+const AppearanceSection = defineAsyncComponent(() => import('@/settings/sections/AppearanceSection.vue'))
+const InteractionSection = defineAsyncComponent(() => import('@/settings/sections/InteractionSection.vue'))
+const PersonalSection = defineAsyncComponent(() => import('@/settings/sections/PersonalSection.vue'))
+const PetsSection = defineAsyncComponent(() => import('@/settings/sections/PetsSection.vue'))
+const ToolCenterSection = defineAsyncComponent(() => import('@/settings/sections/ToolCenterSection.vue'))
+const TinaChatSection = defineAsyncComponent(() => import('@/settings/sections/TinaChatSection.vue'))
+const CompanionSection = defineAsyncComponent(() => import('@/settings/sections/CompanionSection.vue'))
+const MemoryContextSection = defineAsyncComponent(() => import('@/settings/sections/MemoryContextSection.vue'))
+const WebAccessSection = defineAsyncComponent(() => import('@/settings/sections/WebAccessSection.vue'))
+const PeerDevicesSection = defineAsyncComponent(() => import('@/settings/sections/PeerDevicesSection.vue'))
+const EditorTerminalSections = defineAsyncComponent(() => import('@/settings/preferences/EditorTerminalSections.vue'))
+const ShortcutsSection = defineAsyncComponent(() => import('@/settings/preferences/ShortcutsSection.vue'))
+const PolicyFormSection = defineAsyncComponent(() => import('@/settings/preferences/PolicyFormSection.vue'))
+const ToolsBehaviorSection = defineAsyncComponent(() => import('@/settings/preferences/ToolsBehaviorSection.vue'))
+const UpdatesSection = defineAsyncComponent(() => import('@/settings/preferences/UpdatesSection.vue'))
+import { APPROVAL_GROUPS, CONTEXT_POLICY_GROUPS, LOGGING_GROUPS, RUNTIME_ORCHESTRATION_GROUPS } from '@/settings/preferences/runtimePolicyFields'
 import {
   api as baseApi,
   type AgentCenterOverviewDto,
@@ -62,9 +53,10 @@ import BrandLogo from '@/components/BrandLogo.vue'
 import CommandPaletteButton from '@/components/CommandPaletteButton.vue'
 import TinadecCalligraphy from '@/components/TinadecCalligraphy.vue'
 import { UiButton } from '@/components/ui'
-import AgentCenterSection, { type AgentCenterTabKey } from '@/settings/agentCenter/AgentCenterSection.vue'
-import AgentsDirectoryPanel from '@/settings/agentCenter/AgentsDirectoryPanel.vue'
-import PromptEngineeringMerged from '@/settings/sections/PromptEngineeringMerged.vue'
+import type { AgentCenterTabKey } from '@/settings/agentCenter/AgentCenterSection.vue'
+const AgentCenterSection = defineAsyncComponent(() => import('@/settings/agentCenter/AgentCenterSection.vue'))
+const AgentsDirectoryPanel = defineAsyncComponent(() => import('@/settings/agentCenter/AgentsDirectoryPanel.vue'))
+const PromptEngineeringMerged = defineAsyncComponent(() => import('@/settings/sections/PromptEngineeringMerged.vue'))
 import {
   consumeRequest,
   pendingAgentId,
@@ -91,8 +83,27 @@ import { isAbortError } from '@/lib/isAbortError'
 import { patchAgentCenterUi, readCenterUiState } from '@/settings/drafts/uiState'
 import { withoutRetiredModes } from '@/lib/retiredModes'
 import { graphSeedPackManifest } from '@/agentPacks/GraphSeedPack'
+import {
+  SETTINGS_SECTIONS,
+  isSettingsSectionKey,
+  searchSettingsCandidates,
+  settingsSectionMeta,
+  settingsSectionsByGroup,
+  type SettingsSearchCandidate,
+  type SettingsSectionKey,
+} from '@/settings/navigation'
+import { buildSettingsSearchCandidates } from '@/settings/searchIndex'
+import {
+  openAdvancedBlocks,
+  requestSettingsTab,
+  revealSettingsAnchor,
+  settingsReveal,
+  settingsSearchFocusRequest,
+} from '@/settings/reveal'
+import { SETTINGS_COMBO, installGlobalKeybindings, isEditableTarget, registerKeybinding } from '@/lib/keybindings'
+import { version as desktopVersion } from '../../package.json'
 
-type SettingsSection = 'personal' | 'general' | 'storage' | 'model' | 'agentCenter' | 'memoryContext' | 'companions' | 'tools' | 'tinachat' | 'archive' | 'appearance' | 'interaction' | 'companionAvatar' | 'webAccess' | 'peers' | 'apiDocs' | 'about'
+type SettingsSection = SettingsSectionKey
 
 type AgentCenterTab = AgentCenterTabKey
 
@@ -149,6 +160,7 @@ function refreshAgentCenterTab(tab: AgentCenterTab = agentCenterTab.value) {
 }
 
 const { t } = useI18n()
+const route = useRoute()
 const { canAccessBackend, isElectron } = useHostAccess()
 const { isMac, isElectronMac, isFullScreen } = usePlatform()
 const router = useRouter()
@@ -169,9 +181,8 @@ getPanelDataAttributes,
 const settingsNavStyle = computed(() => getPanelStyle())
 const settingsNavDataAttrs = computed(() => getPanelDataAttributes())
 
-// Apply global material to settings content panel
-const settingsContentStyle = computed(() => getPanelStyle())
-const settingsContentDataAttrs = computed(() => getPanelDataAttributes())
+// The right settings surface intentionally has NO panel material of its own: it stays
+// transparent so there is no second background/blur band behind the content.
 
 // Extend the material token scope to sibling UI such as window controls
 // and provider dialogs. Root blur/background styles stay on the two panels.
@@ -192,19 +203,50 @@ function maximizeWindow() {
   window.tinadec?.maximizeWindow?.()
 }
 
-async function closeWindow() {
-  if (activeSection.value === 'storage' && storageRef.value && !await storageRef.value.canLeave()) return
-  if (activeSection.value === 'tools' && toolCenterRef.value && !await toolCenterRef.value.canLeave()) return
-  if (activeSection.value === 'model' && modelCenterRef.value && !await modelCenterRef.value.canLeave()) return
-  if (activeSection.value === 'memoryContext' && memoryContextRef.value && !await memoryContextRef.value.canLeave()) return
-  if (activeSection.value === 'agentCenter' && !await agentModesStore.discardOrConfirm()) return
-  window.tinadec?.closeWindow?.()
+const LAST_SECTION_STORAGE_KEY = 'tinadec.settings.lastSection'
+
+function initialSettingsSection(): SettingsSection {
+  if (isSettingsSectionKey(settingsReveal.section)) return settingsReveal.section
+  try {
+    const saved = sessionStorage.getItem(LAST_SECTION_STORAGE_KEY)
+    if (isSettingsSectionKey(saved)) return saved
+  } catch { /* sessionStorage may be unavailable */ }
+  return 'general'
 }
 
-const activeSection = ref<SettingsSection>('personal')
+const activeSection = ref<SettingsSection>(initialSettingsSection())
 const toolCenterRef = ref<{ canLeave(): Promise<boolean> } | null>(null)
 const storageRef = ref<{ canLeave(): Promise<boolean> } | null>(null)
 const memoryContextRef = ref<{ canLeave(): Promise<boolean> } | null>(null)
+const webAccessRef = ref<{ canLeave(): Promise<boolean> } | null>(null)
+const generalRef = ref<{ canLeave(): Promise<boolean> } | null>(null)
+const toolBehaviorRef = ref<{ canLeave(): Promise<boolean> } | null>(null)
+const permissionsPolicyRef = ref<{ canLeave(): Promise<boolean> } | null>(null)
+const runtimePolicyRef = ref<{ canLeave(): Promise<boolean> } | null>(null)
+const contextPolicyRef = ref<{ canLeave(): Promise<boolean> } | null>(null)
+const loggingPolicyRef = ref<{ canLeave(): Promise<boolean> } | null>(null)
+
+async function canLeaveActiveSection(): Promise<boolean> {
+  const current = activeSection.value
+  if (current === 'storage' && storageRef.value && !await storageRef.value.canLeave()) return false
+  if (current === 'tools' && toolCenterRef.value && !await toolCenterRef.value.canLeave()) return false
+  if (current === 'model' && modelCenterRef.value && !await modelCenterRef.value.canLeave()) return false
+  if (current === 'memoryContext' && memoryContextRef.value && !await memoryContextRef.value.canLeave()) return false
+  if (current === 'webAccess' && webAccessRef.value && !await webAccessRef.value.canLeave()) return false
+  if (current === 'general' && generalRef.value && !await generalRef.value.canLeave()) return false
+  if (current === 'toolBehavior' && toolBehaviorRef.value && !await toolBehaviorRef.value.canLeave()) return false
+  if (current === 'permissions' && permissionsPolicyRef.value && !await permissionsPolicyRef.value.canLeave()) return false
+  if (current === 'runtimePolicy' && runtimePolicyRef.value && !await runtimePolicyRef.value.canLeave()) return false
+  if (current === 'contextPolicy' && contextPolicyRef.value && !await contextPolicyRef.value.canLeave()) return false
+  if (current === 'logging' && loggingPolicyRef.value && !await loggingPolicyRef.value.canLeave()) return false
+  if (current === 'agentCenter' && !await agentModesStore.discardOrConfirm()) return false
+  return true
+}
+
+async function closeWindow() {
+  if (!await canLeaveActiveSection()) return
+  window.tinadec?.closeWindow?.()
+}
 const storedCenterUi = readCenterUiState()
 
 function initialAgentCenterTab(): AgentCenterTab {
@@ -226,23 +268,22 @@ let companionRequestSeq = 0
 // Pets section moved to settings/sections/PetsSection.vue (D7.2)
 
 /**
- * Sections whose content is a fixed-width column, horizontally centered in the
- * content panel. The remaining sections (model / agentCenter / pets / apiDocs)
- * stay fluid: they are workspaces (tables, canvases, an embedded docs frame)
- * that should use the full available width.
+ * Form sections share a single readable column (720px, centered). Workbenches
+ * (model / agentCenter / tools / memory / companions / peers / apiDocs) stay fluid.
  */
-const CENTERED_SECTIONS: ReadonlySet<SettingsSection> = new Set([
-  'personal', 'general', 'archive', 'appearance', 'interaction', 'about',
-])
-const isCenteredSection = computed(() => CENTERED_SECTIONS.has(activeSection.value))
+const isCenteredSection = computed(() => settingsSectionMeta(activeSection.value).layout === 'form')
+const showShellPageTitle = computed(() => !settingsSectionMeta(activeSection.value).ownsTitle)
+
+/** Open a raw configuration document in Agent Center → Advanced → TOML panel. */
+async function openTomlInAgentCenter(documentId: string): Promise<void> {
+  if (!await selectSettingsSection('agentCenter')) return
+  await switchAgentCenterTab('advanced')
+  await afterSectionMounted()
+  await agentCenterSectionRef.value?.openTomlDocument(documentId)
+}
 
 async function selectSettingsSection(section: SettingsSection) {
-  if (section !== 'storage' && activeSection.value === 'storage' && storageRef.value && !await storageRef.value.canLeave()) return false
-  if (section !== 'tools' && activeSection.value === 'tools' && toolCenterRef.value && !await toolCenterRef.value.canLeave()) return false
-  if (section !== 'model' && activeSection.value === 'model' && modelCenterRef.value && !await modelCenterRef.value.canLeave()) return false
-  if (section !== 'memoryContext' && activeSection.value === 'memoryContext' && memoryContextRef.value && !await memoryContextRef.value.canLeave()) return false
-  if (section !== 'agentCenter' && activeSection.value === 'agentCenter' && !await agentModesStore.discardOrConfirm()) return false
-  // Mounting is the first read; `v-show` afterwards keeps the already-read section alive.
+  if (section !== activeSection.value && !await canLeaveActiveSection()) return false
   if (section === 'companions') companionsMounted.value = true
   activeSection.value = section
   return true
@@ -250,23 +291,7 @@ async function selectSettingsSection(section: SettingsSection) {
 
 // Unified symmetric page transition — declarative, class-driven (190ms exit, 280ms enter).
 const { isExiting: settingsExiting, transitionClasses } = usePageTransition({
-  canLeave: async () => {
-    const guarded =
-      activeSection.value === 'tools'
-      || activeSection.value === 'storage'
-      || activeSection.value === 'model'
-      || activeSection.value === 'memoryContext'
-      || activeSection.value === 'agentCenter'
-    if (!guarded) return true
-    if (activeSection.value === 'agentCenter') return agentModesStore.discardOrConfirm()
-    return (activeSection.value === 'storage'
-      ? storageRef.value
-      : activeSection.value === 'model'
-        ? modelCenterRef.value
-        : activeSection.value === 'memoryContext'
-          ? memoryContextRef.value
-          : toolCenterRef.value)?.canLeave() ?? true
-  },
+  canLeave: canLeaveActiveSection,
 })
 
 // ---- About section moved to settings/sections/AboutSection.vue (D7.2) ----
@@ -320,25 +345,181 @@ watch([agentCenterTab, agentViewMode], () => {
   patchAgentCenterUi({ tab: agentCenterTab.value, viewMode: agentViewMode.value })
 }, { flush: 'post' })
 
-const navItems = computed(() => [
-  { key: 'personal' as const, icon: UserRound, label: t('settings.personal') },
-  { key: 'general' as const, icon: Settings2, label: t('settings.general') },
-  { key: 'storage' as const, icon: Database, label: t('settings.storage') },
-  { key: 'model' as const, icon: KeyRound, label: t('settings.model') },
-  { key: 'agentCenter' as const, icon: Workflow, label: t('settings.agentCenter') },
-  { key: 'memoryContext' as const, icon: Brain, label: t('settings.memoryContext') },
-  { key: 'companions' as const, icon: Bot, label: t('settings.companions.title') },
-  { key: 'tools' as const, icon: Terminal, label: t('settings.toolLayer') },
-  { key: 'tinachat' as const, icon: MessagesSquare, label: t('tinaChat.manage') },
-  { key: 'archive' as const, icon: Archive, label: t('settings.archiveTrash') },
-  { key: 'appearance' as const, icon: Palette, label: t('settings.appearance') },
-  { key: 'interaction' as const, icon: SlidersHorizontal, label: t('settings.interaction') },
-  { key: 'companionAvatar' as const, icon: PawPrint, label: t('settings.pets') },
-  { key: 'webAccess' as const, icon: Globe, label: t('settings.webAccess') },
-  { key: 'peers' as const, icon: MonitorSmartphone, label: t('settings.peers') },
-  { key: 'apiDocs' as const, icon: FileText, label: t('settings.apiDocs') },
-  { key: 'about' as const, icon: Info, label: t('settings.about') },
-])
+const navGroups = computed(() => settingsSectionsByGroup().map(({ group, items }) => ({
+  id: group.id,
+  label: t(group.labelKey),
+  items: items.map(item => ({
+    ...item,
+    label: t(item.labelKey),
+  })),
+})))
+const activeSectionTitle = computed(() => {
+  const meta = SETTINGS_SECTIONS.find(item => item.key === activeSection.value)
+  return meta ? t(meta.labelKey) : t('settings.title')
+})
+
+// ---- Sidebar search (Alma-style persistent results + Tern synonym index) ----
+const searchQuery = ref('')
+const searchActiveIndex = ref(0)
+const searchInputRef = ref<HTMLInputElement | null>(null)
+const searchResultsListRef = ref<HTMLElement | null>(null)
+const contentScrollRef = ref<HTMLElement | null>(null)
+
+const allSearchCandidates = computed(() => buildSettingsSearchCandidates(key => t(key)))
+const searchResults = computed(() => searchSettingsCandidates(allSearchCandidates.value, searchQuery.value))
+const isSearching = computed(() => searchQuery.value.trim().length > 0)
+
+watch(searchQuery, () => { searchActiveIndex.value = 0 })
+
+function focusSettingsSearch(): void {
+  void nextTick(() => {
+    searchInputRef.value?.focus()
+    searchInputRef.value?.select()
+  })
+}
+
+function scrollActiveSearchResult(): void {
+  void nextTick(() => {
+    const container = searchResultsListRef.value
+    const active = container?.querySelector<HTMLElement>('[data-active="true"]')
+    active?.scrollIntoView({ block: 'nearest' })
+  })
+}
+
+function onSearchInputKeydown(event: KeyboardEvent): void {
+  if (event.isComposing) return
+  if (event.key === 'ArrowDown') {
+    event.preventDefault()
+    if (!searchResults.value.length) return
+    searchActiveIndex.value = (searchActiveIndex.value + 1) % searchResults.value.length
+    scrollActiveSearchResult()
+  } else if (event.key === 'ArrowUp') {
+    event.preventDefault()
+    if (!searchResults.value.length) return
+    searchActiveIndex.value = (searchActiveIndex.value - 1 + searchResults.value.length) % searchResults.value.length
+    scrollActiveSearchResult()
+  } else if (event.key === 'Enter') {
+    const target = searchResults.value[searchActiveIndex.value]
+    if (target) {
+      event.preventDefault()
+      void activateSearchResult(target)
+    }
+  } else if (event.key === 'Escape') {
+    if (searchQuery.value) {
+      event.preventDefault()
+      event.stopPropagation()
+      searchQuery.value = ''
+    } else {
+      searchInputRef.value?.blur()
+    }
+  }
+}
+
+function onNavKeydown(event: KeyboardEvent): void {
+  if (event.defaultPrevented || event.isComposing) return
+  const target = event.target as HTMLElement | null
+  if (target?.closest('.monaco-editor')) return
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'f') {
+    event.preventDefault()
+    focusSettingsSearch()
+    return
+  }
+  if (event.key === '/' && !isEditableTarget(event.target) && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    event.preventDefault()
+    focusSettingsSearch()
+    return
+  }
+  if (event.key === 'Escape' && isSearching.value && target === searchInputRef.value) {
+    event.preventDefault()
+    event.stopPropagation()
+    searchQuery.value = ''
+  }
+}
+
+async function afterSectionMounted(): Promise<void> {
+  // Wait past the out-in transition (160ms leave) so the new section is mounted.
+  await new Promise(resolve => setTimeout(resolve, 190))
+  await nextTick()
+}
+
+async function activateSearchResult(item: SettingsSearchCandidate): Promise<void> {
+  if (item.advancedKey) openAdvancedBlocks[item.advancedKey] = true
+  if (item.tab) requestSettingsTab(item.section, item.tab)
+  settingsReveal.section = item.section
+  settingsReveal.anchor = item.anchor ?? null
+  settingsReveal.tab = item.tab ?? null
+  settingsReveal.advanced = item.advancedKey ?? null
+  settingsReveal.seq += 1
+  // `settingsReveal.seq` watcher handles section switch + reveal/scroll; search input & results stay mounted.
+}
+
+watch(settingsSearchFocusRequest, () => focusSettingsSearch())
+watch(activeSection, (section) => {
+  try { sessionStorage.setItem(LAST_SECTION_STORAGE_KEY, section) } catch { /* ignore */ }
+  void nextTick(() => {
+    if (contentScrollRef.value) contentScrollRef.value.scrollTop = 0
+  })
+})
+
+watch(() => settingsReveal.seq, async (seq) => {
+  const targetSection = settingsReveal.section
+  const anchor = settingsReveal.anchor
+  const advanced = settingsReveal.advanced ?? null
+  const tab = settingsReveal.tab ?? null
+  if (tab && targetSection) requestSettingsTab(targetSection, tab)
+  if (isSettingsSectionKey(targetSection) && targetSection !== activeSection.value) {
+    const switched = await selectSettingsSection(targetSection)
+    if (!switched || settingsReveal.seq !== seq) return
+    await afterSectionMounted()
+  }
+  if (tab) {
+    // Allow the target section's own sub-tab watcher to run before locating the row.
+    await nextTick()
+    await new Promise(resolve => setTimeout(resolve, 80))
+  }
+  if (activeSection.value !== targetSection || settingsReveal.seq !== seq) return
+  if (anchor) {
+    await revealSettingsAnchor(anchor, { advanced, container: contentScrollRef.value })
+    if (settingsReveal.seq === seq) settingsReveal.anchor = null
+  } else if (contentScrollRef.value) {
+    contentScrollRef.value.scrollTop = 0
+  }
+})
+
+let unregisterSettingsCombo: (() => void) | undefined
+let detachSettingsKeys: (() => void) | undefined
+
+onMounted(() => {
+  unregisterSettingsCombo = registerKeybinding(SETTINGS_COMBO, () => {
+    void router.push({ name: 'settings' })
+    settingsSearchFocusRequest.value += 1
+  })
+  detachSettingsKeys = installGlobalKeybindings()
+
+  // Optional one-shot `?tab=` query from external deep links (consumed immediately).
+  const tabParam = route.query.tab
+  if (typeof tabParam === 'string' && tabParam) {
+    const target = SETTINGS_SECTIONS.find(item => item.key === tabParam)
+    if (target) {
+      void selectSettingsSection(target.key)
+      void router.replace({ name: 'settings' })
+    }
+  }
+  document.addEventListener('keydown', onNavKeydown)
+})
+
+watch([activeSection, () => route.name], ([, name], [, prevName]) => {
+  if (name === 'settings' && prevName !== undefined && name !== prevName) {
+    const pending = settingsReveal.section
+    if (isSettingsSectionKey(pending) && pending !== activeSection.value) void selectSettingsSection(pending)
+  }
+})
+
+onBeforeUnmount(() => {
+  unregisterSettingsCombo?.()
+  detachSettingsKeys?.()
+  document.removeEventListener('keydown', onNavKeydown)
+})
 
 const runtimeModels = computed(() => agentCenterOverview.value?.runtime_sources.models ?? modelCenterOverview.value?.models ?? [])
 const runtimeCliOptions = computed(() => agentCenterOverview.value?.runtime_sources.cli_runtimes ?? modelCenterOverview.value?.cli_runtimes ?? [])
@@ -634,6 +815,7 @@ watch(pendingToolAgentId, (id) => {
 }, { immediate: true })
 
 import '../settings/settings.css'
+import '../settings/ui/shell.css'
 </script>
 
 <template>
@@ -682,49 +864,112 @@ import '../settings/settings.css'
           data-testid="settings-mac-lights-spacer"
           aria-hidden="true"
         />
-        <div class="settings-nav-header">
-          <UiButton variant="ghost" size="icon" :title="t('settings.back')" :aria-label="t('settings.back')" @click="router.push('/')">
+        <div class="settings-nav-top">
+          <UiButton variant="ghost" size="icon" class="settings-nav-back" :title="t('settings.back')" :aria-label="t('settings.back')" @click="router.push('/')">
             <ArrowLeft :size="16" />
           </UiButton>
-          <span>{{ t('settings.title') }}</span>
+          <div class="settings-search">
+            <Search :size="13" class="settings-search-icon" aria-hidden="true" />
+            <input
+              ref="searchInputRef"
+              v-model="searchQuery"
+              type="text"
+              class="settings-search-input"
+              :placeholder="t('settingsHub.searchPlaceholder')"
+              :aria-label="t('settingsHub.searchPlaceholder')"
+              data-testid="settings-search-input"
+              autocomplete="off"
+              spellcheck="false"
+              @keydown="onSearchInputKeydown"
+            />
+            <button
+              v-if="searchQuery"
+              type="button"
+              class="settings-search-clear"
+              :aria-label="t('settingsHub.clearSearch')"
+              :title="t('settingsHub.clearSearch')"
+              data-testid="settings-search-clear"
+              @click="searchQuery = ''; searchInputRef?.focus()"
+            >
+              <X :size="12" aria-hidden="true" />
+            </button>
+          </div>
         </div>
-        <UiButton
-          v-for="item in navItems"
-          :key="item.key"
-          variant="ghost"
-          size="sm"
-          class="settings-nav-item w-full justify-start"
-          :class="{ active: activeSection === item.key }"
-          :title="item.label"
-          :aria-label="item.label"
-          :aria-current="activeSection === item.key ? 'page' : undefined"
-            @click="selectSettingsSection(item.key)"
-        >
-          <component :is="item.icon" :size="16" />
-          {{ item.label }}
-        </UiButton>
+
+        <div class="settings-nav-scroll">
+          <!-- Search mode replaces the nav tree with flat results (Alma pattern). -->
+          <div v-if="isSearching" ref="searchResultsListRef" class="settings-search-results" role="listbox" :aria-label="t('settingsHub.searchResultsLabel')">
+            <template v-if="searchResults.length">
+              <button
+                v-for="(item, index) in searchResults"
+                :key="item.id"
+                type="button"
+                role="option"
+                class="settings-search-result"
+                :class="{ active: activeSection === item.section && (item.kind === 'section' || searchActiveIndex === index) }"
+                :data-active="searchActiveIndex === index"
+                :aria-selected="searchActiveIndex === index"
+                :data-testid="`search-result-${item.section}-${index}`"
+                @click="searchActiveIndex = index; activateSearchResult(item)"
+                @mousemove="searchActiveIndex = index"
+              >
+                <span class="settings-search-result-title">{{ item.label }}</span>
+                <span v-if="item.kind === 'setting'" class="settings-search-result-crumb">
+                  {{ item.sectionLabel }}
+                  <ChevronRight :size="10" aria-hidden="true" />
+                </span>
+              </button>
+            </template>
+            <p v-else class="settings-search-empty" data-testid="settings-search-empty">
+              {{ t('settingsHub.noSearchResults') }}
+            </p>
+          </div>
+
+          <template v-else>
+            <div v-for="group in navGroups" :key="group.id" class="settings-nav-group">
+              <div class="settings-nav-group-title">{{ group.label }}</div>
+              <button
+                v-for="item in group.items"
+                :key="item.key"
+                type="button"
+                class="settings-nav-btn"
+                :class="{ active: activeSection === item.key }"
+                :aria-current="activeSection === item.key ? 'page' : undefined"
+                :data-testid="`nav-${item.key}`"
+                @click="selectSettingsSection(item.key)"
+              >
+                <component :is="item.icon" :size="15" class="settings-nav-btn-icon" aria-hidden="true" />
+                <span class="settings-nav-btn-label">{{ item.label }}</span>
+              </button>
+            </div>
+          </template>
+        </div>
+
         <div class="settings-nav-footer">
           <UiButton
             variant="ghost"
             size="sm"
-            class="settings-nav-item settings-nav-oobe w-full justify-start"
+            class="settings-nav-oobe w-full justify-start"
             data-testid="replay-oobe-btn"
             :title="t('oobe.replay')"
             :aria-label="t('oobe.replay')"
             @click="replayOobeWizard()"
           >
-            <Sparkles :size="16" />
-            {{ t('oobe.replay') }}
+            <Sparkles :size="15" />
+            <span>{{ t('oobe.replay') }}</span>
           </UiButton>
+          <span class="settings-nav-version">v{{ desktopVersion }}</span>
         </div>
       </nav>
 
-      <div class="settings-content" :style="settingsContentStyle" v-bind="settingsContentDataAttrs">
+      <div class="settings-content">
+        <div ref="contentScrollRef" class="settings-content-scroll" :data-section="activeSection">
         <Transition name="section-fade" mode="out-in">
         <div
           :key="activeSection"
           :class="['settings-section-wrapper', { 'settings-section-wrapper--centered': isCenteredSection }]"
         >
+        <h2 v-if="showShellPageTitle" class="settings-page-title">{{ activeSectionTitle }}</h2>
         <!-- Each center section owns its own first-load skeleton, so a page-level one here
              would stack a second set on top of it. -->
         <template v-if="activeSection === 'personal'">
@@ -732,7 +977,7 @@ import '../settings/settings.css'
         </template>
 
         <template v-if="activeSection === 'general'">
-          <GeneralSection />
+          <GeneralSection ref="generalRef" />
         </template>
         <template v-if="activeSection === 'storage'">
           <StorageSection ref="storageRef" />
@@ -837,7 +1082,7 @@ import '../settings/settings.css'
         </template>
 
         <template v-if="activeSection === 'webAccess'">
-          <WebAccessSection />
+          <WebAccessSection ref="webAccessRef" />
         </template>
 
         <template v-if="activeSection === 'peers'">
@@ -851,21 +1096,83 @@ import '../settings/settings.css'
         <template v-if="activeSection === 'about'">
           <AboutSection />
         </template>
-    </div>
-    </Transition>
 
-    <!-- Entered once, then kept mounted: the section's reads happen on mount, so a later visit
-         must not spend them again (the section owns its own refresh button). -->
-    <div v-if="companionsMounted" v-show="activeSection === 'companions'" class="settings-section-wrapper">
-      <CompanionSection :companion-request="companionRequest" />
-    </div>
+        <template v-if="activeSection === 'editor'">
+          <EditorTerminalSections mode="editor" />
+        </template>
 
-    
+        <template v-if="activeSection === 'terminal'">
+          <EditorTerminalSections mode="terminal" />
+        </template>
+
+        <template v-if="activeSection === 'shortcuts'">
+          <ShortcutsSection />
+        </template>
+
+        <template v-if="activeSection === 'toolBehavior'">
+          <ToolsBehaviorSection ref="toolBehaviorRef" />
+        </template>
+
+        <template v-if="activeSection === 'permissions'">
+          <PolicyFormSection
+            ref="permissionsPolicyRef"
+            document-id="runtime"
+            :groups="APPROVAL_GROUPS"
+            effect-note-key="settingsHub.policyEffectRuntime"
+            advanced-id="policy-adv-permissions"
+            can-open-advanced-toml
+            @open-toml="openTomlInAgentCenter('runtime')"
+          />
+        </template>
+
+        <template v-if="activeSection === 'runtimePolicy'">
+          <PolicyFormSection
+            ref="runtimePolicyRef"
+            document-id="runtime"
+            :groups="RUNTIME_ORCHESTRATION_GROUPS"
+            effect-note-key="settingsHub.policyEffectRuntime"
+            advanced-id="policy-adv-runtime"
+            can-open-advanced-toml
+            @open-toml="openTomlInAgentCenter('runtime')"
+          />
+        </template>
+
+        <template v-if="activeSection === 'contextPolicy'">
+          <PolicyFormSection
+            ref="contextPolicyRef"
+            document-id="runtime"
+            :groups="CONTEXT_POLICY_GROUPS"
+            effect-note-key="settingsHub.policyEffectRuntime"
+            advanced-id="policy-adv-context"
+            can-open-advanced-toml
+            @open-toml="openTomlInAgentCenter('runtime')"
+          />
+        </template>
+
+        <template v-if="activeSection === 'logging'">
+          <PolicyFormSection
+            ref="loggingPolicyRef"
+            document-id="logging"
+            :groups="LOGGING_GROUPS"
+            effect-note-key="settingsHub.policyEffectLogging"
+            advanced-id="policy-adv-logging"
+          />
+        </template>
+
+        <template v-if="activeSection === 'updates'">
+          <UpdatesSection />
+        </template>
+        </div>
+        </Transition>
+
+        <!-- Entered once, then kept mounted: the section's reads happen on mount, so a later visit
+             must not spend them again (the section owns its own refresh button). -->
+        <div v-if="companionsMounted" v-show="activeSection === 'companions'" class="settings-section-wrapper">
+          <CompanionSection :companion-request="companionRequest" />
+        </div>
+        </div>
       </div>
     </div>
 
-    
-
-    
   </div>
 </template>

@@ -1,0 +1,161 @@
+{
+  "checkedAt": "2026-12-31T05:25:14.241Z",
+  "captures": [
+    "01-general-dark-1280.png",
+    "02-general-light-1280.png",
+    "03-general-dark-880.png",
+    "04-search-query-results.png",
+    "05-tools-behavior-form.png",
+    "06-tools-behavior-advanced-open.png",
+    "07-web-access-form.png",
+    "08-appearance-form.png",
+    "09-interaction-form.png",
+    "10-storage-form.png",
+    "11-search-cross-section-landing.png"
+  ],
+  "metrics": {
+    "general": {
+      "labelLefts": [
+        383
+      ],
+      "controlRights": [
+        1110
+      ],
+      "contentLeft": 244,
+      "contentWidth": 1015,
+      "wrapperWidth": 760,
+      "hasHorizontalOverflow": false,
+      "navGroupCount": 5,
+      "navBtnCount": 17
+    },
+    "generalNarrowOverflow": false,
+    "searchResultsCount": 8,
+    "toolFieldsVisible": 41,
+    "webAccessRowCount": 8,
+    "appearanceSection": "appearance",
+    "appearanceDom": {
+      "wrapperHtmlLen": 21171,
+      "wrapperRect": {
+        "x": 373.4285888671875,
+        "y": 100.5714340209961,
+        "width": 760.0000610351562,
+        "height": 1280.8482666015625,
+        "top": 100.5714340209961,
+        "right": 1133.4286499023438,
+        "bottom": 1381.4197006225586,
+        "left": 373.4285888671875
+      },
+      "wrapperOpacity": "1",
+      "wrapperDisplay": "block",
+      "sectionRect": {
+        "x": 373.4285888671875,
+        "y": 100.5714340209961,
+        "width": 760.0000610351562,
+        "height": 1280.8482666015625,
+        "top": 100.5714340209961,
+        "right": 1133.4286499023438,
+        "bottom": 1381.4197006225586,
+        "left": 373.4285888671875
+      },
+      "scrollHeight": 1341,
+      "htmlSnippet": "<!-- Each center section owns its own first-load skeleton, so a page-level one here\r\n             would stack a second set on top of it. --><!--v-if--><!--v-if--><!--v-if--><!--v-if--><!--v-if--><!--v-if--><!--v-if--><!--v-if--><!--v-if--><div class=\"appearance-section\" data-testid=\"appearance-section\"><h2>外观</h2><!-- ── 1. Theme ─────────────────────────────────────────────────── --><section class=\"appearance-group sr-flash\" id=\"setting-theme\" data-setting-id=\"theme\"><div class=\"appearance-grou",
+      "hitAt500_150": {
+        "tag": "SECTION",
+        "cls": "appearance-group sr-flash",
+        "text": "主题 暗色 亮色 跟随系统"
+      },
+      "firstBtnColor": {
+        "color": "rgb(250, 250, 250)",
+        "bg": "rgba(39, 39, 42, 0.84)",
+        "rect": {
+          "x": 392.0000305175781,
+          "y": 157.4375,
+          "width": 235.6160888671875,
+          "height": 38.84821701049805,
+          "top": 157.4375,
+          "right": 627.6161193847656,
+          "bottom": 196.28571701049805,
+          "left": 392.0000305175781
+        }
+      },
+      "firstGroup": {
+        "rect": {
+          "x": 373.4285888671875,
+          "y": 100.5714340209961,
+          "width": 760.0000610351562,
+          "height": 114.28572082519531,
+          "top": 100.5714340209961,
+          "right": 1133.4286499023438,
+          "bottom": 214.8571548461914,
+          "left": 373.4285888671875
+        },
+        "bg": "oklab(0.337372 0.00126249 -0.00429791 / 0.804549)",
+        "opacity": "1",
+        "visibility": "visible",
+        "display": "block",
+        "transform": "none",
+        "filter": "none",
+        "clipPath": "none",
+        "scrollParentTop": 0
+      }
+    },
+    "interactionSection": "interaction",
+    "storageSection": "storage"
+  },
+  "assertions": {
+    "capsuleGripHidesReveal": true,
+    "searchRetainsQuery": true,
+    "landedOnTools": true,
+    "modifiedDotAppears": true,
+    "toolSaveBody": {
+      "settings": {
+        "shell": {
+          "timeout_ms": 900000
+        },
+        "search": {
+          "max_results": 100
+        },
+        "web": {
+          "timeout_ms": 25000
+        }
+      }
+    },
+    "webAccessTrustProxyReadonly": true,
+    "revokeConfirmFound": true,
+    "revokePuts": [
+      {
+        "method": "PUT",
+        "path": "/api/v1/web-auth/settings",
+        "query": {},
+        "body": {
+          "revoke_existing_sessions": true
+        }
+      }
+    ],
+    "searchCrossSectionTarget": "tools",
+    "searchCrossSectionFoundRow": true,
+    "searchCrossSectionFlashed": true
+  },
+  "putLog": [
+    {
+      "method": "PUT",
+      "path": "/api/v1/tools/settings/defaults",
+      "query": {},
+      "body": {
+        "settings": {
+          "shell": {
+            "timeout_ms": 900000
+          },
+          "search": {
+            "max_results": 100
+          },
+          "web": {
+            "timeout_ms": 25000
+          }
+        }
+      }
+    }
+  ],
+  "consoleErrors": [],
+  "runtimeErrors": []
+}

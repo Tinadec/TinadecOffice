@@ -212,7 +212,7 @@ internal sealed class ModelProvider : IModelProvider, IChatResolver
             return await ResolveLiveExplainerChatAsync(db, tenant, cancellationToken).ConfigureAwait(false);
         }
 
-        var route = await db.Routes.AsNoTracking().Where(x => x.Purpose == purpose && x.TenantId == tenant.TenantId && x.WorkspaceId == tenant.WorkspaceId && x.DeletedAt == null).SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        var route = await ModelRouteLookup.FirstActiveAsync(db, tenant.TenantId, tenant.WorkspaceId, purpose, cancellationToken).ConfigureAwait(false);
         if (route is null) return TryResolvePeerProxyFallback("No chat model route is configured for this workspace.");
         var routeVersion = await db.RouteVersions.AsNoTracking().SingleOrDefaultAsync(x => x.Id == route.CurrentVersionId, cancellationToken).ConfigureAwait(false);
         if (routeVersion is null) return TryResolvePeerProxyFallback("Chat route has no current version.");
@@ -251,9 +251,7 @@ internal sealed class ModelProvider : IModelProvider, IChatResolver
     private async Task<ChatResolution> ResolveLiveExplainerChatAsync(ModelControlDbContext db, TenantContext tenant, CancellationToken cancellationToken)
     {
         // 1. Explicit live_explainer route slot takes precedence when configured.
-        var explicitRoute = await db.Routes.AsNoTracking()
-            .Where(x => x.Purpose == LiveExplainerModelSlot.Purpose && x.TenantId == tenant.TenantId && x.WorkspaceId == tenant.WorkspaceId && x.DeletedAt == null)
-            .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        var explicitRoute = await ModelRouteLookup.FirstActiveAsync(db, tenant.TenantId, tenant.WorkspaceId, LiveExplainerModelSlot.Purpose, cancellationToken).ConfigureAwait(false);
         if (explicitRoute is not null)
         {
             var explicitVersion = await db.RouteVersions.AsNoTracking()
@@ -340,9 +338,7 @@ internal sealed class ModelProvider : IModelProvider, IChatResolver
         }
 
         // 3. Fallback to the primary chat route if configured.
-        var chatRoute = await db.Routes.AsNoTracking()
-            .Where(x => x.Purpose == "chat" && x.TenantId == tenant.TenantId && x.WorkspaceId == tenant.WorkspaceId && x.DeletedAt == null)
-            .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        var chatRoute = await ModelRouteLookup.FirstActiveAsync(db, tenant.TenantId, tenant.WorkspaceId, "chat", cancellationToken).ConfigureAwait(false);
         if (chatRoute is not null)
         {
             var chatVersion = await db.RouteVersions.AsNoTracking()
@@ -558,7 +554,7 @@ internal sealed class EmbeddingProvider : IEmbeddingProvider
     private async Task<ResolvedEmbedding> ResolveAsync(Guid tenantId, Guid? workspaceId, CancellationToken cancellationToken)
     {
         await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        var route = await db.Routes.AsNoTracking().Where(x => x.Purpose == EmbeddingPurpose && x.TenantId == tenantId && x.WorkspaceId == workspaceId && x.DeletedAt == null).SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        var route = await ModelRouteLookup.FirstActiveAsync(db, tenantId, workspaceId, EmbeddingPurpose, cancellationToken).ConfigureAwait(false);
         if (route is null) return new ResolvedEmbedding { Error = "No embedding model route is configured for this workspace." };
         var routeVersion = await db.RouteVersions.AsNoTracking().SingleOrDefaultAsync(x => x.Id == route.CurrentVersionId, cancellationToken).ConfigureAwait(false);
         if (routeVersion is null) return new ResolvedEmbedding { Error = "Embedding route has no current version." };

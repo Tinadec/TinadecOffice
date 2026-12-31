@@ -13,6 +13,9 @@ import { suspendStorageRunStreams } from '@/lib/runStream'
 import type { ConfigurationDocumentDto, StorageCleanupPreviewDto, StorageContentPreviewDto, StorageDeletePreviewDto, StorageScopeDto, StorageStatsDto } from '@/settings/storage'
 import { recoveryActions, useErrorState, type ErrorState } from '@/composables/useErrorState'
 import type { ApiErrorActionKind } from '@/lib/apiError'
+import SettingsSection from '@/settings/ui/SettingsSection.vue'
+import SettingRow from '@/settings/ui/SettingRow.vue'
+import SettingsAdvanced from '@/settings/ui/SettingsAdvanced.vue'
 
 const { t, te, locale } = useI18n()
 /** A storage or configuration diagnostic in words from its code, keeping Core's specifics (names, lines) where the wording needs them. */
@@ -303,66 +306,131 @@ const failureRecovery = computed(() => recoveryActions(failure.error.value, {
 
 <template>
   <section class="storage-settings" :aria-busy="working">
-    <div class="model-center-heading"><div><h2>{{ t('storage.title') }}</h2></div><UiButton variant="ghost" size="icon" :disabled="working" :title="t('common.refresh')" :aria-label="t('common.refresh')" @click="refresh()"><RefreshCw :size="14" /></UiButton></div>
-    <p v-if="!canAccessBackend" role="status">{{ hostReason }}</p>
-    <!-- A slow scope read says what it is doing instead of freezing the section silently.
-         Cache walks reach tens of thousands of files on a working install. -->
+    <div class="storage-scope-bar">
+      <SettingRow
+        anchor="storage-scope"
+        :label="t('storage.scope')"
+        :source="scope ? `${scope.storage_id} · ${scope.backend} · ${scope.external ? t('storage.externalStorage') : t('storage.defaultStorage')}` : undefined"
+      >
+        <UiSelectField data-testid="storage-scope" :value="scopeId" :disabled="working" :aria-label="t('storage.scope')" :options="scopes.map((item) => ({ value: item.storage_id, label: `${item.scope_kind} · ${item.project_root || item.storage_root}` }))" @change="selectScope" />
+      </SettingRow>
+    </div>
+
+    <div class="storage-top-actions">
+      <UiButton variant="ghost" size="icon" :disabled="working" :title="t('common.refresh')" :aria-label="t('common.refresh')" @click="refresh()"><RefreshCw :size="14" /></UiButton>
+    </div>
+
+    <p v-if="!canAccessBackend" role="status" class="quiet">{{ hostReason }}</p>
     <p v-if="loading" class="quiet" role="status">{{ t('storage.readingScope') }}</p>
-    <label class="storage-field">{{ t('storage.scope') }}<UiSelectField data-testid="storage-scope" :value="scopeId" :disabled="working" :aria-label="t('storage.scope')" :options="scopes.map((item) => ({ value: item.storage_id, label: `${item.scope_kind} · ${item.project_root || item.storage_root}` }))" @change="selectScope" /></label>
     <div v-if="failureState" class="tools-field-error" role="alert">
       <p>{{ failureState.message }}</p>
-      <!-- The reason, the actions and the correlation id all belong together: a sentence
-           alone is what made "the folder is gone" a dead end. -->
       <p v-if="failureState.details" class="tools-field-error-details">{{ failureState.details }}</p>
       <p v-if="failureState.traceId" class="tools-field-error-trace">trace_id: {{ failureState.traceId }}</p>
       <div v-if="failureRecovery.length" class="tools-field-error-actions">
         <UiButton v-for="action in failureRecovery" :key="action.kind" variant="outline" size="sm" @click="action.run()">{{ action.label }}</UiButton>
       </div>
     </div>
-    <p v-if="notice" role="status">{{ notice }}</p>
-    <UiButton v-if="closeController" variant="outline" @click="closeController.abort()">{{ t('storage.cancelClosing') }}</UiButton>
+    <p v-if="notice" role="status" class="storage-notice">{{ notice }}</p>
+    <UiButton v-if="closeController" variant="outline" size="sm" @click="closeController.abort()">{{ t('storage.cancelClosing') }}</UiButton>
+
     <template v-if="scope">
-      <p class="quiet"><code>{{ scope.storage_id }}</code> · {{ scope.backend }} · {{ (scope.external ? t('storage.externalStorage') : t('storage.defaultStorage')) }}</p>
-      <p v-if="scopeId === 'user' && hostStorage" class="quiet">{{ t('storage.desktopStartupSource') }}: {{ t(`storage.hostSource.${hostStorage.source}`, hostStorage.source) }} · <code>{{ hostStorage.bootstrap_config }}</code> · {{ t('storage.hostUserRoot') }}: <code>{{ hostStorage.root }}</code><span v-if="hostStorage.managed"> · {{ t('storage.managedByHome') }}</span><span v-if="!hostStorage.local_services"> · {{ t('storage.externalServiceMode') }}</span></p>
-      <div class="storage-actions"><UiButton variant="outline" size="sm" :disabled="working || !canAccessBackend || scope.availability === 'error'" @click="exportScope">{{ t('storage.exportZip') }}</UiButton><UiButton v-if="scopeId !== 'user'" variant="outline" size="sm" :disabled="working" @click="closeScope">{{ t('storage.closeProjectStorage') }}</UiButton><UiButton v-if="scopeId !== 'user'" variant="outline" size="sm" :disabled="working || !canAccessBackend" @click="unregisterScope">{{ t('storage.unregisterProject') }}</UiButton><UiButton v-if="scope.restart_required && hostStorage?.local_services !== false" variant="outline" size="sm" :disabled="working" @click="restart">{{ t('storage.restartToApply') }}</UiButton></div>
-      <dl class="storage-paths"><div v-for="(value, key) in scope.paths" :key="key"><dt>{{ categoryLabel(String(key)) }}</dt><dd><code>{{ value }}</code></dd></div></dl>
-      <div v-if="scopeDiagnostics.length" class="tools-validation" role="status"><p v-for="(item, index) in scopeDiagnostics" :key="index" :title="diagnosticTitle(item)">{{ diagnosticText(item) }}</p></div>
-      <fieldset class="storage-capability-fields" :disabled="!canAccessBackend || scope.availability === 'error'">
-      <div class="storage-config"><label class="storage-field">{{ t('storage.backend') }}<UiSelectField v-model="backend" :disabled="working" :aria-label="t('storage.backend')" :options="[{ value: 'sqlite', label: 'SQLite' }, { value: 'postgresql', label: 'PostgreSQL' }]" /></label><label class="storage-field">{{ t('storage.root') }}<UiInput v-model="root" :disabled="working" /></label><label v-if="backend === 'postgresql'" class="storage-field">{{ t('storage.postgresReference') }}<UiInput v-model="postgresReference" :disabled="working" :placeholder="t('storage.secretReference')" /></label><UiButton variant="outline" :disabled="working || dirty" @click="configure">{{ t('storage.applyStorage') }}</UiButton></div>
-      <label v-if="scope.scope_kind === 'project'" class="storage-policy"><input type="checkbox" :checked="scope.allow_storage_write" :disabled="working" @change="writePolicy" />{{ t('storage.allowAgentWrites') }}</label>
-      <h3>{{ t('storage.usageTitle') }}</h3>
-      <table v-if="stats" class="storage-table"><thead><tr><th>{{ t('storage.category') }}</th><th>{{ t('storage.sizeFiles') }}</th><th>{{ t('storage.action') }}</th></tr></thead><tbody><tr v-for="category in stats.categories" :key="category.category"><td><strong>{{ categoryLabel(category.category) }}</strong><code>{{ category.path }}</code><span v-if="category.truncated" class="quiet"> · {{ t('storage.statsPartial') }}</span></td><td>{{ bytes(category.size_bytes) }} / {{ category.file_count }}<template v-if="category.truncated">+</template></td><td><UiButton v-if="category.clearable" variant="outline" size="sm" :disabled="working" @click="previewCleanup(category.category)">{{ t('storage.previewCleanup') }}</UiButton></td></tr></tbody></table>
-      <div v-if="preview" class="tools-validation" role="status"><strong>{{ t('storage.cleanupPreview') }} · {{ categoryLabel(preview.category) }}</strong><p><code>{{ preview.path }}</code></p><p>{{ bytes(preview.size_bytes) }} · {{ preview.file_count }} {{ t('storage.files') }} · {{ t('storage.expires') }} {{ formatTime(preview.expires_at) }}</p><UiButton variant="destructive" :disabled="working" @click="cleanup">{{ t('storage.executePreview') }}</UiButton><UiButton variant="ghost" :disabled="working" @click="preview = null">{{ t('common.cancel') }}</UiButton></div>
-      <div class="storage-actions"><UiButton variant="outline" size="sm" :disabled="working" @click="previewContent">{{ t('storage.previewContent') }}</UiButton><UiButton v-if="scope.scope_kind === 'project'" variant="outline" size="sm" :disabled="working" @click="previewDelete">{{ t('storage.previewDelete') }}</UiButton></div>
-      <div v-if="contentPreview" class="tools-validation" role="status"><strong>{{ t('storage.contentPreview') }}</strong><p>{{ bytes(contentPreview.size_bytes) }} · {{ contentPreview.file_count }} {{ t('storage.files') }} · {{ formatTime(contentPreview.expires_at) }}</p><p>{{ t('storage.referenceChecks') }}: <code>{{ JSON.stringify(contentPreview.references) }}</code></p><UiButton variant="destructive" :disabled="working" @click="collectContent">{{ t('storage.collectPreview') }}</UiButton><UiButton variant="ghost" :disabled="working" @click="contentPreview = null">{{ t('common.cancel') }}</UiButton></div>
-      <div v-if="deletePreview" class="tools-validation" role="alert"><strong>{{ t('storage.deletePreview') }}</strong><p><code>{{ deletePreview.path }}</code></p><p>{{ bytes(deletePreview.size_bytes) }} · {{ deletePreview.file_count }} {{ t('storage.files') }} · {{ formatTime(deletePreview.expires_at) }}</p><UiButton variant="destructive" :disabled="working" @click="deleteProjectStorage">{{ t('storage.deleteThis') }}</UiButton><UiButton variant="ghost" :disabled="working" @click="deletePreview = null">{{ t('common.cancel') }}</UiButton></div>
-      <h3>{{ t('storage.documentTitle') }}</h3>
-      <label class="storage-field">{{ t('storage.module') }}<UiSelectField :value="documentId" :disabled="working" :aria-label="t('storage.module')" :options="modules.map((module) => ({ value: module, label: `${module}.toml` }))" @change="selectDocument" /></label>
-      <p v-if="document" class="quiet"><code>{{ document.path }}</code> · v{{ document.version }} · {{ document.content_hash }}</p>
-      <textarea v-model="text" class="storage-editor" :readonly="working" spellcheck="false" :aria-label="t('storage.documentText')" />
-      <div v-if="diagnostics.length" class="tools-validation" role="status"><p v-for="(item, index) in diagnostics" :key="index" :title="diagnosticTitle(item)">{{ diagnosticText(item) }}</p></div>
-      <div class="storage-actions"><UiButton variant="outline" :disabled="working || !document" @click="validate">{{ t('storage.validate') }}</UiButton><UiButton :disabled="working || !dirty || !document" @click="save">{{ t('storage.save') }}</UiButton><span v-if="dirty" class="quiet">{{ t('storage.unsavedDraft') }}</span></div>
-      </fieldset>
+      <SettingsSection :title="t('storage.usageTitle')">
+        <SettingRow anchor="storage-root" :label="t('storage.root')" :source="scope.storage_id" stacked>
+          <div class="storage-config-fields">
+            <label class="storage-config-label">{{ t('storage.backend') }}</label>
+            <UiSelectField v-model="backend" :disabled="working" :aria-label="t('storage.backend')" :options="[{ value: 'sqlite', label: 'SQLite' }, { value: 'postgresql', label: 'PostgreSQL' }]" />
+            <label class="storage-config-label" for="storage-root-input">{{ t('storage.root') }}</label>
+            <UiInput id="storage-root-input" v-model="root" :disabled="working" />
+            <template v-if="backend === 'postgresql'">
+              <label class="storage-config-label">{{ t('storage.postgresReference') }}</label>
+              <UiInput v-model="postgresReference" :disabled="working" :placeholder="t('storage.secretReference')" />
+            </template>
+          </div>
+          <template #below>
+            <div class="storage-actions">
+              <UiButton variant="outline" size="sm" :disabled="working || dirty" @click="configure">{{ t('storage.applyStorage') }}</UiButton>
+              <UiButton variant="outline" size="sm" :disabled="working || !canAccessBackend || scope.availability === 'error'" @click="exportScope">{{ t('storage.exportZip') }}</UiButton>
+              <UiButton v-if="scopeId !== 'user'" variant="outline" size="sm" :disabled="working" @click="closeScope">{{ t('storage.closeProjectStorage') }}</UiButton>
+              <UiButton v-if="scopeId !== 'user'" variant="outline" size="sm" :disabled="working || !canAccessBackend" @click="unregisterScope">{{ t('storage.unregisterProject') }}</UiButton>
+              <UiButton v-if="scope.restart_required && hostStorage?.local_services !== false" variant="outline" size="sm" :disabled="working" @click="restart">{{ t('storage.restartToApply') }}</UiButton>
+            </div>
+          </template>
+        </SettingRow>
+
+        <SettingRow
+          v-if="scope.scope_kind === 'project'"
+          anchor="storage-allow-writes"
+          :label="t('storage.allowAgentWrites')"
+          for-id="storage-policy-checkbox"
+        >
+          <input id="storage-policy-checkbox" class="settings-checkbox" type="checkbox" :checked="scope.allow_storage_write" :disabled="working" @change="writePolicy" />
+        </SettingRow>
+
+        <div v-if="scopeId === 'user' && hostStorage" class="storage-meta-block">
+          <p class="quiet">{{ t('storage.desktopStartupSource') }}: {{ t(`storage.hostSource.${hostStorage.source}`, hostStorage.source) }} · <code>{{ hostStorage.bootstrap_config }}</code></p>
+          <p class="quiet">{{ t('storage.hostUserRoot') }}: <code>{{ hostStorage.root }}</code><span v-if="hostStorage.managed"> · {{ t('storage.managedByHome') }}</span><span v-if="!hostStorage.local_services"> · {{ t('storage.externalServiceMode') }}</span></p>
+        </div>
+
+        <div v-if="scopeDiagnostics.length" class="tools-validation storage-inner-pad" role="status"><p v-for="(item, index) in scopeDiagnostics" :key="index" :title="diagnosticTitle(item)">{{ diagnosticText(item) }}</p></div>
+
+        <SettingsAdvanced id="storage-usage-details" :title="t('settingsHub.storagePathsAndCleanup')">
+          <div class="storage-advanced-body">
+            <dl class="storage-paths"><div v-for="(value, key) in scope.paths" :key="key"><dt>{{ categoryLabel(String(key)) }}</dt><dd><code>{{ value }}</code></dd></div></dl>
+            <table v-if="stats" class="storage-table"><thead><tr><th>{{ t('storage.category') }}</th><th>{{ t('storage.sizeFiles') }}</th><th>{{ t('storage.action') }}</th></tr></thead><tbody><tr v-for="category in stats.categories" :key="category.category"><td><strong>{{ categoryLabel(category.category) }}</strong><code>{{ category.path }}</code><span v-if="category.truncated" class="quiet"> · {{ t('storage.statsPartial') }}</span></td><td>{{ bytes(category.size_bytes) }} / {{ category.file_count }}<template v-if="category.truncated">+</template></td><td><UiButton v-if="category.clearable" variant="outline" size="sm" :disabled="working" @click="previewCleanup(category.category)">{{ t('storage.previewCleanup') }}</UiButton></td></tr></tbody></table>
+            <div v-if="preview" class="tools-validation" role="status"><strong>{{ t('storage.cleanupPreview') }} · {{ categoryLabel(preview.category) }}</strong><p><code>{{ preview.path }}</code></p><p>{{ bytes(preview.size_bytes) }} · {{ preview.file_count }} {{ t('storage.files') }} · {{ t('storage.expires') }} {{ formatTime(preview.expires_at) }}</p><UiButton variant="destructive" size="sm" :disabled="working" @click="cleanup">{{ t('storage.executePreview') }}</UiButton><UiButton variant="ghost" size="sm" :disabled="working" @click="preview = null">{{ t('common.cancel') }}</UiButton></div>
+            <div class="storage-actions"><UiButton variant="outline" size="sm" :disabled="working" @click="previewContent">{{ t('storage.previewContent') }}</UiButton><UiButton v-if="scope.scope_kind === 'project'" variant="outline" size="sm" :disabled="working" @click="previewDelete">{{ t('storage.previewDelete') }}</UiButton></div>
+            <div v-if="contentPreview" class="tools-validation" role="status"><strong>{{ t('storage.contentPreview') }}</strong><p>{{ bytes(contentPreview.size_bytes) }} · {{ contentPreview.file_count }} {{ t('storage.files') }} · {{ formatTime(contentPreview.expires_at) }}</p><p>{{ t('storage.referenceChecks') }}: <code>{{ JSON.stringify(contentPreview.references) }}</code></p><UiButton variant="destructive" size="sm" :disabled="working" @click="collectContent">{{ t('storage.collectPreview') }}</UiButton><UiButton variant="ghost" size="sm" :disabled="working" @click="contentPreview = null">{{ t('common.cancel') }}</UiButton></div>
+            <div v-if="deletePreview" class="tools-validation" role="alert"><strong>{{ t('storage.deletePreview') }}</strong><p><code>{{ deletePreview.path }}</code></p><p>{{ bytes(deletePreview.size_bytes) }} · {{ deletePreview.file_count }} {{ t('storage.files') }} · {{ formatTime(deletePreview.expires_at) }}</p><UiButton variant="destructive" size="sm" :disabled="working" @click="deleteProjectStorage">{{ t('storage.deleteThis') }}</UiButton><UiButton variant="ghost" size="sm" :disabled="working" @click="deletePreview = null">{{ t('common.cancel') }}</UiButton></div>
+          </div>
+        </SettingsAdvanced>
+      </SettingsSection>
+
+      <SettingsSection :title="t('storage.documentTitle')">
+        <SettingRow anchor="storage-toml" :label="t('storage.module')" :source="document ? `${document.path} · v${document.version}` : undefined" stacked>
+          <UiSelectField :value="documentId" :disabled="working" :aria-label="t('storage.module')" :options="modules.map((module) => ({ value: module, label: `${module}.toml` }))" @change="selectDocument" />
+          <template #below>
+            <p v-if="document" class="quiet storage-hash-line"><code :title="document.content_hash">{{ document.content_hash }}</code></p>
+            <textarea v-model="text" class="storage-editor" :readonly="working" spellcheck="false" :aria-label="t('storage.documentText')" />
+            <div v-if="diagnostics.length" class="tools-validation" role="status"><p v-for="(item, index) in diagnostics" :key="index" :title="diagnosticTitle(item)">{{ diagnosticText(item) }}</p></div>
+            <div class="storage-actions">
+              <UiButton variant="outline" size="sm" :disabled="working || !document" @click="validate">{{ t('storage.validate') }}</UiButton>
+              <UiButton size="sm" :disabled="working || !dirty || !document" @click="save">{{ t('storage.save') }}</UiButton>
+              <span v-if="dirty" class="quiet">{{ t('storage.unsavedDraft') }}</span>
+            </div>
+          </template>
+        </SettingRow>
+      </SettingsSection>
     </template>
   </section>
 </template>
 
 <style scoped>
-.storage-capability-fields { display: grid; gap: 16px; padding: 0; border: 0; margin: 0; min-width: 0; }
-.storage-settings { display: grid; gap: 16px; max-width: 1180px; }
-.storage-field { display: grid; gap: 8px; min-width: 0; }
-.storage-config { display: grid; grid-template-columns: 180px minmax(240px, 1fr); gap: 12px; align-items: end; }
+.storage-settings { display: flex; flex-direction: column; width: 100%; position: relative; }
+.storage-top-actions { position: absolute; top: 4px; right: 0; z-index: 2; }
+.storage-scope-bar { margin-bottom: 4px; background: var(--surface-raised); border: 1px solid var(--border-muted); border-radius: 10px; overflow: hidden; }
+.storage-config-fields { display: grid; grid-template-columns: 132px minmax(0, 1fr); align-items: center; gap: 10px 14px; width: 100%; }
+.storage-config-label { font-size: 12px; color: var(--text-secondary); }
+.storage-meta-block { padding: 10px 16px; background-image: linear-gradient(var(--border-muted), var(--border-muted)); background-size: calc(100% - 32px) 1px; background-position: 16px 0; background-repeat: no-repeat; font-size: 12px; }
+.storage-meta-block p { margin: 2px 0; }
+.storage-notice { font-size: 12px; color: var(--text-secondary); }
+.storage-advanced-body { display: grid; gap: 14px; padding: 14px 16px; }
+.storage-inner-pad { padding: 10px 16px; }
 .storage-paths { margin: 0; display: grid; gap: 8px; }
-.storage-paths > div { display: grid; grid-template-columns: 100px minmax(0, 1fr); gap: 12px; }
+.storage-paths > div { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 12px; font-size: 12px; }
+.storage-paths dt { color: var(--text-secondary); }
 .storage-paths dd { margin: 0; overflow-wrap: anywhere; }
 .storage-settings code, .storage-editor { font-family: var(--font-mono); font-size: 12px; }
+.storage-hash-line { margin: 0; font-size: 11px; overflow-wrap: anywhere; }
 .storage-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 12px; }
-.storage-table th, .storage-table td { padding: 12px 8px; border-bottom: 1px solid var(--border-muted); }
+.storage-table th, .storage-table td { padding: 10px 8px; border-bottom: 1px solid var(--border-muted); }
 .storage-table td code { display: block; overflow-wrap: anywhere; color: var(--text-muted); margin-top: 4px; }
-.storage-editor { width: 100%; min-height: 360px; padding: 12px; border: 1px solid var(--border-default); border-radius: 6px; color: var(--text-primary); background: var(--bg-secondary); resize: vertical; }
-.storage-editor:focus-visible, .storage-policy input:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
-.storage-actions, .storage-policy { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
-.storage-policy { min-height: 40px; }
-.storage-settings h3 { font-size: 15px; font-weight: 600; margin: 8px 0 0; }
-@media (max-width: 700px) { .storage-config { grid-template-columns: 1fr; } .storage-paths > div { grid-template-columns: 1fr; gap: 4px; } }
+.storage-editor { width: 100%; min-height: 320px; margin-top: 8px; padding: 12px; border: 1px solid var(--border-input, var(--border-default)); border-radius: 6px; color: var(--text-primary); background: var(--surface-input); resize: vertical; line-height: 1.5; }
+.storage-editor:focus-visible, .storage-policy input:focus-visible { outline: none; border-color: var(--border-input-focus); box-shadow: 0 0 0 2px var(--focus-ring-color, var(--accent-primary)); }
+.storage-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+:deep(.storage-scope-bar .ui-select) { width: 260px; }
+:deep(.storage-config-fields .ui-select) { width: 100%; }
+:deep(.storage-config-fields .ui-input) { width: 100%; height: var(--control-height-sm, 30px); }
+:deep(.sr-row--stacked .ui-select) { width: 220px; }
+:deep(.settings-checkbox) { width: 14px !important; height: 14px !important; margin: 0; accent-color: var(--accent-primary); }
+@media (max-width: 680px) { .storage-config-fields { grid-template-columns: 1fr; gap: 6px; } .storage-paths > div { grid-template-columns: 1fr; gap: 4px; } }
 </style>

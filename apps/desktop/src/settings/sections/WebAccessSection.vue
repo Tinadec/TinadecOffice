@@ -1,63 +1,72 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Globe, KeyRound, Lock, LogOut, RefreshCw, Save, ShieldCheck } from '@lucide/vue'
-import { UiBadge, UiButton, UiInput, UiLabel, UiSwitch, UiTextarea } from '@/components/ui'
-import InfoTip from '@/components/ui/InfoTip.vue'
+import { LogOut, RefreshCw, Save } from '@lucide/vue'
+import { UiButton, UiInput, UiSwitch, UiTextarea } from '@/components/ui'
 import { ApiError } from '@/lib/apiError'
 import { useHostAccess } from '@/lib/hostAccess'
 import { resolveWebGatewayBase } from '@/lib/hostConnection'
 import { useNotifications } from '@/composables/useNotifications'
+import SettingsSection from '@/settings/ui/SettingsSection.vue'
+import SettingRow from '@/settings/ui/SettingRow.vue'
+import SettingsAdvanced from '@/settings/ui/SettingsAdvanced.vue'
+import {
+  DEFAULT_WEB_SESSION_TTL_SECONDS,
+  buildWebAuthSettingsBody,
+  isWebAuthFormDirty,
+  webAuthFormFromDto,
+  type WebAuthFormState,
+  type WebAuthSnapshot,
+} from '@/settings/webAccessForm'
 
 const WEB_ACCESS_KEY = 'web-access'
 
-interface WebAuthSettingsDto {
-  allow_loopback_auto_login: boolean
-  password_configured: boolean
-  oidc_enabled: boolean
-  allowed_subjects: string[]
-  allowed_emails: string[]
-  cloudflare_access_enabled: boolean
-  cloudflare_access_team_domain: string
-  cloudflare_access_aud: string
-  session_ttl_seconds: number
-  trust_proxy: 'false' | 'true' | 'cloudflare'
-  updated_at: string
-}
-
 const { t } = useI18n()
 const { status: hostStatus, canAccessBackend } = useHostAccess()
-const { notify, dismissByKey } = useNotifications()
+const { notify, confirm, dismissByKey } = useNotifications()
 
 const loading = ref(false)
 const saving = ref(false)
-const dirty = ref(false)
 const passwordValidationHint = ref<string | null>(null)
+const ttlValidationHint = ref<string | null>(null)
 
-const allowLoopbackAutoLogin = ref(true)
+const emptyForm: WebAuthFormState = {
+  allowLoopbackAutoLogin: true,
+  oidcEnabled: false,
+  allowedSubjectsText: '',
+  allowedEmailsText: '',
+  cloudflareAccessEnabled: false,
+  cloudflareTeamDomain: '',
+  cloudflareAud: '',
+  sessionTtlText: String(DEFAULT_WEB_SESSION_TTL_SECONDS),
+  newPassword: '',
+  confirmPassword: '',
+}
+
+const form = reactive<WebAuthFormState>({ ...emptyForm })
+const savedForm = ref<WebAuthFormState | null>(null)
+const defaultTtl = ref(DEFAULT_WEB_SESSION_TTL_SECONDS)
+const trustProxyMode = ref<'false' | 'true' | 'cloudflare'>('false')
 const passwordConfigured = ref(false)
-const newPassword = ref('')
-const confirmPassword = ref('')
-const oidcEnabled = ref(false)
-const allowedSubjectsText = ref('')
-const allowedEmailsText = ref('')
-const cloudflareAccessEnabled = ref(false)
-const cloudflareTeamDomain = ref('')
-const cloudflareAud = ref('')
-const trustProxy = ref<'false' | 'true' | 'cloudflare'>('false')
 
+const dirty = computed(() => isWebAuthFormDirty(form, savedForm.value))
 const currentTier = computed(() => hostStatus.value?.webAuth?.tier ?? 'electron')
 const currentAuthMethod = computed(() => hostStatus.value?.webAuth?.principal?.auth_method ?? 'electron_host')
 
-function parseList(raw: string): string[] {
-  return raw
-    .split(/[\n,]/)
-    .map((item) => item.trim())
-    .filter(Boolean)
+const trustProxyLabel = computed(() => {
+  if (trustProxyMode.value === 'cloudflare') return t('settingsHub.trustProxyCloudflare')
+  if (trustProxyMode.value === 'true') return t('settingsHub.trustProxyTrue')
+  return t('settingsHub.trustProxyFalse')
+})
+
+function applyFormSnapshot(next: WebAuthFormState): void {
+  Object.assign(form, next)
+  savedForm.value = { ...next }
 }
 
-async function loadSettings() {
+async function loadSettings(force = false): Promise<void> {
   if (!canAccessBackend.value) return
+  if (!force && dirty.value && savedForm.value) return
   loading.value = true
   try {
     const origin = resolveWebGatewayBase()
@@ -72,74 +81,93 @@ async function loadSettings() {
         detail: payload.detail,
       })
     }
-    const data = (await response.json()) as WebAuthSettingsDto
-    allowLoopbackAutoLogin.value = data.allow_loopback_auto_login
+    const data = (await response.json()) as WebAuthSnapshot
+    applyFormSnapshot(webAuthFormFromDto(data))
+    trustProxyMode.value = data.trust_proxy || 'false'
+    defaultTtl.value = data.session_ttl_seconds || DEFAULT_WEB_SESSION_TTL_SECONDS
     passwordConfigured.value = data.password_configured
-    oidcEnabled.value = data.oidc_enabled
-    allowedSubjectsText.value = data.allowed_subjects.join('\n')
-    allowedEmailsText.value = data.allowed_emails.join('\n')
-    cloudflareAccessEnabled.value = data.cloudflare_access_enabled
-    cloudflareTeamDomain.value = data.cloudflare_access_team_domain || ''
-    cloudflareAud.value = data.cloudflare_access_aud || ''
-    trustProxy.value = data.trust_proxy || 'false'
-    dirty.value = false
+    passwordValidationHint.value = null
+    ttlValidationHint.value = null
     dismissByKey(WEB_ACCESS_KEY)
   } catch (err) {
     notify.error(err, {
       key: WEB_ACCESS_KEY,
       title: t('webAccess.loadFailed'),
-      action: { label: t('common.retry'), run: () => loadSettings() },
+      action: { label: t('common.retry'), run: () => loadSettings(true) },
     })
   } finally {
     loading.value = false
   }
 }
 
-async function saveSettings(revokeExisting = false) {
-  if (saving.value) return
-  if (newPassword.value && newPassword.value !== confirmPassword.value) {
+async function putBody(body: Record<string, unknown>): Promise<WebAuthSnapshot> {
+  const origin = resolveWebGatewayBase()
+  const response = await fetch(`${origin}/api/v1/web-auth/settings`, {
+    method: 'PUT',
+    credentials: 'include',
+    headers: {
+      'content-type': 'application/json',
+      accept: 'application/json',
+    },
+    body: JSON.stringify(body),
+  })
+  const payload = (await response.json().catch(() => ({}))) as WebAuthSnapshot & { detail?: string; message?: string; code?: string }
+  if (!response.ok) {
+    throw new ApiError(payload.detail || payload.message || t('webAccess.saveFailed'), response.status, {
+      code: payload.code,
+      detail: payload.detail,
+    })
+  }
+  return payload
+}
+
+async function saveSettings(): Promise<boolean> {
+  if (saving.value) return false
+  const built = buildWebAuthSettingsBody(form, defaultTtl.value, { mode: 'save' })
+  if (built.error === 'passwordMismatch') {
     passwordValidationHint.value = t('webAccess.passwordMismatch')
-    return
+    return false
+  }
+  if (built.error === 'invalidTtl') {
+    ttlValidationHint.value = t('settingsHub.sessionTtlInvalid')
+    return false
   }
   passwordValidationHint.value = null
+  ttlValidationHint.value = null
   saving.value = true
   try {
-    const origin = resolveWebGatewayBase()
-    const body: Record<string, unknown> = {
-      allow_loopback_auto_login: allowLoopbackAutoLogin.value,
-      oidc_enabled: oidcEnabled.value,
-      allowed_subjects: parseList(allowedSubjectsText.value),
-      allowed_emails: parseList(allowedEmailsText.value),
-      cloudflare_access_enabled: cloudflareAccessEnabled.value,
-      cloudflare_access_team_domain: cloudflareTeamDomain.value.trim(),
-      cloudflare_access_aud: cloudflareAud.value.trim(),
-      revoke_existing_sessions: revokeExisting,
-    }
-    if (newPassword.value) {
-      body.new_password = newPassword.value
-    }
-    const response = await fetch(`${origin}/api/v1/web-auth/settings`, {
-      method: 'PUT',
-      credentials: 'include',
-      headers: {
-        'content-type': 'application/json',
-        accept: 'application/json',
-      },
-      body: JSON.stringify(body),
-    })
-    const payload = (await response.json().catch(() => ({}))) as WebAuthSettingsDto & { detail?: string; message?: string; code?: string }
-    if (!response.ok) {
-      throw new ApiError(payload.detail || payload.message || t('webAccess.saveFailed'), response.status, {
-        code: payload.code,
-        detail: payload.detail,
-      })
-    }
+    const payload = await putBody(built.body!)
+    applyFormSnapshot(webAuthFormFromDto(payload))
+    trustProxyMode.value = payload.trust_proxy || 'false'
     passwordConfigured.value = payload.password_configured
-    newPassword.value = ''
-    confirmPassword.value = ''
-    dirty.value = false
     dismissByKey(WEB_ACCESS_KEY)
-    notify.success(revokeExisting ? t('webAccess.sessionsRevoked') : t('webAccess.saved'))
+    notify.success(t('webAccess.saved'))
+    return true
+  } catch (err) {
+    notify.error(err, { key: WEB_ACCESS_KEY, title: t('webAccess.saveFailed') })
+    return false
+  } finally {
+    saving.value = false
+  }
+}
+
+/**
+ * Revoke active Web sessions ONLY. Does not submit or overwrite unsaved form edits
+ * (the previous implementation piggy-backed the entire form onto revokeSessions).
+ */
+async function revokeWebSessions(): Promise<void> {
+  if (saving.value) return
+  const ok = await confirm({
+    title: t('webAccess.revokeSessions'),
+    message: t('settingsHub.revokeConfirmMessage'),
+    confirmLabel: t('webAccess.revokeSessions'),
+    destructive: true,
+  })
+  if (!ok) return
+  saving.value = true
+  try {
+    await putBody({ revoke_existing_sessions: true })
+    notify.success(t('webAccess.sessionsRevoked'))
   } catch (err) {
     notify.error(err, { key: WEB_ACCESS_KEY, title: t('webAccess.saveFailed') })
   } finally {
@@ -147,25 +175,19 @@ async function saveSettings(revokeExisting = false) {
   }
 }
 
-async function clearOwnerPassword() {
-  if (saving.value) return
+async function clearOwnerPassword(): Promise<void> {
+  if (saving.value || !passwordConfigured.value) return
+  const ok = await confirm({
+    title: t('webAccess.clearPassword'),
+    message: t('settingsHub.clearPasswordConfirmMessage'),
+    confirmLabel: t('webAccess.clearPassword'),
+    destructive: true,
+  })
+  if (!ok) return
   saving.value = true
   try {
-    const origin = resolveWebGatewayBase()
-    const response = await fetch(`${origin}/api/v1/web-auth/settings`, {
-      method: 'PUT',
-      credentials: 'include',
-      headers: { 'content-type': 'application/json', accept: 'application/json' },
-      body: JSON.stringify({ clear_password: true }),
-    })
-    if (!response.ok) {
-      const payload = (await response.json().catch(() => ({}))) as { detail?: string; message?: string; code?: string }
-      throw new ApiError(payload.detail || payload.message || t('webAccess.saveFailed'), response.status, {
-        code: payload.code,
-        detail: payload.detail,
-      })
-    }
-    passwordConfigured.value = false
+    const payload = await putBody({ clear_password: true })
+    passwordConfigured.value = payload.password_configured
     dismissByKey(WEB_ACCESS_KEY)
     notify.success(t('webAccess.saved'))
   } catch (err) {
@@ -173,6 +195,16 @@ async function clearOwnerPassword() {
   } finally {
     saving.value = false
   }
+}
+
+async function canLeave(): Promise<boolean> {
+  if (!dirty.value) return true
+  return confirm({
+    title: t('settingsHub.unsavedWebAuthTitle'),
+    message: t('settingsHub.unsavedWebAuthMessage'),
+    confirmLabel: t('toolsSettings.discard'),
+    destructive: true,
+  })
 }
 
 watch(canAccessBackend, (ready, wasReady) => {
@@ -183,296 +215,276 @@ watch(canAccessBackend, (ready, wasReady) => {
 })
 
 onMounted(() => {
-  if (canAccessBackend.value) {
-    void loadSettings()
-  }
+  if (canAccessBackend.value) void loadSettings()
 })
 
 onBeforeUnmount(() => {
   dismissByKey(WEB_ACCESS_KEY)
 })
 
-defineExpose({
-  canLeave: async () => true,
-})
+defineExpose({ canLeave })
 </script>
 
 <template>
-  <section class="settings-section web-access-section">
-    <header class="web-access-header">
-      <div class="web-access-title">
-        <Globe :size="18" />
-        <div>
-          <h2>{{ t('webAccess.title') }}</h2>
-        </div>
-      </div>
-      <div class="web-access-badges">
-        <UiBadge variant="outline">{{ t('webAccess.tierLabel', { tier: currentTier }) }}</UiBadge>
-        <UiBadge variant="secondary">{{ currentAuthMethod }}</UiBadge>
+  <div class="web-access-section" data-testid="web-access-section">
+    <SettingsSection :title="t('webAccess.title')">
+      <template #actions>
+        <span class="web-access-inline-badge">{{ t('webAccess.tierLabel', { tier: currentTier }) }}</span>
+        <span class="web-access-inline-badge" data-tone="muted">{{ currentAuthMethod }}</span>
         <UiButton
           variant="ghost"
           size="icon"
           :disabled="loading || !canAccessBackend"
           :title="t('common.refresh')"
           :aria-label="t('common.refresh')"
-          @click="loadSettings"
+          @click="loadSettings(true)"
         >
           <RefreshCw :size="14" />
         </UiButton>
-      </div>
-    </header>
+      </template>
 
-    <div class="web-access-card">
-      <div class="web-access-row">
-        <div>
-          <strong class="inline-flex items-center gap-1.5">
-            {{ t('webAccess.loopbackAutoLogin') }}
-            <InfoTip :text="t('webAccess.loopbackAutoLoginHint')" />
-          </strong>
+      <SettingRow
+        anchor="loopback-auto-login"
+        :label="t('webAccess.loopbackAutoLogin')"
+        :tip="t('webAccess.loopbackAutoLoginHint')"
+        for-id="web-access-loopback"
+      >
+        <UiSwitch
+          id="web-access-loopback"
+          v-model="form.allowLoopbackAutoLogin"
+          :aria-label="t('webAccess.loopbackAutoLogin')"
+        />
+      </SettingRow>
+
+      <SettingRow
+        anchor="session-ttl"
+        :label="t('settingsHub.sessionTtl')"
+        :tip="t('settingsHub.sessionTtlTip')"
+        for-id="web-access-session-ttl"
+        :error="ttlValidationHint || undefined"
+      >
+        <div class="web-access-number-wrap">
+          <UiInput
+            id="web-access-session-ttl"
+            v-model="form.sessionTtlText"
+            type="number"
+            min="300"
+            max="2592000"
+            step="60"
+            class="sr-number-input"
+            @update:model-value="ttlValidationHint = null"
+          />
+          <span class="sr-unit">{{ t('settingsHub.units.seconds') }}</span>
         </div>
-        <UiSwitch v-model="allowLoopbackAutoLogin" @update:model-value="dirty = true" />
-      </div>
-    </div>
+      </SettingRow>
+    </SettingsSection>
 
-    <div class="web-access-card">
-      <div class="web-access-card-head">
-        <Lock :size="16" />
-        <h3>{{ t('webAccess.passwordSection') }}</h3>
-        <UiBadge :variant="passwordConfigured ? 'default' : 'outline'">
+    <SettingsSection :title="t('webAccess.passwordSection')">
+      <template #actions>
+        <span class="web-access-inline-badge" :data-tone="passwordConfigured ? 'ok' : 'muted'">
           {{ passwordConfigured ? t('webAccess.passwordSet') : t('webAccess.passwordUnset') }}
-        </UiBadge>
-      </div>
-      <div class="web-access-grid">
-        <div class="web-access-field">
-          <UiLabel for="web-access-new-password">{{ t('webAccess.newPassword') }}</UiLabel>
+        </span>
+      </template>
+
+      <SettingRow
+        anchor="password-auth"
+        :label="passwordConfigured ? t('webAccess.newPassword') : t('webAccess.passwordSection')"
+        :tip="t('webAccess.newPasswordPlaceholder')"
+        :error="passwordValidationHint || undefined"
+        stacked
+      >
+        <div class="web-access-password-grid">
+          <label class="sr-row-label" for="web-access-new-password">
+            <span class="web-access-sublabel">{{ t('webAccess.newPassword') }}</span>
+          </label>
           <UiInput
             id="web-access-new-password"
-            v-model="newPassword"
+            v-model="form.newPassword"
             type="password"
             autocomplete="new-password"
             :placeholder="t('webAccess.newPasswordPlaceholder')"
-            @update:model-value="dirty = true; passwordValidationHint = null"
+            @update:model-value="passwordValidationHint = null"
           />
-        </div>
-        <div class="web-access-field">
-          <UiLabel for="web-access-confirm-password">{{ t('webAccess.confirmPassword') }}</UiLabel>
+          <label class="sr-row-label" for="web-access-confirm-password">
+            <span class="web-access-sublabel">{{ t('webAccess.confirmPassword') }}</span>
+          </label>
           <UiInput
             id="web-access-confirm-password"
-            v-model="confirmPassword"
+            v-model="form.confirmPassword"
             type="password"
             autocomplete="new-password"
             :placeholder="t('webAccess.confirmPasswordPlaceholder')"
-            @update:model-value="dirty = true; passwordValidationHint = null"
+            @update:model-value="passwordValidationHint = null"
           />
         </div>
-      </div>
-      <p v-if="passwordValidationHint" class="web-access-field-hint" role="alert">{{ passwordValidationHint }}</p>
-      <div v-if="passwordConfigured" class="web-access-inline-actions">
-        <UiButton variant="ghost" size="sm" :disabled="saving" @click="clearOwnerPassword">
-          {{ t('webAccess.clearPassword') }}
-        </UiButton>
-      </div>
-    </div>
-
-    <div class="web-access-card">
-      <div class="web-access-row">
-        <div class="web-access-card-head-inline">
-          <KeyRound :size="16" />
-          <div>
-            <strong>{{ t('webAccess.oidcSection') }}</strong>
+        <template v-if="passwordConfigured" #below>
+          <div class="web-access-inline-footer">
+            <UiButton variant="ghost" size="sm" :disabled="saving" @click="clearOwnerPassword">
+              {{ t('webAccess.clearPassword') }}
+            </UiButton>
           </div>
-        </div>
-        <UiSwitch v-model="oidcEnabled" @update:model-value="dirty = true" />
-      </div>
-      <div class="web-access-grid">
-        <div class="web-access-field">
-          <UiLabel for="web-access-subjects">{{ t('webAccess.allowedSubjects') }}</UiLabel>
+        </template>
+      </SettingRow>
+    </SettingsSection>
+
+    <SettingsSection :title="t('webAccess.oidcSection')">
+      <SettingRow
+        anchor="oidc"
+        :label="t('webAccess.oidcSection')"
+        :tip="t('settingsHub.oidcTip')"
+        for-id="web-access-oidc-enabled"
+      >
+        <UiSwitch
+          id="web-access-oidc-enabled"
+          v-model="form.oidcEnabled"
+          :aria-label="t('webAccess.oidcSection')"
+        />
+      </SettingRow>
+
+      <!-- Progressive disclosure: allowlists are only relevant while OIDC is enabled. -->
+      <template v-if="form.oidcEnabled">
+        <SettingRow
+          anchor="oidc-subjects"
+          :label="t('webAccess.allowedSubjects')"
+          for-id="web-access-subjects"
+          stacked
+        >
           <UiTextarea
             id="web-access-subjects"
-            v-model="allowedSubjectsText"
+            v-model="form.allowedSubjectsText"
             :rows="3"
             :placeholder="t('webAccess.allowedSubjectsPlaceholder')"
-            @update:model-value="dirty = true"
           />
-        </div>
-        <div class="web-access-field">
-          <UiLabel for="web-access-emails">{{ t('webAccess.allowedEmails') }}</UiLabel>
+        </SettingRow>
+        <SettingRow
+          anchor="oidc-emails"
+          :label="t('webAccess.allowedEmails')"
+          for-id="web-access-emails"
+          stacked
+        >
           <UiTextarea
             id="web-access-emails"
-            v-model="allowedEmailsText"
+            v-model="form.allowedEmailsText"
             :rows="3"
             :placeholder="t('webAccess.allowedEmailsPlaceholder')"
-            @update:model-value="dirty = true"
           />
-        </div>
-      </div>
-    </div>
+        </SettingRow>
+      </template>
+    </SettingsSection>
 
-    <div class="web-access-card">
-      <div class="web-access-row">
-        <div class="web-access-card-head-inline">
-          <ShieldCheck :size="16" />
-          <div>
-            <strong class="inline-flex items-center gap-1.5">
-              {{ t('webAccess.cloudflareSection') }}
-              <InfoTip :text="t('webAccess.cloudflareHint', { trustProxy })" />
-            </strong>
-          </div>
-        </div>
-        <UiSwitch v-model="cloudflareAccessEnabled" @update:model-value="dirty = true" />
-      </div>
-      <div class="web-access-grid">
-        <div class="web-access-field">
-          <UiLabel for="web-access-cf-domain">{{ t('webAccess.cfTeamDomain') }}</UiLabel>
+    <SettingsSection :title="t('webAccess.cloudflareSection')">
+      <SettingRow
+        anchor="cloudflare"
+        :label="t('webAccess.cloudflareSection')"
+        :tip="t('webAccess.cloudflareHint', { trustProxy: trustProxyMode })"
+        for-id="web-access-cf-enabled"
+      >
+        <UiSwitch
+          id="web-access-cf-enabled"
+          v-model="form.cloudflareAccessEnabled"
+          :aria-label="t('webAccess.cloudflareSection')"
+        />
+      </SettingRow>
+
+      <template v-if="form.cloudflareAccessEnabled">
+        <SettingRow
+          anchor="cf-domain"
+          :label="t('webAccess.cfTeamDomain')"
+          for-id="web-access-cf-domain"
+        >
           <UiInput
             id="web-access-cf-domain"
-            v-model="cloudflareTeamDomain"
+            v-model="form.cloudflareTeamDomain"
             placeholder="myteam.cloudflareaccess.com"
-            @update:model-value="dirty = true"
+            class="web-access-wide-input"
           />
-        </div>
-        <div class="web-access-field">
-          <UiLabel for="web-access-cf-aud">{{ t('webAccess.cfAudience') }}</UiLabel>
+        </SettingRow>
+        <SettingRow
+          anchor="cf-aud"
+          :label="t('webAccess.cfAudience')"
+          for-id="web-access-cf-aud"
+        >
           <UiInput
             id="web-access-cf-aud"
-            v-model="cloudflareAud"
-            placeholder="Cloudflare Access Application AUD"
-            @update:model-value="dirty = true"
+            v-model="form.cloudflareAud"
+            placeholder="AUD"
+            class="web-access-wide-input"
           />
-        </div>
-      </div>
-    </div>
+        </SettingRow>
+      </template>
+    </SettingsSection>
 
-    <footer class="web-access-footer">
-      <UiButton variant="outline" size="sm" :disabled="saving" @click="saveSettings(true)">
+    <SettingsAdvanced id="web-access-advanced" :title="t('settingsHub.advanced')">
+      <SettingRow
+        anchor="trust-proxy"
+        :label="t('settingsHub.trustProxy')"
+        :source="trustProxyLabel"
+        :tip="t('settingsHub.trustProxyReadonlyTip')"
+      />
+    </SettingsAdvanced>
+
+    <div class="sr-action-footer">
+      <span v-if="dirty" class="sr-inline-note" data-testid="web-access-dirty-note">
+        {{ t('settingsHub.unsavedChangesLabel') }}
+      </span>
+      <UiButton variant="outline" size="sm" :disabled="saving || !canAccessBackend" @click="revokeWebSessions">
         <LogOut :size="14" />
         <span>{{ t('webAccess.revokeSessions') }}</span>
       </UiButton>
-      <UiButton size="sm" :disabled="saving" @click="saveSettings(false)">
+      <UiButton size="sm" :disabled="saving || !dirty || !canAccessBackend" @click="saveSettings">
         <Save :size="14" />
         <span>{{ t('webAccess.save') }}</span>
       </UiButton>
-    </footer>
-  </section>
+    </div>
+  </div>
 </template>
 
 <style scoped>
-.web-access-section {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.web-access-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.web-access-title {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-}
-
-.web-access-title h2 {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 600;
-}
-
-.web-access-title p {
-  margin: 4px 0 0;
-  font-size: 12.5px;
-  color: var(--text-secondary);
-}
-
-.web-access-badges {
-  display: flex;
+.web-access-inline-badge {
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
+  padding: 1px 7px;
+  border-radius: 5px;
+  border: 1px solid var(--border-muted);
+  background: var(--surface-raised);
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 17px;
+  white-space: nowrap;
 }
-
-.web-access-field-hint {
-  margin: 0;
-  font-size: 12px;
-  color: var(--accent-danger, #ef4444);
+.web-access-inline-badge[data-tone='ok'] {
+  border-color: color-mix(in srgb, var(--accent-success, #22c55e) 38%, transparent);
+  color: var(--text-primary);
 }
-
-.web-access-card {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 16px;
-  border-radius: 10px;
-  border: 1px solid var(--border-default);
-  background: var(--surface-section);
-}
-
-.web-access-card-head {
-  display: flex;
+.web-access-number-wrap {
+  display: inline-flex;
   align-items: center;
   gap: 8px;
 }
-
-.web-access-card-head h3 {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  flex: 1;
-}
-
-.web-access-card-head-inline {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-}
-
-.web-access-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.web-access-row strong {
-  font-size: 13.5px;
-}
-
-.web-access-row p {
-  margin: 3px 0 0;
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-
-.web-access-grid {
+.web-access-password-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 12px;
+  grid-template-columns: 120px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px 14px;
+  width: 100%;
 }
-
-.web-access-field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.web-access-inline-actions {
-  display: flex;
-  justify-content: flex-end;
-}
-
-.web-access-cf-limit-note {
-  margin: 0;
+.web-access-sublabel {
   font-size: 12px;
-  color: var(--text-muted);
+  font-weight: 400;
+  color: var(--text-secondary);
 }
-
-.web-access-footer {
+.web-access-inline-footer {
   display: flex;
   justify-content: flex-end;
-  gap: 10px;
+  margin-top: 6px;
+}
+:deep(.web-access-wide-input) {
+  width: 260px !important;
+}
+@media (max-width: 680px) {
+  .web-access-password-grid {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
 }
 </style>

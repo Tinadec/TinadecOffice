@@ -126,7 +126,18 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)
 })
 
-defineExpose({ refresh })
+async function openTomlDocument(documentId: string): Promise<void> {
+  if (activeTab.value !== 'advanced') emit('update:tab', 'advanced')
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    await new Promise(resolve => setTimeout(resolve, 50))
+    if (tomlRef.value) {
+      await tomlRef.value.selectDocument(documentId)
+      return
+    }
+  }
+}
+
+defineExpose({ refresh, openTomlDocument })
 </script>
 
 <template>

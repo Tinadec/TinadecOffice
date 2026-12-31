@@ -285,24 +285,34 @@ function resetBackgroundToDefault(): void {
 </script>
 
 <template>
-  <div class="appearance-section">
+  <div class="appearance-section" data-testid="appearance-section">
     <h2>{{ t('settings.appearance') }}</h2>
 
     <!-- ── 1. Theme ─────────────────────────────────────────────────── -->
-    <section class="appearance-group">
+    <section class="appearance-group" id="setting-theme" data-setting-id="theme">
       <div class="appearance-group-head">
         <h3>{{ t('settings.theme') }}</h3>
+        <button
+          v-if="theme !== 'dark'"
+          type="button"
+          class="sr-mini-reset"
+          :title="t('settingsHub.resetToDefault')"
+          :aria-label="t('settingsHub.resetToDefault')"
+          @click="changeTheme('dark')"
+        >
+          ↺
+        </button>
       </div>
-      <div class="theme-options" data-testid="theme-options">
-        <button :class="['theme-option', { active: theme === 'dark' }]" @click="changeTheme('dark')">
+      <div class="theme-options" role="radiogroup" :aria-label="t('settings.theme')" data-testid="theme-options">
+        <button type="button" role="radio" :aria-checked="theme === 'dark'" :class="['theme-option', { active: theme === 'dark' }]" data-testid="theme-dark" @click="changeTheme('dark')">
           <Moon :size="16" />
           {{ t('settings.dark') }}
         </button>
-        <button :class="['theme-option', { active: theme === 'light' }]" @click="changeTheme('light')">
+        <button type="button" role="radio" :aria-checked="theme === 'light'" :class="['theme-option', { active: theme === 'light' }]" data-testid="theme-light" @click="changeTheme('light')">
           <Sun :size="16" />
           {{ t('settings.light') }}
         </button>
-        <button :class="['theme-option', { active: theme === 'system' }]" @click="changeTheme('system')">
+        <button type="button" role="radio" :aria-checked="theme === 'system'" :class="['theme-option', { active: theme === 'system' }]" data-testid="theme-system" @click="changeTheme('system')">
           <Monitor :size="16" />
           {{ t('settings.system') }}
         </button>
@@ -310,9 +320,19 @@ function resetBackgroundToDefault(): void {
     </section>
 
     <!-- ── Code font ──────────────────────────────────────────────────── -->
-    <section class="appearance-group">
+    <section class="appearance-group" id="setting-code-font" data-setting-id="code-font">
       <div class="appearance-group-head">
         <h3>{{ t('settings.codeFont') }}</h3>
+        <button
+          v-if="codeFont !== 'jetbrains-mono'"
+          type="button"
+          class="sr-mini-reset"
+          :title="t('settingsHub.resetToDefault')"
+          :aria-label="t('settingsHub.resetToDefault')"
+          @click="setCodeFont('jetbrains-mono')"
+        >
+          ↺
+        </button>
       </div>
       <div class="code-font-options" role="radiogroup" :aria-label="t('settings.codeFont')" data-testid="code-font-options">
         <button
@@ -332,7 +352,7 @@ function resetBackgroundToDefault(): void {
     </section>
 
     <!-- ── 2. Accent ────────────────────────────────────────────────── -->
-    <section class="appearance-group">
+    <section class="appearance-group" id="setting-accent-color" data-setting-id="accent-color">
       <div class="appearance-group-head">
         <h3>{{ t('settings.accentColor') }}</h3>
       </div>
@@ -465,19 +485,20 @@ function resetBackgroundToDefault(): void {
     </section>
 
     <!-- ── 3. Material ──────────────────────────────────────────────── -->
-    <section class="appearance-group">
+    <section class="appearance-group" id="setting-global-material" data-setting-id="global-material">
       <div class="appearance-group-head">
         <h3>{{ t('settings.globalMaterial') }}</h3>
       </div>
       <PanelStyleControl
         :label="t('settings.globalMaterial')"
         :settings="panelStyle"
+        hide-label
         @update="handlePanelStyleUpdate($event)"
       />
     </section>
 
     <!-- ── 3.5 Workspace Visuals ────────────────────────────────────── -->
-    <section class="appearance-group" data-testid="appearance-workspace-visuals">
+    <section class="appearance-group" id="setting-workspace-visuals" data-setting-id="workspace-visuals" data-testid="appearance-workspace-visuals">
       <div class="appearance-group-head">
         <h3>{{ t('uiPreferences.workspaceVisualsTitle') }}</h3>
       </div>
@@ -546,7 +567,7 @@ function resetBackgroundToDefault(): void {
     </section>
 
     <!-- ── 4. Background ────────────────────────────────────────────── -->
-    <section class="appearance-group">
+    <section class="appearance-group" id="setting-background" data-setting-id="background">
       <div class="appearance-group-head">
         <h3>{{ t('settings.background') }}</h3>
       </div>
@@ -594,7 +615,7 @@ function resetBackgroundToDefault(): void {
                 {{ t('settings.browse') }}
               </UiButton>
             </div>
-            <p class="bg-format-hint">{{ sourceHint }}</p>
+            <p v-if="sourceHint" class="bg-format-hint">{{ sourceHint }}</p>
           </div>
 
           <div class="bg-params">

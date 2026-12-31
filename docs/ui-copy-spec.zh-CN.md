@@ -60,7 +60,7 @@
 
 ## 5 改动流程
 
-**只改文案**：定位键 → 五语同改 → 跑 `npx vitest run src/locales/i18nParity.test.ts src/pages/SettingsPage.smoke.test.ts --pool=threads` → 跑该面板的组件测试。
+**只改文案**：定位键 → 五语同改 → 跑 `bun x vitest run src/locales/i18nParity.test.ts src/settings/navigation.test.ts src/settings/settingsUi.test.ts --pool=threads` → 跑该面板的组件测试。
 
 **删除键**（顺序不可颠倒）：
 
@@ -69,7 +69,7 @@
 3. 命中第 6 节的动态家族或第 4 节的受钉清单——**不删**。
 4. 五语删除该键，同时删掉模板引用，并同步修改因此变红的断言。
 
-**注意**：`SettingsPage.vue` 不在 `i18nParity` 的 `panelSources` 里，删它引用的键时测试可能全绿，而运行时渲染出 `settings.xxx` 字面量。第 1 步的检索是唯一保险，不能靠跑测试兜底。
+**注意**：`SettingsPage.vue` 与 `src/settings/searchIndex.ts`、`src/settings/toolBehaviorFields.ts` 都已纳入搜索索引或 `panelSources`。改设置项标题键或搜索词键时，必须同步核对搜索索引与锚点，删键前照第 1、2 步全量检索，不能只靠跑测试兜底。
 
 ## 6 附录：动态键家族（禁止单独删除）
 

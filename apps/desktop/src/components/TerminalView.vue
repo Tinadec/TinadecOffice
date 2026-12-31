@@ -20,6 +20,7 @@ import '@xterm/xterm/css/xterm.css'
 import { usePanelStyles } from '@/composables/usePanelStyles'
 import { useTerminal } from '@/composables/useTerminal'
 import { codeFont, codeFontStack } from '@/lib/codeFont'
+import { useTerminalPreferences } from '@/settings/preferences/editorTerminal'
 
 const props = defineProps<{
   /** Terminal instance ID from the backend */
@@ -44,6 +45,15 @@ let term: Terminal | null = null
 let themeSyncObserver: MutationObserver | null = null
 // xterm measures glyphs itself, so the code font reaches it as an option, not through CSS.
 watch(codeFont, (id) => { if (term) term.options.fontFamily = codeFontStack(id) })
+const terminalPrefs = useTerminalPreferences().preferences
+watch(terminalPrefs, (p) => {
+  if (!term) return
+  term.options.fontSize = p.fontSize
+  term.options.scrollback = p.scrollback
+  term.options.cursorBlink = p.cursorBlink
+  term.options.cursorStyle = p.cursorStyle
+  term.options.lineHeight = p.lineHeight
+}, { deep: true })
 let fitAddon: FitAddon | null = null
 let resizeObserver: ResizeObserver | null = null
 
@@ -73,13 +83,13 @@ watch(() => panelStyle.value.effect, () => {
 function createTerminal(): Terminal {
   return new Terminal({
     allowTransparency: true,
-    cursorBlink: true,
-    cursorStyle: 'bar',
+    cursorBlink: terminalPrefs.cursorBlink,
+    cursorStyle: terminalPrefs.cursorStyle,
     fontFamily: codeFontStack(codeFont.value),
-    fontSize: 13,
-    lineHeight: 1.2,
+    fontSize: terminalPrefs.fontSize,
+    lineHeight: terminalPrefs.lineHeight,
     letterSpacing: 0,
-    scrollback: 10000,
+    scrollback: terminalPrefs.scrollback,
     allowProposedApi: true,
     macOptionIsMeta: true,
     rightClickSelectsWord: true,
