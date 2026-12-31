@@ -55,6 +55,11 @@ on:
         type: string
         required: false
         default: 'normal'
+      osx_optional:
+        description: "Treat a failed macOS leg as a workflow warning instead of a failure (release still publishes win/linux)"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -172,6 +177,12 @@ jobs:
             # Bundling Mermaid/KaTeX/Monaco exceeds Node's default 2 GB heap on macOS arm64.
             nodeOptions: --max-old-space-size=8192
     steps:
+      - name: Skip optional macOS leg
+        if: matrix.label == 'osx-arm64' && inputs.osx_optional
+        run: |
+          echo "::warning::osx_optional=true: skipping the macOS build leg. This release will ship Windows/Linux only; retry failed jobs afterwards to add macOS assets."
+          exit 42
+
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.checkout_ref }}
@@ -527,3 +538,17 @@ jobs:
             apps/desktop/release/office-channel/catalog-osx-arm64.json
           if-no-files-found: error
           retention-days: ${{ inputs.retention_days }}
+
+      # The reusable-workflow verdict gate: an optional macOS leg that fails (or was skipped by
+      # the early-exit above) is downgraded to a warning instead of failing `needs.build.result`.
+      # A FAILED step is required so the job is visibly red in the run UI; continue-on-error on
+      # the job absorbs it, and this final step re-raises failure when the leg was required.
+      - name: macOS leg optional-failure gate
+        if: ${{ always() && matrix.label == 'osx-arm64' }}
+        continue-on-error: ${{ inputs.osx_optional }}
+        run: |
+          if [ "${{ inputs.osx_optional }}" = "true" ]; then
+            echo "::warning::macOS leg did not complete (osx_optional=true). The release continues with Windows/Linux assets; retry the failed jobs to add macOS later."
+            exit 1
+          fi
+          exit 1

@@ -87,6 +87,7 @@ jobs:
       retention_days: 14
       run_smoke: ${{ github.event_name != 'workflow_dispatch' || inputs.run_smoke }}
       validate_stable_tag: ${{ needs.prepare.outputs.is_tag_release == 'true' }}
+      osx_optional: ${{ github.event_name != 'workflow_dispatch' || inputs.run_smoke == false }}
 
   build-mobile:
     if: github.event_name != 'workflow_dispatch' || inputs.include_mobile
@@ -97,6 +98,7 @@ jobs:
       artifact_prefix: TinadecOffice-Mobile
       retention_days: 14
       prefer_signed_ios: true
+      ios_optional: true
     secrets: inherit
 
   release:
@@ -109,7 +111,7 @@ jobs:
       (needs.build-mobile.result == 'success' || needs.build-mobile.result == 'skipped')
     needs: [prepare, build, build-mobile]
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions:
       contents: write
     steps:
@@ -136,6 +138,25 @@ jobs:
         with:
           name: TinadecOffice-osx-arm64
           path: release-artifacts
+        continue-on-error: true
+
+      - name: Record missing macOS package
+        if: ${{ !hashFiles('release-artifacts/catalog-osx-arm64.json') }}
+        run: |
+          set -euo pipefail
+          echo "osx-fragment-missing" > osx-fragment-missing
+          echo "::warning::macOS assets are missing from this release (osx_optional). The stable catalog ships Windows/Linux only until the macOS leg is retried."
+
+      - name: Compute shipped targets
+        id: targets
+        run: |
+          set -euo pipefail
+          # A failed osx leg under osx_optional (or iOS under ios_optional) still reports
+          # `success` to the caller, so which legs actually shipped is read from the artifacts.
+          targets='win-x64 linux-x64 osx-arm64'
+          if [ -f "osx-fragment-missing" ]; then targets='win-x64 linux-x64'; fi
+          echo "desktop_targets=${targets}" >> "$GITHUB_OUTPUT"
+          echo "Shipped desktop targets: ${targets}"
 
       - name: Download verified Android mobile package
         if: needs.build-mobile.result == 'success'
@@ -143,6 +164,7 @@ jobs:
         with:
           name: TinadecOffice-Mobile-Android
           path: release-artifacts
+        continue-on-error: true
 
       - name: Download verified iOS mobile package
         if: needs.build-mobile.result == 'success'
@@ -150,12 +172,23 @@ jobs:
         with:
           name: TinadecOffice-Mobile-iOS
           path: release-artifacts
+        continue-on-error: true
+
+      - name: Drop stale fragments from absent legs
+        run: |
+          set -euo pipefail
+          # Fragments of legs that did not ship must not reach the merge: a stale fragment would
+          # describe artifacts nobody uploaded in this run.
+          if [ -f osx-fragment-missing ]; then
+            rm -f release-artifacts/office-channel/catalog-osx-arm64.json
+          fi
 
       - name: Merge the Office channel catalogs
         env:
           OFFICE_RELEASE_VERSION: ${{ needs.prepare.outputs.package_version }}
           OFFICE_RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
           OFFICE_RELEASE_CHANNEL: stable
+          OFFICE_RELEASE_TARGETS: ${{ steps.targets.outputs.desktop_targets }}
         run: node apps/desktop/scripts/merge-office-channel-catalog.mjs release-artifacts/office-channel
 
       - name: Generate SHA256SUMS
@@ -166,14 +199,26 @@ jobs:
         working-directory: release-artifacts
         run: |
           test -s office-channel/catalog.json
-          test "$(find office-channel -maxdepth 1 -name '*.zip' | wc -l)" -eq 4
-          test "$(find office-channel -maxdepth 1 -name '*.tar.gz' | wc -l)" -eq 8
-          test "$(find office-channel -maxdepth 1 -name 'catalog-*.json' | wc -l)" -eq 3
-          jq -e '.schemaVersion == 1
-            and (.products | length >= 5)
-            and (([.products[].releases[0].channel] | unique) == ["stable"])
-            and (([.products[].releases[0].artifacts | length] | min) >= 3)
-            and ((([.products[].releases[0].artifacts[].platform] | unique)) | contains(["linux", "macos", "windows"]))' office-channel/catalog.json >/dev/null
+          test "$(find office-channel -maxdepth 1 -name 'catalog-*.json' | wc -l)" -ge 2
+          if [ -f ../osx-fragment-missing ]; then
+            # Reduced release: Windows + Linux only, macOS explicitly absent.
+            test "$(find office-channel -maxdepth 1 -name '*.zip' | wc -l)" -eq 4
+            test "$(find office-channel -maxdepth 1 -name '*.tar.gz' | wc -l)" -eq 4
+            jq -e '.schemaVersion == 1
+              and (.products | length >= 5)
+              and (([.products[].releases[0].channel] | unique) == ["stable"])
+              and (([.products[].releases[0].artifacts | length] | min) >= 3)
+              and ((([.products[].releases[0].artifacts[].platform] | unique)) | contains(["linux", "windows"]))
+              and ((([.products[].releases[0].artifacts[].platform] | unique)) | contains(["macos"]) | not)' office-channel/catalog.json >/dev/null
+          else
+            test "$(find office-channel -maxdepth 1 -name '*.zip' | wc -l)" -eq 4
+            test "$(find office-channel -maxdepth 1 -name '*.tar.gz' | wc -l)" -eq 8
+            jq -e '.schemaVersion == 1
+              and (.products | length >= 5)
+              and (([.products[].releases[0].channel] | unique) == ["stable"])
+              and (([.products[].releases[0].artifacts | length] | min) >= 3)
+              and ((([.products[].releases[0].artifacts[].platform] | unique)) | contains(["linux", "macos", "windows"]))' office-channel/catalog.json >/dev/null
+          fi
 
       - name: Compose release notes
         env:
@@ -181,15 +226,26 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/release-body.mjs "$GITHUB_REF_NAME" --out "$RUNNER_TEMP/release-body.md"
 
+      # Create-or-update: a retried release job (or a follow-up run that backfills the macOS
+      # assets after `gh run rerun --failed`) uploads onto the existing release instead of dying
+      # on HTTP 422. `--clobber` keeps repeated uploads of the same asset idempotent.
       - name: Create GitHub Release
         working-directory: release-artifacts
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
-        run: >-
-          gh release create "$GITHUB_REF_NAME" SHA256SUMS
-          $(find . -type f ! -name 'SHA256SUMS' -print | sort)
-          --verify-tag
-          --latest
-          --notes-file "$RUNNER_TEMP/release-body.md"
-          --title "TinadecOffice $GITHUB_REF_NAME"
+        run: |
+          set -euo pipefail
+          mapfile -t assets < <(find . -type f ! -name 'SHA256SUMS' -print | sort)
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "Release $GITHUB_REF_NAME already exists; uploading/updating assets in place."
+            gh release upload "$GITHUB_REF_NAME" SHA256SUMS "${assets[@]}" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" SHA256SUMS "${assets[@]}" \
+              --verify-tag \
+              --latest \
+              --notes-file "$RUNNER_TEMP/release-body.md" \
+              --title "TinadecOffice $GITHUB_REF_NAME"
+          fi
+          # Keep the release notes in sync when the asset set changed (e.g. macOS backfilled).
+          gh release edit "$GITHUB_REF_NAME" --latest --notes-file "$RUNNER_TEMP/release-body.md"

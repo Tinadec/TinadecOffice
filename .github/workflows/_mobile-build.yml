@@ -42,6 +42,11 @@ on:
         required: false
         default: 'unsigned'
         type: string
+      ios_optional:
+        description: 'Report a failed iOS leg as a warning instead of failing the workflow (Android still ships)'
+        required: false
+        default: false
+        type: boolean
       prefer_signed_ios:
         description: 'Automatically use signed app-store/ad-hoc iOS build when Apple secrets exist'
         required: false
@@ -234,6 +239,9 @@ jobs:
     if: inputs.build_ios
     runs-on: macos-15
     timeout-minutes: 35
+    # ios_optional keeps a red iOS leg from failing the whole reusable workflow: the job still
+    # shows FAILED in the UI (retryable via "Re-run failed jobs"), but callers read success.
+    continue-on-error: ${{ inputs.ios_optional }}
     outputs:
       signing_mode: ${{ steps.sign.outputs.signing_mode }}
     steps:
