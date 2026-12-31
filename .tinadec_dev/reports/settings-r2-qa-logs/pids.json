@@ -1,5 +1,6 @@
 {
-  "gatewayPid": 42076,
-  "token": "[redacted-see-process-env]",
+  "corePid": 27616,
+  "gatewayPid": 42724,
+  "vitePid": 35940,
   "qaDir": "C:/git/agent/TinadecOffice/.tinadec_dev/qa-profile-r2"
 }

@@ -17,7 +17,7 @@
 **设置内搜索**：
 - 内存索引 `buildSettingsSearchCandidates`（`src/settings/searchIndex.ts`）= 26 个分区 + `EXTRA_SEARCH_ROWS` + 策略字段注册表（`runtimePolicyFields.ts`）+ `TOOL_BEHAVIOR_FIELDS`（工具字段统一指向一级「工具行为」页，避免与工具中心二级 tab 产生重复候选）。匹配为分词小写多词 AND。
 - 交互：侧栏顶部一行只有「返回按钮 + 搜索框」（**没有「设置」标题文字，也没有 `Ctrl+,` 或 `Ctrl+F` 常驻键帽字样**）；`Ctrl/Cmd+F` 或 `/` 聚焦；`↑/↓`、`Enter`、`Esc` 快捷键保留。`Mod+,` 全局快捷键功能保留，但不在界面上常驻教学字样。
-- 右侧内容区 `.settings-content` **彻底透明、无背景色/模糊色带、无边框、无内边距分割**，不绑定 `settingsContentStyle`/`data-panel-effect`（毛玻璃模式也不会在内层叠出模糊色块）；已删除右侧 `.settings-content-header` 重复顶栏。没有自带 `<h2>` 的分区由 `.settings-page-title` 在文档流顶部渲染唯一一个普通 18px 标题（非吸顶、无背景）。
+- 右侧内容区 `.settings-content` **保持为完整的整块面板岛**（与左侧岛一致的圆角、`--surface-section` 背景、`--shadow-panel` 阴影与面板材质模糊/半透明效果，绑定 `settingsContentStyle` / `settingsContentDataAttrs`）。删除的只是面板内部那条 `.settings-content-header` 顶栏元素（禁止再加回内层 `<header>` 顶栏、吸顶标题条或异色顶部色带）。没有自带 `<h2>` 的分区由 `.settings-page-title` 直接在面板表面上渲染唯一一个普通 18px 流内标题（非吸顶、无背景）。
 
 **Row Kit 与视觉对齐（`src/settings/ui/`）**：
 - 组件：`SettingsSection.vue`、`SettingRow.vue`（13px/500 标签、`tip` 渲染 `InfoTip.vue` 悬停揭示、非默认 `modified` 时仅显示行尾 ↺ 重置按钮——**绝不渲染左侧圆点 `.sr-dot`**）、`SettingsAdvanced.vue`。

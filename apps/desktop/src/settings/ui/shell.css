@@ -271,28 +271,24 @@
   font-family: var(--font-mono, monospace);
 }
 
-/* Right content surface: transparent and immersive — no nested top-bar band or border seam. */
+/* Right content surface: a full panel island with the same material as the left nav.
+   Its single uniform surface runs edge-to-edge — NO sticky inner <header> bar or color band on top. */
 .settings-content {
   display: flex;
   flex-direction: column;
-  margin-top: 0;
+  margin-top: 40px;
   padding: 0;
   overflow: hidden !important;
-  background: transparent !important;
-  border: 0 !important;
-  border-radius: 0 !important;
-  box-shadow: none !important;
+  background: var(--surface-section);
+  border: 1px solid var(--border-card, var(--border-muted));
+  border-radius: var(--radius-island, 12px);
+  box-shadow: var(--shadow-panel);
   animation: none;
   will-change: auto;
 }
-.settings-content[data-panel-effect] {
-  background: transparent !important;
-  border-color: transparent !important;
-}
-.settings-shell .settings-content,
-.settings-content-scroll {
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
+.settings-content[data-panel-effect="translucent"],
+.settings-content[data-panel-effect="blur"] {
+  border-color: var(--material-glass-border, var(--border-muted));
 }
 .settings-content-scroll {
   flex: 1 1 auto;
@@ -300,15 +296,14 @@
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
-  padding: 52px 32px 56px;
-  scroll-padding-top: 24px;
-  background: transparent !important;
+  padding: 20px 32px 56px;
+  scroll-padding-top: 20px;
+  background: transparent;
 }
 
-/* One plain in-flow page heading for sections that do not render their own <h2>.
-   Never sticky, never given a background band. */
+/* One plain in-flow page heading directly on the panel surface (never sticky, never a bar). */
 .settings-content-scroll .settings-page-title {
-  margin: 0 0 18px 2px;
+  margin: 0 0 18px;
   padding: 0;
   font-size: 18px;
   font-weight: 600;
@@ -355,9 +350,10 @@
   display: none;
 }
 .settings-content-scroll .appearance-section > h2,
-.settings-content-scroll .interaction-section > h2 {
+.settings-content-scroll .interaction-section > h2,
+.settings-content-scroll .about > h2 {
   display: block;
-  margin: 0 0 16px 2px !important;
+  margin: 0 0 16px !important;
   font-size: 18px !important;
   font-weight: 600 !important;
   line-height: 1.3 !important;
@@ -425,11 +421,11 @@
     overflow: hidden;
   }
   .settings-content {
-    margin-top: 0;
+    margin-top: 40px;
     padding: 0;
   }
   .settings-content-scroll {
-    padding: 52px 20px 48px;
+    padding: 20px 20px 48px;
   }
   .settings-content .settings-section-wrapper,
   .settings-content .settings-section-wrapper--centered {
@@ -443,6 +439,9 @@
     flex-direction: column;
     padding-top: 40px;
     gap: 6px;
+  }
+  .settings-content {
+    margin-top: 0;
   }
   .settings-nav {
     flex: 0 0 auto;

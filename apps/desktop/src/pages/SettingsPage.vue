@@ -181,8 +181,11 @@ getPanelDataAttributes,
 const settingsNavStyle = computed(() => getPanelStyle())
 const settingsNavDataAttrs = computed(() => getPanelDataAttributes())
 
-// The right settings surface intentionally has NO panel material of its own: it stays
-// transparent so there is no second background/blur band behind the content.
+// Right content surface IS a full panel island (same material as the left nav island).
+// Only the inner sticky <header class="settings-content-header"> bar is removed — the
+// panel's own background, radius, shadow and material blur stay intact from top to bottom.
+const settingsContentStyle = computed(() => getPanelStyle())
+const settingsContentDataAttrs = computed(() => getPanelDataAttributes())
 
 // Extend the material token scope to sibling UI such as window controls
 // and provider dialogs. Root blur/background styles stay on the two panels.
@@ -962,7 +965,7 @@ import '../settings/ui/shell.css'
         </div>
       </nav>
 
-      <div class="settings-content">
+      <div class="settings-content" :style="settingsContentStyle" v-bind="settingsContentDataAttrs">
         <div ref="contentScrollRef" class="settings-content-scroll" :data-section="activeSection">
         <Transition name="section-fade" mode="out-in">
         <div

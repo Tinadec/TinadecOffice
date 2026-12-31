@@ -1,0 +1,116 @@
+{
+  "viewport": {
+    "width": 1223,
+    "height": 735
+  },
+  "modes": {
+    "opaque": {
+      "label": "opaque",
+      "panelRect": {
+        "x": 244,
+        "y": 48,
+        "w": 959,
+        "h": 619
+      },
+      "panelBg": "rgba(9, 9, 11, 0.68)",
+      "panelRadius": "12px",
+      "panelShadow": "rgba(255, 255, 255, 0.07) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0.08) 0px 1px 3px",
+      "panelBorder": "0.571429px solid rgba(255, 255, 255, 0.09)",
+      "panelBackdropFilter": "blur(18px) saturate(1)",
+      "inlineBackdropFilter": "blur(18px) saturate(100%)",
+      "inlineBackgroundColor": "rgba(var(--bg-primary-rgb, 10, 14, 20), 0.68)",
+      "dataPanelEffect": "blur",
+      "scrollerBg": "rgba(0, 0, 0, 0)",
+      "navBg": "rgba(9, 9, 11, 0.68)",
+      "headerCountInsidePanel": 4,
+      "settingsContentHeaderCount": 0,
+      "h2List": [
+        {
+          "text": "常规",
+          "pos": "static",
+          "bg": "rgba(0, 0, 0, 0)",
+          "top": 21
+        }
+      ],
+      "elementsInTop44px": [
+        {
+          "tag": "DIV",
+          "cls": "settings-content-scroll",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pos": "static"
+        },
+        {
+          "tag": "DIV",
+          "cls": "settings-section-wrapper settings-section-wrapper--centered",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pos": "static"
+        },
+        {
+          "tag": "H2",
+          "cls": "settings-page-title",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pos": "static"
+        }
+      ],
+      "navTopText": "",
+      "closeSwitchChecked": "true",
+      "closeRowHasDot": false
+    },
+    "blur": {
+      "label": "blur",
+      "panelRect": {
+        "x": 244,
+        "y": 48,
+        "w": 972,
+        "h": 681
+      },
+      "panelBg": "rgba(9, 9, 11, 0.68)",
+      "panelRadius": "12px",
+      "panelShadow": "rgba(255, 255, 255, 0.07) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0.08) 0px 1px 3px",
+      "panelBorder": "0.571429px solid rgba(255, 255, 255, 0.09)",
+      "panelBackdropFilter": "blur(18px) saturate(1)",
+      "inlineBackdropFilter": "blur(18px) saturate(100%)",
+      "inlineBackgroundColor": "rgba(var(--bg-primary-rgb, 10, 14, 20), 0.68)",
+      "dataPanelEffect": "blur",
+      "scrollerBg": "rgba(0, 0, 0, 0)",
+      "navBg": "rgba(9, 9, 11, 0.68)",
+      "headerCountInsidePanel": 4,
+      "settingsContentHeaderCount": 0,
+      "h2List": [
+        {
+          "text": "常规",
+          "pos": "static",
+          "bg": "rgba(0, 0, 0, 0)",
+          "top": 21
+        }
+      ],
+      "elementsInTop44px": [
+        {
+          "tag": "DIV",
+          "cls": "settings-content-scroll",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pos": "static"
+        },
+        {
+          "tag": "DIV",
+          "cls": "settings-section-wrapper settings-section-wrapper--centered",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pos": "static"
+        },
+        {
+          "tag": "H2",
+          "cls": "settings-page-title",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pos": "static"
+        }
+      ],
+      "navTopText": "",
+      "closeSwitchChecked": "true",
+      "closeRowHasDot": false
+    },
+    "blurAfterScroll": {
+      "stickyOrTopBars": [],
+      "contentHeaderCount": 4
+    }
+  }
+}
