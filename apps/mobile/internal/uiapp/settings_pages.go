@@ -669,7 +669,7 @@ func renderSettingsDiagnosticsPage(a *store.AppState, pal MonetPalette, mat Mate
 func appVersionLabel() string {
 	v := strings.TrimSpace(strings.TrimPrefix(mygo.App.Version(), "v"))
 	if v == "" || v == "0.0.0" || v == "dev" {
-		v = "0.6.8"
+		v = "0.6.9"
 	}
 	return "v" + v
 }
