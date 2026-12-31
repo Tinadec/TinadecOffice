@@ -214,6 +214,9 @@ jobs:
       # Advisory while the pre-existing ACP dogfood and 250ms wake-threshold tests are red on
       # Windows. The full solution still runs; remove continue-on-error after those baseline
       # failures are fixed so gate-core becomes blocking for this job too.
+      # --blame-hang names the hung test (and drops a dump) instead of burning the whole 60 min
+      # job budget on a silent stall — run 52936414887 lost 43 minutes to exactly that, with no
+      # output after TinadecCore.Api.Tests finished.
       - name: Test full solution
         continue-on-error: true
         shell: pwsh
@@ -221,8 +224,20 @@ jobs:
           $ErrorActionPreference = "Stop"
           $PSNativeCommandUseErrorActionPreference = $true
           Remove-Item Env:Version, Env:Ice-Version -ErrorAction SilentlyContinue
-          dotnet test TinadecOffice.slnx --no-build --verbosity minimal
+          dotnet test TinadecOffice.slnx --no-build --verbosity minimal --blame-hang --blame-hang-timeout 20min --blame-crash -bl:"$env:RUNNER_TEMP\test.binlog"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload hang blame results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-test-blame-${{ github.run_attempt }}
+          path: |
+            TinadecCore/TestResults/*.xml
+            TinadecCore/TestResults/**/*.dmp
+            TinadecCore/TestResults/**/*.txt
+          if-no-files-found: ignore
+          retention-days: 14
 
   postgres-storage:
     name: PostgreSQL Storage
